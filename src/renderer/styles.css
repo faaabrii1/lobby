@@ -936,3 +936,13 @@ body.no-titles .item.owned .item-meta { display: block; }
   .d-hero { min-height: 320px; height: 52vh; }
 }
 .hw-grid { grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); }
+
+/* Cruz para borrar la búsqueda */
+.q-clear { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--muted);
+  opacity: 0; transform: scale(.5) rotate(-90deg); pointer-events: none;
+  transition: opacity .2s, transform .35s var(--ease-spring), background .2s, color .2s; }
+.q-clear svg { width: 15px; height: 15px; stroke-width: 2.4; }
+.search.has-text .q-clear { opacity: 1; transform: none; pointer-events: auto; }
+.q-clear:hover { background: rgba(255,255,255,.08); color: var(--text); }
+.q-clear:hover svg { transform: rotate(90deg); transition: transform .35s var(--ease-spring); }
+.q-clear:active { transform: scale(.85); }

@@ -628,11 +628,19 @@ document.addEventListener('keydown', e => {
     if (!$('#menu').hidden) return closeMenu();
     if (!$('#modal').hidden) return closeModal();
     if (st.detailId) return closeDetail();
-    if (st.q) { $('#q').value = ''; st.q = ''; renderGrid(); }
+    if (st.q) { $('#q').value = ''; st.q = ''; syncClear(); renderGrid(); }
   }
   if ((e.ctrlKey && e.key.toLowerCase() === 'f') || (e.key === '/' && document.activeElement.tagName !== 'INPUT')) { e.preventDefault(); if (st.detailId) closeDetail(); $('#q').focus(); }
   if (e.key === 'Enter' && document.activeElement.classList.contains('item')) openDetail(document.activeElement.dataset.id, document.activeElement);
 });
+// Cruz para borrar lo buscado: aparece solo cuando hay algo escrito
+const syncClear = () => $('#q').closest('.search').classList.toggle('has-text', !!$('#q').value);
+$('#qClear').addEventListener('click', () => {
+  const q = $('#q');
+  if (q.value) { q.value = ''; q.dispatchEvent(new Event('input')); }
+  q.focus();
+});
+$('#q').addEventListener('input', syncClear);
 $('#q').addEventListener('input', e => {
   if (st.tab === 'pc' || st.tab === 'activity') { const v = e.target.value; setTab('lib'); $('#q').value = v; }
   if (st.tab === 'store') return searchStore(e.target.value);
@@ -674,6 +682,7 @@ function setTab(tab) {
   }
   $('#q').placeholder = PLACEHOLDER[tab] || PLACEHOLDER.lib;
   $('#q').value = tab === 'owned' ? own.q : tab === 'store' ? shop.q : tab === 'lib' ? st.q : '';
+  syncClear();
   $('#main').scrollTop = 0;
   if (tab === 'owned') loadOwned();
   if (tab === 'store') loadStore();
