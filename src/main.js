@@ -18,7 +18,7 @@ const file = n => path.join(dataDir(), n);
 const readJSON = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
 const writeJSON = (n, v) => { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(file(n), JSON.stringify(v, null, 1)); };
 
-const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ff3b47', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true, closeToTray: true, discord: true, bg: '', bgUrl: '', collections: [] };
+const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ff3b47', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true, closeToTray: true, discord: true, clock24: true, bg: '', bgUrl: '', collections: [] };
 let db = readJSON('library.json', {});
 db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...db, settings: { ...DEFAULT_SETTINGS, ...(db.settings || {}) } };
 if (['#8b5cf6', '#ffc21a'].includes(db.settings.accent) && !db.settings.nexo) db.settings.accent = '#ff3b47'; // pasa al rojo de Nexo

@@ -209,5 +209,23 @@ module.exports = function more(ctx) {
     } catch { return { status: 'offline' }; }
   });
 
+  /* ================= Clima en Marcos Paz (Open-Meteo, modelos de los servicios meteorológicos nacionales) ================= */
+  // El SMN no tiene una API pública que funcione; Open-Meteo combina los modelos oficiales y no pide clave
+  const WX = { name: 'Marcos Paz', lat: -34.7806, lon: -58.8361 };
+  let wx = null;
+  ipcMain.handle('weather', async () => {
+    if (wx && Date.now() - wx.at < 10 * 60e3) return wx;
+    try {
+      const j = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${WX.lat}&longitude=${WX.lon}` +
+        '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,precipitation' +
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=America%2FArgentina%2FBuenos_Aires&forecast_days=6');
+      const c = j.current, d = j.daily;
+      wx = { at: Date.now(), place: WX.name, temp: c.temperature_2m, feels: c.apparent_temperature, hum: c.relative_humidity_2m, code: c.weather_code, day: !!c.is_day,
+        wind: c.wind_speed_10m, rain: c.precipitation, time: c.time,
+        days: d.time.map((t, i) => ({ date: t, code: d.weather_code[i], max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], pop: d.precipitation_probability_max[i] })) };
+      return wx;
+    } catch { return wx; }
+  });
+
   return { setupTray, updateTray };
 };

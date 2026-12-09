@@ -534,6 +534,7 @@ function openSettings() {
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
     <div class="row"><label>Tema<small>Oscuro o claro.</small></label><div class="seg mini"><button id="themeDark" data-themebtn class="${s.theme !== 'light' ? 'on' : ''}">Oscuro</button><button id="themeLight" data-themebtn class="${s.theme === 'light' ? 'on' : ''}">Claro</button></div></div>
     <div class="row"><label>Fondo propio<small>Una imagen tuya detrás de toda la app.</small></label><div class="row-btns"><button class="btn btn-plain" id="bgPick">${I.image}Elegir imagen</button>${s.bgUrl ? '<button class="btn btn-plain" id="bgClear">Quitar</button>' : ''}</div></div>
+    <div class="row"><label>Formato de la hora<small>Cómo se ve el reloj de arriba.</small></label><div class="seg mini"><button data-clockfmt="24" class="${s.clock24 === false ? '' : 'on'}">24 horas</button><button data-clockfmt="12" class="${s.clock24 === false ? 'on' : ''}">12 horas</button></div></div>
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Nexo se esconde cuando abrís un juego.')}
     ${tg('closeToTray', 'Seguir abierto al cerrar', 'Al tocar la X, Nexo queda en el ícono al lado del reloj: sigue midiendo horas y avisando ofertas. Clic derecho en el ícono para abrir tus últimos juegos.')}
     <div class="row" id="discordRow" hidden>${'<label>Discord<small>Muestra en tu perfil de Discord a qué estás jugando, también con juegos que Discord no reconoce.</small></label>'}<button class="toggle ${s.discord !== false ? 'on' : ''}" data-tg="discord" title="Discord"></button></div>
@@ -1173,7 +1174,7 @@ function openRoulette() {
   const pool = visible().filter(g => g.cover);
   if (pool.length < 2) return toast('Necesitás al menos dos juegos para la ruleta', I.info);
   const pick = pool[Math.floor(Math.random() * pool.length)];
-  const N = 44, TARGET = 38;
+  const N = 130, TARGET = 118;
   const strip = Array.from({ length: N }, (_, i) => i === TARGET ? pick : pool[Math.floor(Math.random() * pool.length)]);
   modal(`<h3>${I.dice}¿A qué juego?</h3><p class="lead">Nexo elige uno de tus juegos por vos.</p>
     <div class="roul"><div class="roul-strip" id="roulStrip">${strip.map(g => `<div class="roul-c"><img src="${esc(g.cover)}" alt=""></div>`).join('')}</div><i class="roul-mark"></i></div>
@@ -1185,14 +1186,15 @@ function openRoulette() {
     requestAnimationFrame(() => {
       const cell = s.children[TARGET], wrap = s.parentElement;
       const x = cell.offsetLeft + cell.offsetWidth / 2 - wrap.clientWidth / 2 + (Math.random() * 40 - 20);
-      s.style.transition = reduced() ? 'none' : 'transform 4.6s cubic-bezier(.1,.75,.12,1)';
+      s.style.transition = reduced() ? 'none' : 'transform 7s cubic-bezier(.12,.45,.06,1)';
+      if (!reduced()) { s.classList.add('spinning'); setTimeout(() => s.classList.remove('spinning'), 3800); }
       s.style.transform = `translateX(${-x}px)`;
       setTimeout(() => {
         s.style.transition = 'transform .5s var(--ease-spring)'; s.style.transform = `translateX(${-(cell.offsetLeft + cell.offsetWidth / 2 - wrap.clientWidth / 2)}px)`;
         cell.classList.add('win');
         box.querySelector('#roulRes').innerHTML = `<b>${esc(pick.name)}</b><span>${storeLogo(pick.source)}${esc(fact(pick))}</span>`;
         box.querySelector('#roulPlay').disabled = false;
-      }, reduced() ? 50 : 4700);
+      }, reduced() ? 50 : 7100);
     });
   });
 }
@@ -1301,3 +1303,99 @@ function padLoop(now) {
 }
 addEventListener('gamepadconnected', () => { if (!pad.loop) { pad.loop = true; requestAnimationFrame(padLoop); } });
 addEventListener('mousemove', () => { if (document.body.classList.contains('pad') && pad.active) document.body.classList.remove('pad'); }, { passive: true });
+
+/* ---------- Clima y hora ---------- */
+const WXI = {
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="#ffc13b" stroke="#ffc13b"/><path stroke="#ffc13b" d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
+  moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="#c9d3ff" stroke="#c9d3ff"/></svg>',
+  part: '<svg viewBox="0 0 24 24"><circle cx="8.5" cy="9" r="3.4" fill="#ffc13b" stroke="#ffc13b"/><path stroke="#ffc13b" d="M8.5 2.8v1.4M2.3 9h1.4M4.1 4.6l1 1M12.9 4.6l-1 1"/><path d="M8 19.5h9.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.4 1.3A2.9 2.9 0 0 0 8 19.5z" fill="#e8e6ea" stroke="#e8e6ea"/></svg>',
+  partn: '<svg viewBox="0 0 24 24"><path d="M12.5 8.6A4.6 4.6 0 0 1 6.8 3a4.6 4.6 0 1 0 5.7 5.6z" fill="#c9d3ff" stroke="#c9d3ff"/><path d="M8 19.5h9.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.4 1.3A2.9 2.9 0 0 0 8 19.5z" fill="#e8e6ea" stroke="#e8e6ea"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24"><path d="M6.5 19h11a4 4 0 0 0 .5-8 6 6 0 0 0-11.4 1.6A3.3 3.3 0 0 0 6.5 19z" fill="#bfbcc2" stroke="#bfbcc2"/></svg>',
+  fog: '<svg viewBox="0 0 24 24"><path stroke="#bfbcc2" d="M4 9h16M6 13h12M4 17h16"/></svg>',
+  rain: '<svg viewBox="0 0 24 24"><path d="M6.5 14.5h11a3.8 3.8 0 0 0 .5-7.6 5.8 5.8 0 0 0-11 1.5 3.1 3.1 0 0 0-.5 6.1z" fill="#bfbcc2" stroke="#bfbcc2"/><path stroke="#4aa8ff" d="M8 17.5l-1 3M12 17.5l-1 3M16 17.5l-1 3"/></svg>',
+  storm: '<svg viewBox="0 0 24 24"><path d="M6.5 13.5h11a3.8 3.8 0 0 0 .5-7.6 5.8 5.8 0 0 0-11 1.5 3.1 3.1 0 0 0-.5 6.1z" fill="#9c99a0" stroke="#9c99a0"/><path d="M12.5 13.5 10 18h3l-1.5 4" stroke="#ffc13b"/></svg>',
+  snow: '<svg viewBox="0 0 24 24"><path d="M6.5 14h11a3.8 3.8 0 0 0 .5-7.6 5.8 5.8 0 0 0-11 1.5A3.1 3.1 0 0 0 6.5 14z" fill="#bfbcc2" stroke="#bfbcc2"/><path stroke="#e8f4ff" d="M8 18h.01M12 20h.01M16 18h.01"/></svg>',
+};
+// Códigos de tiempo de la Organización Meteorológica Mundial
+function wxInfo(code, day = true) {
+  if (code === 0) return { t: 'Despejado', i: day ? 'sun' : 'moon' };
+  if (code <= 2) return { t: code === 1 ? 'Mayormente despejado' : 'Parcialmente nublado', i: day ? 'part' : 'partn' };
+  if (code === 3) return { t: 'Nublado', i: 'cloud' };
+  if (code <= 48) return { t: 'Niebla', i: 'fog' };
+  if (code <= 57) return { t: 'Llovizna', i: 'rain' };
+  if (code <= 67) return { t: code >= 65 ? 'Lluvia fuerte' : 'Lluvia', i: 'rain' };
+  if (code <= 77) return { t: 'Nieve', i: 'snow' };
+  if (code <= 82) return { t: code === 82 ? 'Chaparrones fuertes' : 'Chaparrones', i: 'rain' };
+  if (code <= 86) return { t: 'Nevadas', i: 'snow' };
+  return { t: code === 95 ? 'Tormenta' : 'Tormenta con granizo', i: 'storm' };
+}
+const TZ = 'America/Argentina/Buenos_Aires';
+const h12 = () => st.settings && st.settings.clock24 === false;
+const fmtTime = (d, sec) => new Intl.DateTimeFormat('es-AR', { timeZone: TZ, hour: h12() ? 'numeric' : '2-digit', minute: '2-digit', second: sec ? '2-digit' : undefined, hour12: h12() }).format(d);
+const bigTime = d => new Intl.DateTimeFormat('es-AR', { timeZone: TZ, hour: h12() ? 'numeric' : '2-digit', minute: '2-digit', second: '2-digit', hour12: h12() }).formatToParts(d)
+  .map(x => x.type === 'dayPeriod' ? `<small>${x.value}</small>` : x.type === 'literal' && x.value.trim() === '' ? '' : x.value).join('');
+const fmtDate = d => new Intl.DateTimeFormat('es-AR', { timeZone: TZ, day: 'numeric', month: 'numeric', year: 'numeric' }).format(d);
+let wxData = null;
+function tickClock() {
+  const now = new Date();
+  const el = $('#clock'); if (el) el.textContent = fmtTime(now);
+  const ds = $('#dateS'); if (ds) ds.textContent = fmtDate(now);
+  const big = $('#bigClock'); if (big) big.innerHTML = bigTime(now);
+  const bd = $('#bigDate'); if (bd) bd.textContent = fmtDate(now) + ' · ' + new Intl.DateTimeFormat('es-AR', { timeZone: TZ, weekday: 'long' }).format(now);
+  // Se vuelve a llamar justo cuando cambia el segundo, así nunca va atrasado
+  setTimeout(tickClock, 1000 - (Date.now() % 1000) + 5);
+}
+function renderWx() {
+  const b = $('#wx'); if (!b || !wxData) return;
+  const w = wxInfo(wxData.code, wxData.day);
+  b.querySelector('.wx-ico').innerHTML = WXI[w.i];
+  b.querySelector('.wx-t').textContent = Math.round(wxData.temp) + '°';
+  b.title = `${wxData.place}: ${w.t}, ${Math.round(wxData.temp)}° (sensación ${Math.round(wxData.feels)}°)`;
+  b.classList.add('ready');
+}
+async function loadWx() {
+  const d = await api.weather().catch(() => null);
+  if (d) { wxData = d; renderWx(); }
+}
+function openWx() {
+  if (!wxData) return toast('Todavía no hay datos del clima. Revisá tu conexión.', I.info);
+  const w = wxInfo(wxData.code, wxData.day);
+  const dayName = (iso, i) => i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Date(iso + 'T12:00:00-03:00').toLocaleDateString('es-AR', { weekday: 'short', timeZone: TZ }).replace('.', '');
+  modal(`<div class="wx-modal">
+    <div class="wx-now">
+      <div class="wx-big-ico">${WXI[w.i]}</div>
+      <div><div class="wx-big-t">${Math.round(wxData.temp)}°</div><div class="wx-desc">${w.t}</div></div>
+      <div class="wx-when"><div class="wx-clock-big">${esc(wxData.place)}</div><div class="wx-date">Buenos Aires</div><div class="wx-place">Actualizado ${fmtTime(new Date(wxData.at))}</div></div>
+    </div>
+    <div class="wx-facts">
+      <div><span>Sensación</span><b>${Math.round(wxData.feels)}°</b></div>
+      <div><span>Humedad</span><b>${wxData.hum}%</b></div>
+      <div><span>Viento</span><b>${Math.round(wxData.wind)} km/h</b></div>
+      <div><span>Lluvia</span><b>${wxData.rain} mm</b></div>
+    </div>
+    <div class="wx-days">${wxData.days.map((d, i) => { const x = wxInfo(d.code); return `<div class="wx-day" style="animation-delay:${i * 50}ms"><span>${dayName(d.date, i)}</span>${WXI[x.i]}<b>${Math.round(d.max)}°</b><small>${Math.round(d.min)}°</small>${d.pop ? `<em>${d.pop}%</em>` : '<em></em>'}</div>`; }).join('')}</div>
+    <p class="pane-note">Datos de Open-Meteo, que usa los modelos de los servicios meteorológicos nacionales. Se actualiza cada 10 minutos. </p>
+    <div class="actions"><button class="btn btn-primary" data-close>Cerrar</button></div>
+  </div>`);
+}
+function openClock() {
+  const now = new Date();
+  modal(`<div class="clock-modal"><div class="clock-big" id="bigClock">${bigTime(now)}</div><div class="clock-date" id="bigDate"></div>
+    <div class="seg mini clock-fmt"><button data-clockfmt="24" class="${h12() ? '' : 'on'}">24 horas</button><button data-clockfmt="12" class="${h12() ? 'on' : ''}">12 horas</button></div>
+    <p class="pane-note">Hora oficial de Argentina (UTC−3), tomada del reloj de Windows, que se sincroniza solo por internet.</p>
+    <div class="actions"><button class="btn btn-primary" data-close>Cerrar</button></div></div>`);
+  const bd = $('#bigDate'); if (bd) bd.textContent = fmtDate(now) + ' · ' + new Intl.DateTimeFormat('es-AR', { timeZone: TZ, weekday: 'long' }).format(now);
+}
+async function setClockFmt(v) {
+  await setSetting({ clock24: v === '24' });
+  document.querySelectorAll('[data-clockfmt]').forEach(b => b.classList.toggle('on', b.dataset.clockfmt === v));
+  const now = new Date(); const el = $('#clock'); if (el) el.textContent = fmtTime(now); const big = $('#bigClock'); if (big) big.innerHTML = bigTime(now);
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#wx')) return openWx();
+  if (e.target.closest('#clockBtn')) return openClock();
+  const cf = e.target.closest('[data-clockfmt]'); if (cf) return setClockFmt(cf.dataset.clockfmt);
+});
+tickClock();
+loadWx();
+setInterval(loadWx, 10 * 60e3);
