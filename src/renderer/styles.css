@@ -1151,3 +1151,4 @@ body.light .rate button { color: #cfcaca; }
 @media (max-width: 1060px) { .wx-date-s { display: none; } .wx-time .wx-sep { display: none; } }
 .clock-big { white-space: nowrap; } .clock-big small { font-size: .32em; letter-spacing: 0; margin-left: .25em; color: var(--muted); vertical-align: .9em; }
 .seg.mini button.on { background: var(--accent); color: var(--accent-text, #fff); box-shadow: 0 4px 14px -6px var(--accent); }
+.clock-big small { vertical-align: baseline; margin-left: .3em; }
