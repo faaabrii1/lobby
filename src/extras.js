@@ -243,9 +243,10 @@ module.exports = function extras(ctx) {
         const game = /friend_game_link">([^<]*)/.exec(m[5]);
         list.push({ state: m[1], id: m[2], avatar: m[3], name: decode(m[4]), game: game ? decode(game[1]) : '', profile: `https://steamcommunity.com/profiles/${m[2]}` });
       }
-      const res = { status: 'ok', inGame: list.filter(f => f.state === 'in-game'), online: list.filter(f => f.state === 'online'), offline: list.filter(f => f.state === 'offline').length, total: list.length };
+      const res = { status: 'ok', inGame: list.filter(f => f.state === 'in-game'), online: list.filter(f => f.state === 'online'), offline: list.filter(f => f.state === 'offline').length, offlineList: list.filter(f => f.state === 'offline'), total: list.length };
       friendsCache = { at: Date.now(), res };
       return res;
     } catch { return { status: 'offline' }; }
   });
+  return { playing: () => [...playingNow] };
 };

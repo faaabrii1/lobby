@@ -75,7 +75,10 @@ function applySettings() {
   root.style.setProperty('--card', s.cardSize + 'px');
   const c = s.accent.replace('#', ''), lum = (parseInt(c.slice(0, 2), 16) * 299 + parseInt(c.slice(2, 4), 16) * 587 + parseInt(c.slice(4, 6), 16) * 114) / 1000;
   root.style.setProperty('--accent-text', lum > 150 ? '#141000' : '#ffffff');
-  document.body.classList.toggle('ambient', !!s.ambient);
+  document.body.classList.toggle('ambient', !!s.ambient && !s.bgUrl);
+  document.body.classList.toggle('light', s.theme === 'light');
+  document.body.classList.toggle('has-bg', !!s.bgUrl);
+  root.style.setProperty('--user-bg', s.bgUrl ? `url("${s.bgUrl}")` : 'none');
   document.body.classList.toggle('no-titles', !s.showTitles);
   if (s.sort === 'rarity') s.sort = 'hours';
   $('#sort').value = s.sort;
@@ -168,6 +171,7 @@ function filtered() {
   if (st.store) list = list.filter(g => g.source === st.store);
   if (st.view === 'fav') list = list.filter(g => g.fav);
   if (st.view === 'recent') list = list.filter(g => recency(g));
+  list = colFilter(list);
   const q = st.q.trim().toLowerCase();
   if (q) list = list.filter(g => g.name.toLowerCase().includes(q) || STORES[g.source].name.toLowerCase().includes(q));
   const sort = st.view === 'recent' ? 'recent' : st.settings.sort;
@@ -188,7 +192,7 @@ function itemHTML(g, i) {
     <div class="item-frame">
       ${g.cover ? `<img class="loading" src="${esc(g.cover)}" alt="" draggable="false">` : fallbackHTML(g)}
       <div class="badges">
-        ${g.needsUpdate ? `<span class="badge-update">${I.download}Actualizar</span>` : ''}
+        ${g.needsUpdate ? `<span class="badge-update">${I.download}Actualizar</span>` : ''}${statusBadge(g)}
         ${g.fav ? `<span class="fav">${I.star}</span>` : ''}
       </div>
       <button class="item-play" data-play="${esc(g.id)}" title="Jugar ${esc(g.name)}">${I.play}<span>Jugar</span></button>
@@ -217,7 +221,7 @@ function renderGrid() {
   }
 }
 
-function render() { renderFeatured(); renderFilters(); renderGrid(); refreshDetailHead(); }
+function render() { renderFeatured(); renderFilters(); renderCols(); renderGrid(); refreshDetailHead(); api.trayRefresh(); }
 
 /* ---------- Números que ruedan (cascada) ---------- */
 function rollHTML(str) {
@@ -314,8 +318,9 @@ let detailData = null;
 function renderDetailBody(g) {
   const body = $('#detail .d-body'); if (!body) return;
   const prev = [...body.querySelectorAll('.stat-v')].map(x => x.dataset.v);
-  body.innerHTML = `<div class="stats">${statsHTML(g, detailData)}</div>${detailData && detailData.duration ? `<button class="credit" data-ext="${esc(detailData.duration.url)}">Duración: datos de RAWG</button>` : ''}<div class="d-cols">${aboutHTML(g, detailData)}${achHTML(g, detailData)}</div>`;
+  body.innerHTML = `<div class="stats">${statsHTML(g, detailData)}</div>${detailData && detailData.duration ? `<button class="credit" data-ext="${esc(detailData.duration.url)}">Duración: datos de RAWG</button>` : ''}${fichaHTML(g)}<div class="d-cols">${aboutHTML(g, detailData)}${achHTML(g, detailData)}</div>${extrasHTML(g.id)}`;
   // Las cifras que ya estaban no vuelven a rodar cuando llegan los logros
+  wireNotes();
   startRolls(body, prev.length ? r => { const v = r.closest('.stat-v'); return prev.includes(v.dataset.v); } : null);
 }
 function refreshDetailHead() {
@@ -328,6 +333,7 @@ async function openDetail(id) {
   closeMenu();
   detailData = null;
   st.detailId = id;
+  loadDetailExtras(id);
   const d = $('#detail');
   d.classList.remove('out');
   d.innerHTML = `<div class="d-hero">${detailHeadHTML(g)}</div><div class="d-body"></div>`;
@@ -396,6 +402,7 @@ function openMenu(id, x, y) {
     <hr>
     <button data-m="rename">${I.edit}Cambiar nombre</button>
     <button data-m="art">${I.image}Cambiar imágenes</button>
+    <button data-m="cols">${I.folderS}Colecciones…</button>
     ${g.customCover || g.name !== g.originalName ? `<button data-m="reset">${I.undo}Restaurar nombre e imágenes</button>` : ''}
     ${g.source === 'manual' ? `<button data-m="args">${I.term}Opciones de inicio</button>` : ''}
     ${g.dir ? `<button data-m="folder">${I.folder}Abrir carpeta del juego</button>` : ''}
@@ -417,6 +424,7 @@ function openMenu(id, x, y) {
     else if (a === 'rename') prompt_('Cambiar nombre', 'Así se va a ver en tu biblioteca.', g.name, async v => { if (v.trim()) await update(await api.override(id, { name: v.trim() === g.originalName ? null : v.trim() })); });
     else if (a === 'webcover') openCoverPicker(id);
     else if (a === 'art') openArtPicker(id);
+    else if (a === 'cols') openColsModal(id);
     else if (a === 'reset') { await api.override(id, { name: null }); await update(await api.resetArt(id)); toast('Nombre e imágenes automáticas'); }
     else if (a === 'args') prompt_('Opciones de inicio', 'Parámetros que se pasan al .exe (por ejemplo: -windowed -novid).', (g.launch && g.launch.args) || '', async v => { await update(await api.setArgs(id, v)); });
     else if (a === 'folder') api.openFolder(id);
@@ -524,7 +532,12 @@ function openSettings() {
     <div class="row"><label>Tamaño de las tarjetas<small>Más chicas para ver más juegos a la vez.</small></label><input type="range" id="cardSize" min="140" max="250" step="5" value="${s.cardSize}"></div>
     ${tg('showTitles', 'Nombres en las tarjetas', 'El nombre del juego sobre cada portada.')}
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
+    <div class="row"><label>Tema<small>Oscuro o claro.</small></label><div class="seg mini"><button id="themeDark" data-themebtn class="${s.theme !== 'light' ? 'on' : ''}">Oscuro</button><button id="themeLight" data-themebtn class="${s.theme === 'light' ? 'on' : ''}">Claro</button></div></div>
+    <div class="row"><label>Fondo propio<small>Una imagen tuya detrás de toda la app.</small></label><div class="row-btns"><button class="btn btn-plain" id="bgPick">${I.image}Elegir imagen</button>${s.bgUrl ? '<button class="btn btn-plain" id="bgClear">Quitar</button>' : ''}</div></div>
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Nexo se esconde cuando abrís un juego.')}
+    ${tg('closeToTray', 'Seguir abierto al cerrar', 'Al tocar la X, Nexo queda en el ícono al lado del reloj: sigue midiendo horas y avisando ofertas. Clic derecho en el ícono para abrir tus últimos juegos.')}
+    <div class="row" id="discordRow" hidden>${'<label>Discord<small>Muestra en tu perfil de Discord a qué estás jugando, también con juegos que Discord no reconoce.</small></label>'}<button class="toggle ${s.discord !== false ? 'on' : ''}" data-tg="discord" title="Discord"></button></div>
+    <div class="row"><label>Cuenta de Steam en Nexo<small>Para ver los juegos en común con tus amigos.</small></label><span class="pane-note" id="steamSesTxt">…</span></div>
     ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Nexo está abierto, aunque esté minimizado.')}
     <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
     <div class="row" id="xboxRow" hidden><label>Cuenta de Xbox<small>Para ver tus juegos de Xbox sin instalar.</small></label><span class="pane-note">…</span></div>
@@ -556,6 +569,12 @@ function openSettings() {
     box.querySelector('#cardSize').onchange = e => setSetting({ cardSize: +e.target.value });
     box.querySelector('#accentPick').onchange = e => setSetting({ accent: e.target.value });
     api.xboxStatus().then(e => { const r = box.querySelector('#xboxRow'); if (!r || (!e.connected && !e.configured)) return; r.hidden = false; r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="xboxOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="xboxConnect">Conectar</button>'; });
+    api.discordStatus().then(d => { const r = box.querySelector('#discordRow'); if (r && d.configured) r.hidden = false; });
+    api.steamSession().then(x => {
+      const el = box.querySelector('#steamSesTxt'); if (!el) return;
+      el.outerHTML = x.connected ? '<div class="epic-acc"><span>Conectada</span><button class="btn btn-plain" id="steamOut">Cerrar sesión</button></div>' : '<button class="btn btn-plain" id="steamIn">Conectar</button>';
+      const b = box.querySelector('#steamIn'); if (b) b.onclick = async () => { const r = await api.steamConnect(); if (r.ok) { toast('Steam conectado'); closeModal(); openSettings(); } };
+    });
     api.epicStatus().then(e => { const r = box.querySelector('#epicRow'); if (r) r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="epicOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="epicConnect">Conectar</button>'; });
     box.querySelector('#iibb').onchange = e => setSetting({ iibb: Math.max(0, Math.min(10, Number(e.target.value) || 0)) }).then(() => { if (shop.data) renderStore(); });
   });
@@ -991,8 +1010,8 @@ async function loadActivity() {
   const playing = a.playing.map(id => st.games.find(x => x.id === id)).filter(Boolean);
   let fr = '';
   if (f.status === 'ok') {
-    const row = x => `<button class="friend${x.game ? " in-game" : ""}" data-ext="${esc(x.profile)}"><img src="${esc(x.avatar)}" alt=""><div><b>${esc(x.name)}</b><span>${x.game ? 'Jugando ' + esc(x.game) : 'En línea'}</span></div></button>`;
-    fr = `<div class="friends">${[...f.inGame, ...f.online].map(row).join('') || '<p class="pane-note">Ninguno de tus amigos está conectado ahora.</p>'}</div><p class="pane-note">${f.offline} desconectados · ${f.total} amigos en Steam</p>`;
+    const row = x => `<button class="friend${x.game ? " in-game" : ""}${x.state === "offline" ? " off" : ""}" data-friend="${esc(JSON.stringify({ id: x.id, name: x.name, avatar: x.avatar, profile: x.profile }))}" title="Ver juegos en común"><img src="${esc(x.avatar)}" alt=""><div><b>${esc(x.name)}</b><span>${x.game ? 'Jugando ' + esc(x.game) : x.state === 'offline' ? 'Desconectado' : 'En línea'}</span></div></button>`;
+    fr = `<div class="friends">${[...f.inGame, ...f.online].map(row).join('') || '<p class="pane-note">Ninguno de tus amigos está conectado ahora.</p>'}</div>${(f.offlineList || []).length ? `<details class="off-friends"><summary>Ver los ${f.offline} desconectados</summary><div class="friends">${f.offlineList.map(row).join('')}</div></details>` : ''}<p class="pane-note">Tocá un amigo para ver los juegos que tienen en común · ${f.total} amigos en Steam</p>`;
   } else fr = `<p class="pane-note">${f.status === 'private' ? 'Tu lista de amigos de Steam es privada. Ponela pública en la privacidad de tu perfil para verla acá.' : f.status === 'nosteam' ? 'No encontramos tu cuenta de Steam en esta PC.' : 'Steam no respondió. Probá en un rato.'}</p>`;
   $('#activityView').innerHTML = `<div class="pane-head"><div><h2>Actividad</h2><p>Nexo mide el tiempo de todos tus juegos mientras está abierto, también los que no son de Steam. Cuenta desde el ${new Date(a.since).toLocaleDateString('es', { day: 'numeric', month: 'long' })}.</p></div>
       ${playing.length ? `<span class="count live-dot">Jugando: ${playing.map(x => esc(x.name)).join(', ')}</span>` : ''}</div>
@@ -1001,7 +1020,22 @@ async function loadActivity() {
       <div class="hw"><div class="hw-head"><span class="hw-kind">Lo que más jugaste</span></div>
         ${top.length ? `<div class="toplist">${top.map(({ g, m }) => `<button class="top-row" data-open="${esc(g.id)}"><span class="top-name">${storeLogo(g.source)}${esc(g.name)}</span>${bar(m / top[0].m * 100, 'flat')}<b>${hm(m)}</b></button>`).join('')}</div>` : '<p class="pane-note">Todavía no hay datos de esta semana. Jugá algo con Nexo abierto y aparece acá.</p>'}</div>
     </div>
-    <h3 class="sec-title">Amigos de Steam</h3>${fr}`;
+    <h3 class="sec-title">Amigos de Steam</h3>${fr}
+    <h3 class="sec-title">Novedades de tus juegos<span>Parches y anuncios oficiales de los juegos de Steam que tenés instalados</span></h3><div id="actNews">${actNewsHTML()}</div>`;
+  const det = document.querySelector('#activityView .off-friends');
+  if (det) { det.open = actOffOpen; det.ontoggle = () => { actOffOpen = det.open; }; }
+  loadActNews();
+}
+let actOffOpen = false, actNews = null, actNewsAt = 0;
+function actNewsHTML() {
+  if (!actNews) return '<div class="news-list">' + '<div class="news skel-card"></div>'.repeat(3) + '</div>';
+  return actNews.length ? `<div class="news-list wide">${actNews.map(n => newsCard(n, true)).join('')}</div>` : '<p class="pane-note">No hay novedades recientes de tus juegos.</p>';
+}
+async function loadActNews() {
+  if (actNews && Date.now() - actNewsAt < 30 * 60e3) return;
+  actNewsAt = Date.now();
+  actNews = await api.news().catch(() => []);
+  const el = $('#actNews'); if (el) el.innerHTML = actNewsHTML();
 }
 setInterval(() => { if (st.tab === 'activity') loadActivity(); }, 60e3);
 
@@ -1020,3 +1054,250 @@ window.addEventListener('focus', async () => {
   const u = await api.ubiOwned();
   if (u.status !== own.ubi.status || u.games.length) { own.ubi = u; renderOwned(); }
 });
+
+
+/* ================= Nexo 1.6 ================= */
+Object.assign(I, {
+  dice: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>',
+  folderPlus: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>',
+  folderS: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.9 2.6 2.6 3 5.2"/></svg>',
+  news: '<svg viewBox="0 0 24 24"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5M8 16h3"/></svg>',
+  camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  vid: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/></svg>',
+  note: '<svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z"/><path d="M14 4v5h5M8 13h8M8 17h5"/></svg>',
+});
+const STATUS = {
+  playing: { n: 'Jugando', c: '#3aa0ff' },
+  pend: { n: 'Pendiente', c: '#ffb02e' },
+  done: { n: 'Terminado', c: '#3fd47a' },
+  drop: { n: 'Abandonado', c: '#9a9597' },
+};
+const statusBadge = g => g.status && STATUS[g.status] ? `<span class="st-badge" style="--sc:${STATUS[g.status].c}">${STATUS[g.status].n}</span>` : '';
+const starsTxt = n => n ? '★'.repeat(n) : '';
+
+/* ---------- Colecciones y estados en la biblioteca ---------- */
+function renderCols() {
+  const box = $('#cols'); if (!box) return;
+  const v = visible();
+  const cols = st.settings.collections || [];
+  const sCount = {}; v.forEach(g => { if (g.status) sCount[g.status] = (sCount[g.status] || 0) + 1; });
+  const cCount = {}; v.forEach(g => (g.cols || []).forEach(c => cCount[c] = (cCount[c] || 0) + 1));
+  const chip = (key, label, n, extra = '') => `<button class="chip ${st.col === key ? 'on' : ''}" data-col="${esc(key)}" ${extra}>${label}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
+  box.innerHTML =
+    Object.entries(STATUS).filter(([k]) => sCount[k]).map(([k, s]) => chip('s:' + k, `<i class="st-dot" style="--sc:${s.c}"></i>${s.n}`, sCount[k])).join('') +
+    cols.map(c => chip('c:' + c, `${I.folderS}${esc(c)}`, cCount[c] || 0)).join('') +
+    `<button class="chip chip-add" data-newcol>${I.folderPlus}Nueva colección</button>`;
+}
+function colFilter(list) {
+  if (!st.col) return list;
+  const [t, v] = [st.col.slice(0, 1), st.col.slice(2)];
+  return t === 's' ? list.filter(g => g.status === v) : list.filter(g => (g.cols || []).includes(v));
+}
+async function newCollection(thenAddTo) {
+  prompt_('Nueva colección', 'Ponele un nombre, por ejemplo "Con amigos" o "Para terminar".', '', async name => {
+    name = name.trim().slice(0, 40); if (!name) return;
+    const cols = [...new Set([...(st.settings.collections || []), name])];
+    await setSetting({ collections: cols });
+    if (thenAddTo) { const g = byId(thenAddTo); await update(await api.override(thenAddTo, { cols: [...new Set([...(g.cols || []), name])] })); toast(`Agregado a ${name}`); }
+    else { renderCols(); toast(`Creaste la colección ${name}`); }
+  });
+}
+function openColsModal(id) {
+  const g = byId(id); if (!g) return;
+  const cols = st.settings.collections || [];
+  modal(`<h3>Colecciones</h3><p class="lead">¿En qué colecciones va <b>${esc(g.name)}</b>?</p>
+    <div class="col-list">${cols.length ? cols.map(c => `<label class="col-opt"><input type="checkbox" value="${esc(c)}" ${(g.cols || []).includes(c) ? 'checked' : ''}><span class="col-box"></span>${esc(c)}<button class="col-del" data-delcol="${esc(c)}" title="Borrar la colección">${I.trash}</button></label>`).join('') : '<p class="pane-note">Todavía no tenés colecciones.</p>'}</div>
+    <div class="actions"><button class="btn btn-plain" id="colNew">${I.folderPlus}Nueva colección</button><button class="btn btn-primary" data-close>Listo</button></div>`, box => {
+    box.querySelectorAll('.col-opt input').forEach(inp => inp.onchange = async () => {
+      const now = [...box.querySelectorAll('.col-opt input:checked')].map(x => x.value);
+      await update(await api.override(id, { cols: now.length ? now : null }));
+    });
+    box.querySelector('#colNew').onclick = () => { closeModal(); newCollection(id); };
+    box.querySelectorAll('[data-delcol]').forEach(b => b.onclick = e => {
+      e.preventDefault(); const c = b.dataset.delcol;
+      confirm_('Borrar colección', `Se borra "${c}". Los juegos no se tocan.`, 'Borrar', async () => {
+        await setSetting({ collections: (st.settings.collections || []).filter(x => x !== c) });
+        for (const x of st.games.filter(x => (x.cols || []).includes(c))) await api.override(x.id, { cols: x.cols.filter(y => y !== c) });
+        if (st.col === 'c:' + c) st.col = null;
+        await update(await api.state()); toast('Colección borrada');
+      });
+    });
+  });
+}
+
+/* ---------- Tu ficha: estado, puntaje y notas ---------- */
+function fichaHTML(g) {
+  return `<div class="ficha" id="dFicha">
+    <div class="ficha-col"><span class="ficha-l">Estado</span><div class="st-pick">${Object.entries(STATUS).map(([k, s]) => `<button class="${g.status === k ? 'on' : ''}" data-status="${k}" style="--sc:${s.c}">${s.n}</button>`).join('')}</div></div>
+    <div class="ficha-col"><span class="ficha-l">Tu puntaje</span><div class="rate">${[1, 2, 3, 4, 5].map(n => `<button class="${n <= (g.rating || 0) ? 'on' : ''}" data-rate="${n}" title="${n} de 5">${I.star}</button>`).join('')}</div></div>
+    <div class="ficha-col grow"><span class="ficha-l">Tus notas</span><textarea id="dNotes" placeholder="Dónde quedaste, qué te faltó, con quién lo jugás…" maxlength="1000">${esc(g.notes || '')}</textarea></div>
+    <div class="ficha-col"><span class="ficha-l">Colecciones</span><button class="btn btn-plain ficha-cols" data-cols="${esc(g.id)}">${I.folderS}${(g.cols || []).length ? esc(g.cols.join(', ')) : 'Agregar'}</button></div>
+  </div>`;
+}
+function refreshFicha() { const g = st.detailId && byId(st.detailId), el = $('#dFicha'); if (g && el) { el.outerHTML = fichaHTML(g); wireNotes(); } }
+let notesT = 0;
+function wireNotes() {
+  const ta = $('#dNotes'); if (!ta) return;
+  ta.oninput = () => { clearTimeout(notesT); const id = st.detailId, v = ta.value; notesT = setTimeout(async () => { const s = await api.override(id, { notes: v || null }); st.games = s.games; }, 600); };
+}
+
+/* ---------- Novedades y capturas en la vista del juego ---------- */
+const extraCache = new Map();
+const newsCard = (n, withGame) => `<button class="news" data-ext="${esc(n.url)}">
+  <div class="news-top">${withGame ? `<b>${esc(n.game)}</b>` : ''}<span>${esc(ago(n.date))}</span></div>
+  <div class="news-t">${esc(n.title)}</div><div class="news-x">${esc(n.text)}</div></button>`;
+function extrasHTML(id) {
+  const x = extraCache.get(id);
+  const news = !x ? '<div class="skel" style="width:90%"></div><div class="skel" style="width:70%"></div>'
+    : x.news.length ? `<div class="news-list">${x.news.map(n => newsCard(n)).join('')}</div>` : '<p class="pane-note">No hay novedades de este juego.</p>';
+  const caps = !x ? '<div class="skel" style="width:80%"></div>'
+    : x.caps.length ? `<div class="caps">${x.caps.map((c, i) => c.video
+      ? `<button class="cap vid" data-capopen="${esc(c.path)}" style="animation-delay:${i * 30}ms"><video src="${esc(c.url)}#t=1" muted preload="metadata"></video><span>${I.vid}</span></button>`
+      : `<button class="cap" style="animation-delay:${i * 30}ms"><img src="${esc(c.url)}" data-shot alt="" loading="lazy"></button>`).join('')}</div>`
+      : `<p class="pane-note">Todavía no sacaste capturas de este juego. Con F12 en Steam o Windows + Alt + Impr Pant (Game Bar) aparecen acá.</p>`;
+  return `<div class="d-cols d-extra">
+    <div class="d-sec"><h3>${I.news}Novedades</h3>${news}</div>
+    <div class="d-sec"><h3>${I.camera}Tus capturas${x && x.caps.length ? `<button class="link" data-capfolder="${esc(id)}">Abrir carpeta</button>` : ''}</h3>${caps}</div>
+  </div>`;
+}
+async function loadDetailExtras(id) {
+  if (extraCache.has(id)) return;
+  const [news, caps] = await Promise.all([api.news(id).catch(() => []), api.captures(id).catch(() => [])]);
+  extraCache.set(id, { news, caps });
+  if (st.detailId === id) { const el = document.querySelector('#detail .d-extra'); if (el) el.outerHTML = extrasHTML(id); }
+}
+
+/* ---------- Ruleta: ¿a qué juego? ---------- */
+function openRoulette() {
+  const pool = visible().filter(g => g.cover);
+  if (pool.length < 2) return toast('Necesitás al menos dos juegos para la ruleta', I.info);
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  const N = 44, TARGET = 38;
+  const strip = Array.from({ length: N }, (_, i) => i === TARGET ? pick : pool[Math.floor(Math.random() * pool.length)]);
+  modal(`<h3>${I.dice}¿A qué juego?</h3><p class="lead">Nexo elige uno de tus juegos por vos.</p>
+    <div class="roul"><div class="roul-strip" id="roulStrip">${strip.map(g => `<div class="roul-c"><img src="${esc(g.cover)}" alt=""></div>`).join('')}</div><i class="roul-mark"></i></div>
+    <div class="roul-res" id="roulRes"></div>
+    <div class="actions"><button class="btn btn-plain" id="roulAgain">${I.dice}Otra vez</button><button class="btn btn-plain" data-close>Cerrar</button><button class="btn btn-primary" id="roulPlay" disabled>${I.play}Jugar</button></div>`, box => {
+    const s = box.querySelector('#roulStrip');
+    box.querySelector('#roulAgain').onclick = () => openRoulette();
+    box.querySelector('#roulPlay').onclick = () => { closeModal(); play(pick.id); };
+    requestAnimationFrame(() => {
+      const cell = s.children[TARGET], wrap = s.parentElement;
+      const x = cell.offsetLeft + cell.offsetWidth / 2 - wrap.clientWidth / 2 + (Math.random() * 40 - 20);
+      s.style.transition = reduced() ? 'none' : 'transform 4.6s cubic-bezier(.1,.75,.12,1)';
+      s.style.transform = `translateX(${-x}px)`;
+      setTimeout(() => {
+        s.style.transition = 'transform .5s var(--ease-spring)'; s.style.transform = `translateX(${-(cell.offsetLeft + cell.offsetWidth / 2 - wrap.clientWidth / 2)}px)`;
+        cell.classList.add('win');
+        box.querySelector('#roulRes').innerHTML = `<b>${esc(pick.name)}</b><span>${storeLogo(pick.source)}${esc(fact(pick))}</span>`;
+        box.querySelector('#roulPlay').disabled = false;
+      }, reduced() ? 50 : 4700);
+    });
+  });
+}
+
+/* ---------- Juegos en común con un amigo ---------- */
+async function openCommon(friend) {
+  modal(`<div class="cm-head"><img src="${esc(friend.avatar)}" alt=""><div><h3>Juegos en común con ${esc(friend.name)}</h3><p class="lead">Los juegos de Steam que tienen los dos.</p></div></div>
+    <div id="cmBody"><div class="picker-msg">Buscando…</div></div>
+    <div class="actions"><button class="btn btn-plain" data-ext="${esc(friend.profile)}">${I.users}Ver su perfil</button><button class="btn btn-primary" data-close>Cerrar</button></div>`);
+  const r = await api.commonGames(friend.id);
+  const body = $('#cmBody'); if (!body) return;
+  if (r.status === 'login') {
+    body.innerHTML = `<div class="notice">${I.info}<div>Para ver los juegos de tus amigos, Steam pide que inicies sesión <b>una sola vez</b> en Nexo (la contraseña la escribís vos en la página oficial de Steam).<br><button class="btn btn-primary" id="cmLogin" style="margin-top:12px">Conectar Steam</button></div></div>`;
+    $('#cmLogin').onclick = async () => { const x = await api.steamConnect(); if (x.ok) { toast('Steam conectado'); openCommon(friend); } };
+    return;
+  }
+  if (r.status === 'private') { body.innerHTML = `<div class="notice">${I.info}<div><b>${esc(friend.name)}</b> tiene su lista de juegos privada en Steam, así que no se puede comparar.</div></div>`; return; }
+  if (r.status !== 'ok') { body.innerHTML = `<div class="notice">${I.info}<div>No se pudo conectar con Steam. Probá de nuevo en un rato.</div></div>`; return; }
+  if (!r.common.length) { body.innerHTML = `<p class="pane-note">No tienen juegos en común (${esc(friend.name)} tiene ${r.theirTotal}).</p>`; return; }
+  body.innerHTML = `<p class="pane-note">${r.common.length} en común · ${esc(friend.name)} tiene ${r.theirTotal} juegos</p><div class="picker cm-grid">${r.common.map((x, i) => `
+    <div class="cm-item" style="animation-delay:${Math.min(i, 24) * 25}ms"><div class="cm-img"><img src="${esc(x.cover)}" data-alt="${esc(x.coverAlt)}" alt="" loading="lazy" onerror="if(!this.dataset.f){this.dataset.f=1;this.src=this.dataset.alt;this.classList.add('wide')}">
+      ${x.installed ? `<button class="cm-btn" data-play="${esc(x.id)}">${I.play}Jugar</button>` : `<button class="cm-btn alt" data-install="${esc(x.appId)}">${I.download}Instalar</button>`}</div>
+      <b>${esc(x.name)}</b><small>${x.theirMin ? `Él/ella: ${hours(x.theirMin)} h` : 'Sin jugar todavía'}</small></div>`).join('')}</div>`;
+}
+
+/* ---------- Clics de todo lo nuevo ---------- */
+document.addEventListener('click', e => {
+  const t = e.target;
+  const c = t.closest('[data-col]'); if (c) { st.col = st.col === c.dataset.col ? null : c.dataset.col; renderCols(); return renderGrid(); }
+  if (t.closest('[data-newcol]')) return newCollection();
+  const cs = t.closest('[data-cols]'); if (cs) return openColsModal(cs.dataset.cols);
+  const s = t.closest('[data-status]'); if (s && st.detailId) { const g = byId(st.detailId); api.override(g.id, { status: g.status === s.dataset.status ? null : s.dataset.status }).then(x => update(x)).then(refreshFicha); return; }
+  const r = t.closest('[data-rate]'); if (r && st.detailId) { const g = byId(st.detailId), n = +r.dataset.rate; api.override(g.id, { rating: g.rating === n ? null : n }).then(x => update(x)).then(refreshFicha); return; }
+  if (t.closest('#roulette')) return openRoulette();
+  const fr = t.closest('[data-friend]'); if (fr) return openCommon(JSON.parse(fr.dataset.friend));
+  const cp = t.closest('[data-capopen]'); if (cp) return api.openCapture(cp.dataset.capopen);
+  const cf = t.closest('[data-capfolder]'); if (cf) return api.capturesFolder(cf.dataset.capfolder);
+  if (t.closest('#themeDark')) return setSetting({ theme: 'dark' }).then(() => document.querySelectorAll('[data-themebtn]').forEach(b => b.classList.toggle('on', b.id === 'themeDark')));
+  if (t.closest('#themeLight')) return setSetting({ theme: 'light' }).then(() => document.querySelectorAll('[data-themebtn]').forEach(b => b.classList.toggle('on', b.id === 'themeLight')));
+  if (t.closest('#bgPick')) return api.pickBg().then(s => { st.settings = s; applySettings(); toast('Fondo cambiado'); });
+  if (t.closest('#bgClear')) return api.clearBg().then(s => { st.settings = s; applySettings(); toast('Fondo quitado'); });
+  if (t.closest('#steamOut')) return api.steamLogout().then(() => toast('Sesión de Steam cerrada'));
+});
+
+/* ---------- Joystick (Xbox, PlayStation y otros) ---------- */
+const pad = { prev: [], held: {}, last: 0, active: false };
+function padFocusables() {
+  const root = !$('#modal').hidden ? $('#modalBox') : !$('#menu').hidden ? $('#menu') : st.detailId ? $('#detail') : document;
+  return [...root.querySelectorAll('.item, button, [data-open], [tabindex="0"], select, textarea, input')]
+    .filter(el => { if (el.disabled || el.closest('[hidden]')) return false; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden'; });
+}
+function padMove(dx, dy) {
+  const list = padFocusables(); if (!list.length) return;
+  const cur = document.activeElement && list.includes(document.activeElement) ? document.activeElement : null;
+  if (!cur) { const first = list.find(el => el.classList.contains('item')) || list[0]; first.focus(); return first.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  const a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const el of list) {
+    if (el === cur) continue;
+    const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+    const ddx = bx - ax, ddy = by - ay;
+    if (dx && Math.sign(ddx) !== dx) continue; if (dy && Math.sign(ddy) !== dy) continue;
+    if (dx && Math.abs(ddx) < 4) continue; if (dy && Math.abs(ddy) < 4) continue;
+    const main = dx ? Math.abs(ddx) : Math.abs(ddy), side = dx ? Math.abs(ddy) : Math.abs(ddx);
+    const score = main + side * 2.2;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (best) { best.focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); }
+}
+function padPress(btn) {
+  const el = document.activeElement;
+  const tabs = ['lib', 'owned', 'store', 'activity', 'pc'];
+  if (btn === 0) { // A: abrir / tocar
+    if (el && el.classList.contains('item') && el.dataset.id) return openDetail(el.dataset.id, el);
+    if (el && el !== document.body) el.click();
+  } else if (btn === 1) { // B: volver
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  } else if (btn === 2) { // X: jugar
+    const id = (el && el.closest('[data-id]') && el.closest('[data-id]').dataset.id) || st.detailId; if (id) play(id);
+  } else if (btn === 3) { // Y: favorito
+    const id = (el && el.closest('[data-id]') && el.closest('[data-id]').dataset.id) || st.detailId; if (id) { const g = byId(id); api.override(id, { fav: !g.fav }).then(update); toast(g.fav ? 'Quitado de favoritos' : 'Agregado a favoritos', I.star); }
+  } else if (btn === 4 || btn === 5) { // LB / RB: pestañas
+    const i = tabs.indexOf(st.tab); setTab(tabs[(i + (btn === 5 ? 1 : -1) + tabs.length) % tabs.length]);
+  } else if (btn === 9) openRoulette(); // Start: ruleta
+  else if (btn === 12) padMove(0, -1); else if (btn === 13) padMove(0, 1); else if (btn === 14) padMove(-1, 0); else if (btn === 15) padMove(1, 0);
+}
+function padLoop(now) {
+  const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
+  if (gp) {
+    if (!pad.active) { pad.active = true; document.body.classList.add('pad'); toast('Joystick conectado: A abre, B vuelve, X juega, LB/RB cambian de pestaña', I.play); }
+    gp.buttons.forEach((b, i) => {
+      const down = b.pressed;
+      if (down && !pad.prev[i]) { pad.held[i] = now + 380; padPress(i); }
+      else if (down && i >= 12 && i <= 15 && now > pad.held[i]) { pad.held[i] = now + 110; padPress(i); }
+      pad.prev[i] = down;
+    });
+    const [lx, ly] = [gp.axes[0] || 0, gp.axes[1] || 0];
+    if (Math.max(Math.abs(lx), Math.abs(ly)) > 0.55 && now - pad.last > 170) {
+      pad.last = now;
+      if (Math.abs(lx) > Math.abs(ly)) padMove(Math.sign(lx), 0); else padMove(0, Math.sign(ly));
+    }
+    const ry = gp.axes[3] || 0;
+    if (Math.abs(ry) > 0.2) { const sc = st.detailId ? $('#detail') : $('#main'); sc.scrollTop += ry * 22; }
+  } else if (pad.active) { pad.active = false; document.body.classList.remove('pad'); }
+  requestAnimationFrame(padLoop);
+}
+addEventListener('gamepadconnected', () => { if (!pad.loop) { pad.loop = true; requestAnimationFrame(padLoop); } });
+addEventListener('mousemove', () => { if (document.body.classList.contains('pad') && pad.active) document.body.classList.remove('pad'); }, { passive: true });

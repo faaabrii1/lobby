@@ -18,7 +18,7 @@ const file = n => path.join(dataDir(), n);
 const readJSON = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
 const writeJSON = (n, v) => { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(file(n), JSON.stringify(v, null, 1)); };
 
-const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ff3b47', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true };
+const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ff3b47', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true, closeToTray: true, discord: true, bg: '', bgUrl: '', collections: [] };
 let db = readJSON('library.json', {});
 db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...db, settings: { ...DEFAULT_SETTINGS, ...(db.settings || {}) } };
 if (['#8b5cf6', '#ffc21a'].includes(db.settings.accent) && !db.settings.nexo) db.settings.accent = '#ff3b47'; // pasa al rojo de Nexo
@@ -145,6 +145,7 @@ async function build() {
     if (o.logoFile && fs.existsSync(o.logoFile)) { res.logoImg = pathToFileURL(o.logoFile).href; res.customCover = true; }
     if (o.logoNone) { res.logoImg = null; res.customCover = true; }
     res.hidden = !!o.hidden; res.fav = !!o.fav;
+    res.cols = o.cols || []; res.status = o.status || ''; res.rating = o.rating || 0; res.notes = o.notes || '';
     res.lastPlayed = db.lastPlayed[g.id] || 0; res.playCount = db.playCount[g.id] || 0;
     return res;
   }));
@@ -230,6 +231,7 @@ ipcMain.handle('update-install', () => autoUpdater.quitAndInstall(true, true));
 
 app.whenReady().then(() => {
   createWindow();
+  mo.setupTray();
   setupUpdater();
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
@@ -253,7 +255,7 @@ app.on('window-all-closed', () => app.quit());
 // ---- IPC ----
 ipcMain.handle('state', state);
 ipcMain.handle('rescan', rescan);
-ipcMain.handle('launch', (_e, id) => {
+function launchById(id) {
   const g = games.get(id);
   if (!g) return false;
   launch(g);
@@ -261,8 +263,21 @@ ipcMain.handle('launch', (_e, id) => {
   db.playCount[id] = (db.playCount[id] || 0) + 1;
   save();
   if (db.settings.minimizeOnPlay) setTimeout(() => win && win.minimize(), 800);
+  if (mo) mo.updateTray();
   return true;
+}
+ipcMain.handle('launch', (_e, id) => launchById(id));
+// Fondo propio: una imagen de la PC detrás de toda la app
+ipcMain.handle('pick-bg', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Elegí una imagen de fondo', filters: [{ name: 'Imágenes', extensions: ['jpg', 'jpeg', 'png', 'webp'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return db.settings;
+  const dest = file('fondo-' + Date.now() + path.extname(r.filePaths[0]));
+  fs.copyFileSync(r.filePaths[0], dest);
+  if (db.settings.bg && db.settings.bg !== dest) { try { fs.unlinkSync(db.settings.bg); } catch {} }
+  db.settings.bg = dest; db.settings.bgUrl = pathToFileURL(dest).href; save();
+  return db.settings;
 });
+ipcMain.handle('clear-bg', () => { if (db.settings.bg) { try { fs.unlinkSync(db.settings.bg); } catch {} } db.settings.bg = ''; db.settings.bgUrl = ''; save(); return db.settings; });
 ipcMain.handle('open-update', (_e, id) => { const g = games.get(id); if (g && g.update) shell.openExternal(g.update.url); });
 ipcMain.handle('override', (_e, id, patch) => {
   db.overrides[id] = { ...(db.overrides[id] || {}), ...patch };
@@ -747,8 +762,11 @@ ipcMain.handle('xbox-install', (_e, productId, pfn) => {
 // ================= Extras: Mi PC, horas, espacio, deseados, avisos, amigos =================
 // La versión de prueba (electron.exe) usa otro id para que Windows no le ponga el ícono del átomo a Nexo
 if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.lobby.launcher' : 'com.lobby.launcher.dev');
-require('./extras')({ ipcMain, shell, Notification, readJSON, writeJSON, getGames: () => games, getDb: () => db, save, steamInfo, getWin: () => win,
+const ex = require('./extras')({ ipcMain, shell, Notification, readJSON, writeJSON, getGames: () => games, getDb: () => db, save, steamInfo, getWin: () => win,
   arsRate: () => arsRate().catch(() => null), getJSON, epicFree: () => epicFree() });
+// Ícono del reloj, Discord, novedades, capturas y juegos en común
+var mo = require('./more')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, toSpanish,
+  launchById, readJSON, writeJSON, iconPath: path.join(__dirname, 'assets', 'icon.png'), shotMode, playing: () => ex.playing() });
 
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
 let rateCache = null;
