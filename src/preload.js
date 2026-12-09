@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('lobby', {
   wishlist: () => call('wishlist'),
   wishToggle: item => call('wish-toggle', item),
   friends: () => call('friends'),
+  rawgTest: key => call('rawg-test', key),
   xboxStatus: () => call('xbox-status'),
   xboxLogin: () => call('xbox-login'),
   xboxLogout: () => call('xbox-logout'),

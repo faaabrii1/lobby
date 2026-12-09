@@ -154,7 +154,7 @@ async function rescan() {
 }
 
 function launch(g) {
-  const l = g.launch;
+  const l = g.id === 'roblox' ? { type: 'roblox' } : g.launch;
   // Steam: arranca escondido en la bandeja y abre el juego directo (igual lo actualiza antes si hace falta)
   const sm = l.type === 'url' && /^steam:\/\/rungameid\/(\d+)/.exec(l.url);
   if (sm) {
@@ -162,6 +162,14 @@ function launch(g) {
     if (exe) { const c = spawn(exe, ['-silent', '-applaunch', sm[1]], { detached: true, stdio: 'ignore' }); c.on('error', () => shell.openExternal(l.url)); return c.unref(); }
   }
   if (l.type === 'url') return shell.openExternal(l.url);
+  // Roblox: la app de escritorio (RobloxPlayerBeta.exe más nuevo); si no está, la web
+  if (l.type === 'roblox') {
+    const exe = require('./detect').robloxPlayer();
+    if (!exe) return shell.openExternal('https://www.roblox.com/home');
+    const c = spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
+    c.on('error', () => shell.openExternal('https://www.roblox.com/home'));
+    return c.unref();
+  }
   if (l.type === 'appx') return spawn('explorer.exe', ['shell:AppsFolder\\' + l.aumid], { detached: true, stdio: 'ignore' }).unref();
   if (l.type === 'exe') {
     const args = (l.args || '').match(/(?:[^\s"]+|"[^"]*")+/g)?.map(a => a.replace(/^"|"$/g, '')) || [];
@@ -412,16 +420,39 @@ async function steamAchievementsLive(appId) {
   list.sort((a, b) => (b.unlocked - a.unlocked) || (b.unlockTime - a.unlockTime) || ((b.percent ?? 0) - (a.percent ?? 0)));
   return { status: 'ok', list, unlocked: list.filter(a => a.unlocked).length, total: list.length };
 }
+// ---- Duración: horas promedio que tarda la gente en cada juego, desde la API oficial de RAWG ----
+const RAWG_KEY = ''; // clave pública de RAWG para todos los usuarios de Lobby (rawg.io/apidocs)
+const rawgKey = () => db.settings.rawgKey || RAWG_KEY;
+const durCache = readJSON('durations.json', {});
+async function duration(name) {
+  const key = rawgKey(); if (!key || !name) return null;
+  const k = norm(name);
+  if (durCache[k] && Date.now() - durCache[k].at < 30 * 864e5) return durCache[k].v;
+  try {
+    const j = await getJSON(`https://api.rawg.io/api/games?key=${encodeURIComponent(key)}&search=${encodeURIComponent(name)}&search_precise=true&page_size=8`);
+    const list = j.results || [];
+    const hit = list.find(x => norm(x.name) === k) || list.find(x => norm(x.name).startsWith(k) || k.startsWith(norm(x.name)));
+    const v = hit && hit.playtime > 0 ? { hours: hit.playtime, name: hit.name, url: `https://rawg.io/games/${hit.slug}` } : null;
+    durCache[k] = { at: Date.now(), v }; writeJSON('durations.json', durCache);
+    return v;
+  } catch { return null; }
+}
+ipcMain.handle('rawg-test', async (_e, key) => {
+  try { const j = await getJSON(`https://api.rawg.io/api/games?key=${encodeURIComponent(key)}&page_size=1`); return !!j.results; } catch { return false; }
+});
+
 ipcMain.handle('details', async (_e, id) => {
   const g = games.get(id);
   if (!g) return null;
   if (detailCache.has(id)) return detailCache.get(id);
   const sid = g.source === 'steam' ? g.id.replace('steam-', '') : (/steam\/apps\/(\d+)\//.exec([g.cover, g.coverAlt, g.hero].join(' ')) || [])[1];
   const out = { appId: sid || null, info: null, achievements: { status: g.source === 'steam' ? 'loading' : 'unsupported' } };
-  const [info, ach] = await Promise.all([
+  const [info, ach, dur] = await Promise.all([
     sid ? steamStore(sid).catch(() => null) : null,
     g.source === 'steam' ? steamAchievements(sid) : null,
+    duration(g.originalName || g.name),
   ]);
+  out.duration = dur;
   // Traducir lo que venga en inglés
   try {
     const texts = [];

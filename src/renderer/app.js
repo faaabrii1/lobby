@@ -265,6 +265,7 @@ function statsHTML(g, d) {
   if (a && a.status === 'ok') cells.push([`${a.unlocked}/${a.total}`, '', 'Logros desbloqueados']);
   else if (!d) cells.push(['…', '', 'Logros']);
   else cells.push(['—', '', 'Logros no disponibles', true]);
+  if (d && d.duration) cells.push([d.duration.hours >= 10 ? String(Math.round(d.duration.hours)) : String(d.duration.hours), 'h', 'Duración promedio (según RAWG)']);
   if (g.sizeBytes) { const gb = g.sizeBytes / 1e9; cells.push([gb >= 10 ? String(Math.round(gb)) : gb.toFixed(1).replace('.', ','), 'GB', 'Espacio en disco']); }
   else cells.push([STORES[g.source].name, '', 'Tienda']);
   return cells.map(([v, u, l, na]) => `<div class="stat ${na ? 'na' : ''}"><div class="stat-v" data-v="${esc(v + u)}"><span>${/^[\d.,/]+$/.test(v) ? rollHTML(v) : esc(v)}</span>${u ? `<small>${u}</small>` : ''}</div><div class="stat-l">${esc(l)}</div></div>`).join('');
@@ -493,6 +494,7 @@ function openSettings() {
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
     ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Lobby está abierto, aunque esté minimizado.')}
     <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
+    <div class="row"><label>Duración de los juegos<small>Clave gratuita de rawg.io para ver cuánto dura cada juego. Si Lobby ya trae una, no hace falta.</small></label><div class="iibb"><input type="text" id="rawgKey" placeholder="Clave de RAWG" value="${esc(s.rawgKey || '')}" style="width:200px"></div></div>
     <div class="row" id="xboxRow" hidden><label>Cuenta de Xbox<small>Para ver tus juegos de Xbox sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row" id="epicRow"><label>Cuenta de Epic Games<small>Para ver tus juegos de Epic sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row"><label>Portadas y logos de internet<small>Automático con SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
@@ -523,6 +525,7 @@ function openSettings() {
     box.querySelector('#accentPick').onchange = e => setSetting({ accent: e.target.value });
     api.xboxStatus().then(e => { const r = box.querySelector('#xboxRow'); if (!r || (!e.connected && !e.configured)) return; r.hidden = false; r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="xboxOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="xboxConnect">Conectar</button>'; });
     api.epicStatus().then(e => { const r = box.querySelector('#epicRow'); if (r) r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="epicOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="epicConnect">Conectar</button>'; });
+    box.querySelector('#rawgKey').onchange = async e => { const k = e.target.value.trim(); if (k && !(await api.rawgTest(k))) return toast('Esa clave de RAWG no funciona. Revisala.', I.info); await setSetting({ rawgKey: k }); toast(k ? 'Clave de RAWG guardada: la duración aparece al abrir un juego' : 'Clave de RAWG borrada'); };
     box.querySelector('#iibb').onchange = e => setSetting({ iibb: Math.max(0, Math.min(10, Number(e.target.value) || 0)) }).then(() => { if (shop.data) renderStore(); });
   });
 }

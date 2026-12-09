@@ -243,17 +243,23 @@ function xbox(list) {
 }
 
 // ---------- Roblox ----------
-function roblox() {
+// RobloxPlayerBeta.exe más nuevo (Roblox cambia de carpeta en cada actualización)
+function robloxPlayer() {
   const la = process.env.LOCALAPPDATA || '';
-  const dirs = [path.join(la, 'Roblox', 'Versions'), 'C:\\Program Files (x86)\\Roblox\\Versions', path.join(la, 'Bloxstrap', 'Versions')];
+  const dirs = [path.join(la, 'Roblox', 'Versions'), 'C:/Program Files (x86)/Roblox/Versions', path.join(la, 'Bloxstrap', 'Versions')];
   for (const d of dirs) {
     let vs = []; try { vs = fs.readdirSync(d); } catch { continue; }
-    const player = vs.map(v => path.join(d, v, 'RobloxPlayerBeta.exe')).find(exists);
-    if (player) return [{ id: 'roblox', source: 'roblox', name: 'Roblox', dir: path.dirname(player), exe: player,
-      // Las experiencias de Roblox se abren desde la web; el reproductor se actualiza solo al entrar.
-      launch: { type: 'url', url: 'https://www.roblox.com/home' } }];
+    const found = vs.map(v => path.join(d, v, 'RobloxPlayerBeta.exe')).filter(exists)
+      .map(f => ({ f, t: (() => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } })() })).sort((x, y) => y.t - x.t);
+    if (found.length) return found[0].f;
   }
-  return [];
+  return null;
+}
+function roblox() {
+  const player = robloxPlayer();
+  if (!player) return [];
+  // Abre la app de Roblox directo (sin pasar por la web); Roblox se actualiza solo al abrir
+  return [{ id: 'roblox', source: 'roblox', name: 'Roblox', dir: path.dirname(player), exe: player, launch: { type: 'roblox' } }];
 }
 
 async function detectAll() {
@@ -268,6 +274,6 @@ async function detectAll() {
 }
 
 const steamInfo = { user: null, exe: null, apps: {}, libcache: null, installed: new Set() };
-module.exports = { detectAll, norm, steamInfo };
+module.exports = { robloxPlayer, detectAll, norm, steamInfo };
 
 if (require.main === module) detectAll().then(g => console.log(g.map(x => `[${x.source}] ${x.name}${x.needsUpdate ? ' (update)' : ''}  -> ${x.launch.url || x.launch.path || x.launch.aumid}`).join('\n')));
