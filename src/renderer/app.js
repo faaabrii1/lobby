@@ -41,11 +41,11 @@ const storeLogo = k => STORES[k].logo ? `<img src="${STORES[k].logo}" alt="">` :
 const hours = m => { const h = m / 60; return h < 10 ? (Math.round(h * 10) / 10).toString().replace('.', ',') : Math.round(h).toLocaleString('es'); };
 function fact(g) {
   if (g.playtimeMin != null) return g.playtimeMin ? `${hours(g.playtimeMin)} h jugadas` : 'Sin jugar todavía';
-  return g.playCount ? `Abierto ${g.playCount} ${g.playCount === 1 ? 'vez' : 'veces'}` : 'Nunca abierto desde Lobby';
+  return g.playCount ? `Abierto ${g.playCount} ${g.playCount === 1 ? 'vez' : 'veces'}` : 'Nunca abierto desde Nexo';
 }
 const recency = g => Math.max(g.lastPlayed || 0, g.lastPlayedStore || 0);
 
-const ACCENTS = ['#ffc21a', '#3aa0ff', '#3fd47a', '#b16cff', '#ff4d6d', '#ff8a1a', '#2ee6d6', '#eef0fb'];
+const ACCENTS = ['#ff3b47', '#ffc21a', '#3aa0ff', '#3fd47a', '#b16cff', '#ff8a1a', '#2ee6d6', '#f2efef'];
 
 const st = { games: [], settings: {}, view: 'all', store: null, rar: null, q: '', scanning: false, loaded: false, detailId: null };
 const byId = id => st.games.find(g => g.id === id);
@@ -213,7 +213,7 @@ function renderGrid() {
     else if (st.view === 'fav') empty.innerHTML = `${I.star}<h3>Sin favoritos</h3><p>Tocá la estrella de un juego y va a quedar siempre primero.</p>`;
     else if (st.view === 'recent') empty.innerHTML = `${I.play}<h3>Nada reciente</h3><p>Cuando juegues algo, aparece acá.</p>`;
     else if (st.store) empty.innerHTML = `${I.ghost}<h3>Nada en esta tienda</h3><p>Probá con otra tienda.</p>`;
-    else empty.innerHTML = `${I.ghost}<h3>Biblioteca vacía</h3><p>Lobby busca en Steam, Epic, EA, Rockstar, Ubisoft, Xbox y Roblox. Si tenés un juego suelto, agregalo a mano.</p><button class="btn btn-primary" data-action="add">${I.plus}Agregar juego</button>`;
+    else empty.innerHTML = `${I.ghost}<h3>Biblioteca vacía</h3><p>Nexo busca en Steam, Epic, EA, Rockstar, Ubisoft, Xbox y Roblox. Si tenés un juego suelto, agregalo a mano.</p><button class="btn btn-primary" data-action="add">${I.plus}Agregar juego</button>`;
   }
 }
 
@@ -255,11 +255,11 @@ function statsHTML(g, d) {
   const cells = [];
   if (g.playtimeMin != null) {
     const h = g.playtimeMin / 60;
-    cells.push([h >= 10 ? Math.round(h).toLocaleString('es') : hours(g.playtimeMin), 'h', g.hoursBy === 'lobby' ? 'Horas jugadas (medidas por Lobby)' : 'Horas jugadas en Steam']);
+    cells.push([h >= 10 ? Math.round(h).toLocaleString('es') : hours(g.playtimeMin), 'h', g.hoursBy === 'lobby' ? 'Horas jugadas (medidas por Nexo)' : 'Horas jugadas en Steam']);
     cells.push([g.lastPlayedStore ? ago(g.lastPlayedStore) : 'Nunca', '', 'Última vez que jugaste']);
   } else {
-    cells.push([String(g.playCount || 0), '', 'Veces que lo abriste desde Lobby']);
-    cells.push([g.lastPlayed ? ago(g.lastPlayed) : 'Nunca', '', 'Última vez desde Lobby']);
+    cells.push([String(g.playCount || 0), '', 'Veces que lo abriste desde Nexo']);
+    cells.push([g.lastPlayed ? ago(g.lastPlayed) : 'Nunca', '', 'Última vez desde Nexo']);
   }
   const a = d && d.achievements;
   if (a && a.status === 'ok') cells.push([`${a.unlocked}/${a.total}`, '', 'Logros desbloqueados']);
@@ -273,7 +273,7 @@ function statsHTML(g, d) {
 function aboutHTML(g, d) {
   if (!d) return `<div class="d-sec about"><h3>Sobre el juego</h3><div class="skel" style="width:92%"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:60%"></div></div>`;
   const i = d.info;
-  if (!i) return `<div class="d-sec about"><h3>Sobre el juego</h3><div class="notice">${I.info}<div>No hay información pública de <b>${esc(g.name)}</b> en la tienda de Steam. Los números de arriba son los que Lobby registra en tu PC.</div></div></div>`;
+  if (!i) return `<div class="d-sec about"><h3>Sobre el juego</h3><div class="notice">${I.info}<div>No hay información pública de <b>${esc(g.name)}</b> en la tienda de Steam. Los números de arriba son los que Nexo registra en tu PC.</div></div></div>`;
   const facts = [['Desarrollador', i.developers.join(', ')], ['Editor', i.publishers.join(', ')], ['Lanzamiento', i.release], ['Metacritic', i.metacritic]].filter(f => f[1]);
   return `<div class="d-sec about"><h3>Sobre el juego <span>Datos de la tienda de Steam</span></h3>
     ${i.description ? `<p>${esc(i.description)}</p>` : ''}
@@ -296,7 +296,7 @@ function achHTML(g, d) {
   if (!d) return `<div class="d-sec">${head('')}<div class="skel" style="height:72px"></div><div class="skel" style="height:72px"></div><div class="skel" style="height:72px"></div></div>`;
   const a = d.achievements;
   const msg = {
-    unsupported: `${STORES[g.source].name} no comparte los logros con otras apps, así que Lobby no los puede mostrar.`,
+    unsupported: `${STORES[g.source].name} no comparte los logros con otras apps, así que Nexo no los puede mostrar.`,
     private: `Tu perfil de Steam tiene los <b>detalles de juego privados</b>. Si los hacés públicos (Steam → Perfil → Editar perfil → Privacidad), acá vas a ver tus logros.`,
     none: 'Este juego no tiene logros en Steam.',
     nouser: 'No encontramos una sesión de Steam en esta PC.',
@@ -401,7 +401,7 @@ function openMenu(id, x, y) {
     ${g.dir ? `<button data-m="folder">${I.folder}Abrir carpeta del juego</button>` : ''}
     <hr>
     <button data-m="hide">${I.eyeOff}Ocultar de la biblioteca</button>
-    ${g.source === 'manual' ? `<button data-m="remove" class="danger">${I.trash}Quitar de Lobby</button>` : ''}`;
+    ${g.source === 'manual' ? `<button data-m="remove" class="danger">${I.trash}Quitar de Nexo</button>` : ''}`;
   m.hidden = false;
   const r = m.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 10)) + 'px';
@@ -421,7 +421,7 @@ function openMenu(id, x, y) {
     else if (a === 'args') prompt_('Opciones de inicio', 'Parámetros que se pasan al .exe (por ejemplo: -windowed -novid).', (g.launch && g.launch.args) || '', async v => { await update(await api.setArgs(id, v)); });
     else if (a === 'folder') api.openFolder(id);
     else if (a === 'hide') { if (st.detailId === id) closeDetail(); await update(await api.override(id, { hidden: true })); toast(`${g.name} oculto. Lo podés mostrar desde Ajustes.`, I.eyeOff); }
-    else if (a === 'remove') confirm_(`¿Quitar ${g.name}?`, 'Solo se quita de Lobby. El juego no se borra de tu PC.', 'Quitar', async () => { if (st.detailId === id) closeDetail(); await update(await api.removeManual(id)); });
+    else if (a === 'remove') confirm_(`¿Quitar ${g.name}?`, 'Solo se quita de Nexo. El juego no se borra de tu PC.', 'Quitar', async () => { if (st.detailId === id) closeDetail(); await update(await api.removeManual(id)); });
   };
 }
 const closeMenu = () => { $('#menu').hidden = true; };
@@ -459,7 +459,7 @@ async function openCoverPicker(id) {
 }
 function openKeyHelp(invalid, after) {
   modal(`<h3>Tu clave de SteamGridDB</h3>
-    <p class="lead">${invalid ? '<b>Esa clave no funcionó.</b> ' : ''}Lobby ya trae una clave para buscar portadas. Es opcional: si querés usar la tuya (gratis), seguí estos pasos. Dejalo vacío para volver a la incluida.</p>
+    <p class="lead">${invalid ? '<b>Esa clave no funcionó.</b> ' : ''}Nexo ya trae una clave para buscar portadas. Es opcional: si querés usar la tuya (gratis), seguí estos pasos. Dejalo vacío para volver a la incluida.</p>
     <ol class="steps"><li>Entrá a <a href="#" id="sgLink">steamgriddb.com</a> e iniciá sesión (podés usar tu cuenta de Steam).</li><li>En tu perfil, andá a <b>Preferencias → API</b> y copiá la clave.</li><li>Pegala acá abajo.</li></ol>
     <input class="field" id="sgKey" placeholder="Pegá tu clave acá" spellcheck="false" value="${esc(st.settings.sgdbKey || '')}">
     <div class="actions"><button class="btn btn-plain" data-close>Cancelar</button><button class="btn btn-primary" id="sgSave">Guardar</button></div>`, box => {
@@ -491,19 +491,19 @@ function openSettings() {
     <div class="row"><label>Tamaño de las tarjetas<small>Más chicas para ver más juegos a la vez.</small></label><input type="range" id="cardSize" min="140" max="250" step="5" value="${s.cardSize}"></div>
     ${tg('showTitles', 'Nombres en las tarjetas', 'El nombre del juego sobre cada portada.')}
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
-    ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
-    ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Lobby está abierto, aunque esté minimizado.')}
+    ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Nexo se esconde cuando abrís un juego.')}
+    ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Nexo está abierto, aunque esté minimizado.')}
     <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
-    <div class="row"><label>Duración de los juegos<small>Clave gratuita de rawg.io para ver cuánto dura cada juego. Si Lobby ya trae una, no hace falta.</small></label><div class="iibb"><input type="text" id="rawgKey" placeholder="Clave de RAWG" value="${esc(s.rawgKey || '')}" style="width:200px"></div></div>
+    <div class="row"><label>Duración de los juegos<small>Clave gratuita de rawg.io para ver cuánto dura cada juego. Si Nexo ya trae una, no hace falta.</small></label><div class="iibb"><input type="text" id="rawgKey" placeholder="Clave de RAWG" value="${esc(s.rawgKey || '')}" style="width:200px"></div></div>
     <div class="row" id="xboxRow" hidden><label>Cuenta de Xbox<small>Para ver tus juegos de Xbox sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row" id="epicRow"><label>Cuenta de Epic Games<small>Para ver tus juegos de Epic sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row"><label>Portadas y logos de internet<small>Automático con SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
     <div class="row"><label>Copia de seguridad<small>Favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
     <div class="row col"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la biblioteca.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
       ${hidden.length ? `<div class="hidden-list">${hidden.map(g => `<div><span>${esc(g.name)}</span><button data-unhide="${esc(g.id)}">Mostrar</button></div>`).join('')}</div>` : ''}</div>
-    <div class="row"><label>Versión de Lobby<small><span>${esc(upd.current || '')}</span> · <span id="verStatus">${esc(updateText(upd))}</span></small></label>${upd.packaged ? '<button class="btn btn-plain" id="checkUpd">Buscar actualizaciones</button>' : ''}</div>
+    <div class="row"><label>Versión de Nexo<small><span>${esc(upd.current || '')}</span> · <span id="verStatus">${esc(updateText(upd))}</span></small></label>${upd.packaged ? '<button class="btn btn-plain" id="checkUpd">Buscar actualizaciones</button>' : ''}</div>
     <div class="row col"><label>¿Cómo se actualizan los juegos?</label>
-      <div class="info-box">${I.info}<div>Lobby abre cada juego con su tienda (Steam, Epic, EA, Rockstar, Ubisoft, Xbox o Roblox). La tienda revisa si hay una actualización y la descarga <b>antes</b> de iniciar la partida.</div></div></div>
+      <div class="info-box">${I.info}<div>Nexo abre cada juego con su tienda (Steam, Epic, EA, Rockstar, Ubisoft, Xbox o Roblox). La tienda revisa si hay una actualización y la descarga <b>antes</b> de iniciar la partida.</div></div></div>
     <div class="actions"><button class="btn btn-plain" id="sRescan">Buscar juegos de nuevo</button><button class="btn btn-primary" data-close>Listo</button></div>`,
   box => {
     box.onclick = async e => {
@@ -516,7 +516,7 @@ function openSettings() {
       else if (t.id === 'bkSave') { const f = await api.backupSave(); if (f) toast('Copia guardada'); }
       else if (t.id === 'bkLoad') confirm_('¿Restaurar una copia?', 'Vas a reemplazar tus favoritos, portadas, nombres y ajustes actuales por los de la copia.', 'Elegir copia', async () => {
         const r = await api.backupRestore(); if (!r) return;
-        if (r.error) return toast('Ese archivo no es una copia de Lobby', I.info);
+        if (r.error) return toast('Ese archivo no es una copia de Nexo', I.info);
         await update(r); toast('Copia restaurada');
       });
     };
@@ -530,7 +530,7 @@ function openSettings() {
   });
 }
 
-/* ---------- Actualizaciones de Lobby ---------- */
+/* ---------- Actualizaciones de Nexo ---------- */
 let upd = {};
 function updateText(u) {
   return { checking: 'Buscando actualizaciones…', downloading: `Descargando la versión ${u.version || ''}…`, ready: `La versión ${u.version} está lista`,
@@ -538,12 +538,12 @@ function updateText(u) {
 }
 function renderUpdate() {
   const c = $('#update');
-  if (upd.status === 'downloading') { c.hidden = false; c.innerHTML = `<b>Lobby ${esc(upd.version || '')}</b><span>Descargando en segundo plano…</span><div class="bar"><i style="width:${upd.percent || 0}%"></i></div>`; }
-  else if (upd.status === 'ready') { c.hidden = false; c.innerHTML = `<b>Lobby ${esc(upd.version)} está lista</b><span>Reiniciá para usarla. Si no, se instala sola al cerrar.</span><button class="btn btn-primary" data-action="install-update">Reiniciar y actualizar</button>`; }
+  if (upd.status === 'downloading') { c.hidden = false; c.innerHTML = `<b>Nexo ${esc(upd.version || '')}</b><span>Descargando en segundo plano…</span><div class="bar"><i style="width:${upd.percent || 0}%"></i></div>`; }
+  else if (upd.status === 'ready') { c.hidden = false; c.innerHTML = `<b>Nexo ${esc(upd.version)} está lista</b><span>Reiniciá para usarla. Si no, se instala sola al cerrar.</span><button class="btn btn-primary" data-action="install-update">Reiniciar y actualizar</button>`; }
   else c.hidden = true;
   const line = document.querySelector('#verStatus'); if (line) line.textContent = updateText(upd);
 }
-api.onUpdate(u => { const was = upd.status; upd = { ...upd, ...u }; renderUpdate(); if (u.status === 'ready' && was !== 'ready') toast(`Nueva versión de Lobby lista (${u.version})`, I.download); });
+api.onUpdate(u => { const was = upd.status; upd = { ...upd, ...u }; renderUpdate(); if (u.status === 'ready' && was !== 'ready') toast(`Nueva versión de Nexo lista (${u.version})`, I.download); });
 
 /* ---------- Eventos ---------- */
 document.addEventListener('click', e => {
@@ -680,20 +680,20 @@ function renderOwned() {
   // Epic
   const e = own.epic;
   if (!e) html += `<div class="own-sec"><h3 class="own-title">${storeLogo('epic')}Epic Games</h3>${skel(7)}</div>`;
-  else if (e.status === 'login') html += `<div class="connect">${storeLogo('epic')}<div><h3>Conectá tu cuenta de Epic Games</h3><p>Así aparecen acá los juegos de Epic que tenés y no instalaste. Iniciás sesión en la página oficial de Epic: Lobby no ve tu contraseña y guarda el acceso cifrado en tu PC.</p></div><button class="btn btn-primary" id="epicConnect">Conectar</button></div>`;
+  else if (e.status === 'login') html += `<div class="connect">${storeLogo('epic')}<div><h3>Conectá tu cuenta de Epic Games</h3><p>Así aparecen acá los juegos de Epic que tenés y no instalaste. Iniciás sesión en la página oficial de Epic: Nexo no ve tu contraseña y guarda el acceso cifrado en tu PC.</p></div><button class="btn btn-primary" id="epicConnect">Conectar</button></div>`;
   else if (e.status === 'offline') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('epic')}Epic Games</h3><div class="notice">${I.info}<div>Epic no respondió. <button class="link" id="ownRetry">Reintentar</button></div></div></div>`;
   else html += section('epic', 'Epic Games', epic, e.name ? `<em>${esc(e.name)}</em>` : '');
   // Xbox
   const x = own.xbox;
   if (!x) html += `<div class="own-sec"><h3 class="own-title">${storeLogo('xbox')}Xbox</h3>${skel(7)}</div>`;
-  else if (x.status === 'login') html += `<div class="connect">${storeLogo('xbox')}<div><h3>Conectá tu cuenta de Xbox</h3><p>Así aparecen acá los juegos de PC que jugaste con tu cuenta de Xbox y no están instalados. Iniciás sesión en la página oficial de Microsoft: Lobby no ve tu contraseña.</p></div><button class="btn btn-primary" id="xboxConnect">Conectar</button></div>`;
+  else if (x.status === 'login') html += `<div class="connect">${storeLogo('xbox')}<div><h3>Conectá tu cuenta de Xbox</h3><p>Así aparecen acá los juegos de PC que jugaste con tu cuenta de Xbox y no están instalados. Iniciás sesión en la página oficial de Microsoft: Nexo no ve tu contraseña.</p></div><button class="btn btn-primary" id="xboxConnect">Conectar</button></div>`;
   else if (x.status === 'noxbox') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('xbox')}Xbox</h3><p class="pane-note">Tu cuenta de Microsoft todavía no tiene perfil de Xbox. Abrí la app de Xbox una vez para crearlo y volvé a conectar.</p></div>`;
   else if (x.status === 'offline') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('xbox')}Xbox</h3><div class="notice">${I.info}<div>Xbox no respondió. <button class="link" id="ownRetry">Reintentar</button></div></div></div>`;
   else if (x.status === 'ok') html += section('xbox', 'Xbox', xbList, x.name ? `<em>${esc(x.name)}</em>` : '');
   // Ubisoft
   const u = own.ubi;
   if (!u) html += `<div class="own-sec"><h3 class="own-title">${storeLogo('ubisoft')}Ubisoft Connect</h3>${skel(7)}</div>`;
-  else if (u.status === 'nologin') html += `<div class="connect">${storeLogo('ubisoft')}<div><h3>Abrí Ubisoft Connect una vez</h3><p>Lobby lee la lista de juegos de tu cuenta que guarda la app de Ubisoft en tu PC. Abrila, iniciá sesión y volvé acá: no hace falta darle tu contraseña a Lobby.</p></div><button class="btn btn-primary" id="ubiOpen">Abrir Ubisoft Connect</button></div>`;
+  else if (u.status === 'nologin') html += `<div class="connect">${storeLogo('ubisoft')}<div><h3>Abrí Ubisoft Connect una vez</h3><p>Nexo lee la lista de juegos de tu cuenta que guarda la app de Ubisoft en tu PC. Abrila, iniciá sesión y volvé acá: no hace falta darle tu contraseña a Nexo.</p></div><button class="btn btn-primary" id="ubiOpen">Abrir Ubisoft Connect</button></div>`;
   else if (u.status === 'nocache') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('ubisoft')}Ubisoft Connect<em>Conectado</em></h3><p class="pane-note">Tu cuenta de Ubisoft está conectada, pero Ubisoft Connect no guardó ningún juego de tu cuenta en esta PC. Eso pasa cuando la cuenta no tiene juegos de PC. Si tenés y no aparecen, abrí tu biblioteca en Ubisoft Connect y volvé acá. <button class="link" id="ubiOpen">Abrir Ubisoft Connect</button></p></div>`;
   else if (u.status === 'ok' && (u.games.length || !q)) html += section('ubisoft', 'Ubisoft Connect', ubiList);
   // Steam
@@ -771,7 +771,7 @@ function renderStore() {
     ${searching ? `<h3 class="pane-sub">Resultados para “${esc(shop.q.trim())}”</h3>` : `<div class="seg store-seg">${secs.map(([k, n, l]) => `<button class="${shop.sec === k ? 'on' : ''}" data-ssec="${k}">${n}<span class="n">${l.length}</span></button>`).join('')}</div>`}
     ${shop.searching ? '<p class="pane-note">Buscando…</p>' : (!d.ok && !searching && shop.sec !== 'epic') ? `<div class="notice">${I.info}<div>No se pudo conectar con la tienda de Steam. Probá de nuevo en un rato.</div></div>` : ''}
     <div class="sgrid">${items.map(sitemHTML).join('')}</div>
-    ${!searching && shop.sec === 'wish' && !items.length ? `<div class="empty">${I.heart}<h3>Todavía no tenés deseados</h3><p>Tocá el corazón de cualquier juego y Lobby te avisa cuando baje de precio.</p></div>` : ''}
+    ${!searching && shop.sec === 'wish' && !items.length ? `<div class="empty">${I.heart}<h3>Todavía no tenés deseados</h3><p>Tocá el corazón de cualquier juego y Nexo te avisa cuando baje de precio.</p></div>` : ''}
     ${!shop.searching && !items.length && shop.sec !== 'wish' && (searching || d.ok) ? `<div class="empty">${I.ghost}<h3>${searching ? 'Sin resultados' : 'Nada por ahora'}</h3><p>${searching ? 'Probá con otro nombre.' : 'Volvé a mirar más tarde.'}</p></div>` : ''}`;
   box.querySelectorAll('.sitem-img img').forEach(img => img.addEventListener('error', () => { if (img.dataset.img2) { img.src = img.dataset.img2; img.dataset.img2 = ''; } else img.remove(); }));
 }
@@ -918,12 +918,12 @@ async function loadActivity() {
     const row = x => `<button class="friend" data-ext="${esc(x.profile)}"><img src="${esc(x.avatar)}" alt=""><div><b>${esc(x.name)}</b><span>${x.game ? 'Jugando ' + esc(x.game) : 'En línea'}</span></div></button>`;
     fr = `<div class="friends">${[...f.inGame, ...f.online].map(row).join('') || '<p class="pane-note">Ninguno de tus amigos está conectado ahora.</p>'}</div><p class="pane-note">${f.offline} desconectados · ${f.total} amigos en Steam</p>`;
   } else fr = `<p class="pane-note">${f.status === 'private' ? 'Tu lista de amigos de Steam es privada. Ponela pública en la privacidad de tu perfil para verla acá.' : f.status === 'nosteam' ? 'No encontramos tu cuenta de Steam en esta PC.' : 'Steam no respondió. Probá en un rato.'}</p>`;
-  $('#activityView').innerHTML = `<div class="pane-head"><div><h2>Actividad</h2><p>Lobby mide el tiempo de todos tus juegos mientras está abierto, también los que no son de Steam. Cuenta desde el ${new Date(a.since).toLocaleDateString('es', { day: 'numeric', month: 'long' })}.</p></div>
+  $('#activityView').innerHTML = `<div class="pane-head"><div><h2>Actividad</h2><p>Nexo mide el tiempo de todos tus juegos mientras está abierto, también los que no son de Steam. Cuenta desde el ${new Date(a.since).toLocaleDateString('es', { day: 'numeric', month: 'long' })}.</p></div>
       ${playing.length ? `<span class="count live-dot">Jugando: ${playing.map(x => esc(x.name)).join(', ')}</span>` : ''}</div>
     <div class="act-grid">
       <div class="hw"><div class="hw-head"><span class="hw-kind">Últimos 7 días</span></div><div class="hw-big"><b>${week >= 60 ? hours(week) : week}</b><span>${week >= 60 ? 'horas jugadas' : 'minutos jugados'}</span></div><div class="dbars">${bars}</div></div>
       <div class="hw"><div class="hw-head"><span class="hw-kind">Lo que más jugaste</span></div>
-        ${top.length ? `<div class="toplist">${top.map(({ g, m }) => `<button class="top-row" data-open="${esc(g.id)}"><span class="top-name">${storeLogo(g.source)}${esc(g.name)}</span>${bar(m / top[0].m * 100, 'flat')}<b>${hm(m)}</b></button>`).join('')}</div>` : '<p class="pane-note">Todavía no hay datos de esta semana. Jugá algo con Lobby abierto y aparece acá.</p>'}</div>
+        ${top.length ? `<div class="toplist">${top.map(({ g, m }) => `<button class="top-row" data-open="${esc(g.id)}"><span class="top-name">${storeLogo(g.source)}${esc(g.name)}</span>${bar(m / top[0].m * 100, 'flat')}<b>${hm(m)}</b></button>`).join('')}</div>` : '<p class="pane-note">Todavía no hay datos de esta semana. Jugá algo con Nexo abierto y aparece acá.</p>'}</div>
     </div>
     <h3 class="sec-title">Amigos de Steam</h3>${fr}`;
 }
@@ -938,7 +938,7 @@ setInterval(() => { if (st.tab === 'activity') loadActivity(); }, 60e3);
   else rescan(true).then(() => toast(`¡Bienvenido! Encontramos ${visible().length} juegos`));
   setInterval(() => rescan(true), 10 * 60 * 1000);
 })();
-// Al volver a Lobby después de iniciar sesión en Ubisoft Connect, buscar de nuevo sus juegos
+// Al volver a Nexo después de iniciar sesión en Ubisoft Connect, buscar de nuevo sus juegos
 window.addEventListener('focus', async () => {
   if (st.tab !== 'owned' || !own.ubi || !['nologin', 'nocache'].includes(own.ubi.status)) return;
   const u = await api.ubiOwned();

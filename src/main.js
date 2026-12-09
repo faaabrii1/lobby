@@ -6,6 +6,8 @@ const { pathToFileURL } = require('url');
 const { detectAll, norm, steamInfo } = require('./detect');
 const { autoUpdater } = require('electron-updater');
 
+// Nexo ahora se llama Nexo: los datos siguen en la carpeta de siempre
+app.setPath('userData', path.join(app.getPath('appData'), 'Lobby'));
 if (!process.argv.includes('--shot') && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 let win;
@@ -14,10 +16,11 @@ const file = n => path.join(dataDir(), n);
 const readJSON = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
 const writeJSON = (n, v) => { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(file(n), JSON.stringify(v, null, 1)); };
 
-const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ffc21a', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true };
+const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ff3b47', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true };
 let db = readJSON('library.json', {});
 db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...db, settings: { ...DEFAULT_SETTINGS, ...(db.settings || {}) } };
-if (db.settings.accent === '#8b5cf6') db.settings.accent = '#ffc21a'; // migra el violeta del diseño viejo
+if (['#8b5cf6', '#ffc21a'].includes(db.settings.accent) && !db.settings.nexo) db.settings.accent = '#ff3b47'; // pasa al rojo de Nexo
+db.settings.nexo = true;
 const save = () => writeJSON('library.json', db);
 
 let detected = readJSON('detected-cache.json', []);
@@ -141,7 +144,7 @@ async function build() {
   return out;
 }
 
-// Horas: las de Steam cuando hay; si no, las que midió Lobby
+// Horas: las de Steam cuando hay; si no, las que midió Nexo
 const withHours = list => list.map(g => (g.playtimeMin == null && db.tracked && db.tracked[g.id] ? { ...g, playtimeMin: db.tracked[g.id], hoursBy: 'lobby' } : g));
 const state = async () => ({ games: withHours(await build()), settings: db.settings, scannedAt: readJSON('detected-meta.json', {}).at || 0, steamUser: steamInfo.user || readJSON('detected-meta.json', {}).steamUser || null });
 
@@ -182,7 +185,7 @@ function launch(g) {
 function createWindow() {
   win = new BrowserWindow({
     width: 1320, height: 820, minWidth: 940, minHeight: 600, frame: false, show: false,
-    backgroundColor: '#070914', title: 'Lobby', icon: path.join(__dirname, 'assets', 'icon.png'),
+    backgroundColor: '#0c0c0e', title: 'Nexo', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -196,7 +199,7 @@ function createWindow() {
 const shotIdx = process.argv.indexOf('--shot');
 const shotMode = shotIdx > -1;
 
-// ---- Actualización automática de Lobby (desde GitHub Releases) ----
+// ---- Actualización automática de Nexo (desde GitHub Releases) ----
 let updateState = { status: 'idle' };
 const sendUpdate = patch => { updateState = { ...updateState, ...patch }; if (win) win.webContents.send('updater', updateState); };
 function setupUpdater() {
@@ -312,7 +315,7 @@ ipcMain.handle('set-sgdb-key', async (_e, key) => {
 // ---- Copia de seguridad ----
 ipcMain.handle('backup-save', async () => {
   const day = new Date().toISOString().slice(0, 10);
-  const r = await dialog.showSaveDialog(win, { title: 'Guardar copia de Lobby', defaultPath: path.join(app.getPath('documents'), `Lobby-copia-${day}.lobby`), filters: [{ name: 'Copia de Lobby', extensions: ['lobby'] }] });
+  const r = await dialog.showSaveDialog(win, { title: 'Guardar copia de Nexo', defaultPath: path.join(app.getPath('documents'), `Nexo-copia-${day}.lobby`), filters: [{ name: 'Copia de Nexo', extensions: ['lobby'] }] });
   if (r.canceled || !r.filePath) return null;
   const images = {};
   for (const o of Object.values(db.overrides)) if (o.cover && fs.existsSync(o.cover)) images[path.basename(o.cover)] = fs.readFileSync(o.cover).toString('base64');
@@ -321,7 +324,7 @@ ipcMain.handle('backup-save', async () => {
   return r.filePath;
 });
 ipcMain.handle('backup-restore', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Elegí una copia de Lobby', filters: [{ name: 'Copia de Lobby', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Elegí una copia de Nexo', filters: [{ name: 'Copia de Nexo', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   let b; try { b = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { error: true }; }
   if (!b || b.app !== 'lobby' || !b.data) return { error: true };
@@ -421,7 +424,7 @@ async function steamAchievementsLive(appId) {
   return { status: 'ok', list, unlocked: list.filter(a => a.unlocked).length, total: list.length };
 }
 // ---- Duración: horas promedio que tarda la gente en cada juego, desde la API oficial de RAWG ----
-const RAWG_KEY = '600533ced8cb4baa90491f9d53d79ba4'; // clave pública de RAWG para todos los usuarios de Lobby (rawg.io/apidocs)
+const RAWG_KEY = '600533ced8cb4baa90491f9d53d79ba4'; // clave pública de RAWG para todos los usuarios de Nexo (rawg.io/apidocs)
 const rawgKey = () => db.settings.rawgKey || RAWG_KEY;
 const durCache = readJSON('durations.json', {});
 async function duration(name) {
@@ -522,7 +525,7 @@ ipcMain.handle('steam-open', (_e, kind, id) => {
 });
 
 // ================= Epic Games: tu biblioteca =================
-// Iniciás sesión en la página oficial de Epic (Lobby nunca ve la contraseña); se guarda solo el token, cifrado con Windows.
+// Iniciás sesión en la página oficial de Epic (Nexo nunca ve la contraseña); se guarda solo el token, cifrado con Windows.
 const EPIC_ID = '34a02cf8f4414e29b15921876da36f9a';
 const EPIC_CLIENT = EPIC_ID + ':daafbccc737745039dffe53d94fc76cf'; // cliente público del launcher de Epic (el mismo que usan Legendary y Heroic)
 const EPIC_PART = 'persist:epic-login';

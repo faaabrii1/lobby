@@ -1,11 +1,11 @@
 // Xbox: juegos de tu cuenta que no están en esta PC.
-// Iniciás sesión en la página oficial de Microsoft (Lobby nunca ve la contraseña). Lobby usa su propio
+// Iniciás sesión en la página oficial de Microsoft (Nexo nunca ve la contraseña). Nexo usa su propio
 // registro de aplicación en Microsoft (XBOX_CLIENT_ID) y guarda solo el token, cifrado con Windows.
 // Xbox informa los juegos que jugaste alguna vez en tu cuenta (historial), no una lista de compras.
 const crypto = require('crypto');
 const fs = require('fs');
 
-const XBOX_CLIENT_ID = ''; // "Application (client) ID" del registro de Lobby en Microsoft Entra
+const XBOX_CLIENT_ID = ''; // "Application (client) ID" del registro de Nexo en Microsoft Entra
 const REDIRECT = 'https://login.microsoftonline.com/common/oauth2/nativeclient';
 const SCOPE = 'XboxLive.signin offline_access';
 const MS = 'https://login.microsoftonline.com/consumers/oauth2/v2.0';

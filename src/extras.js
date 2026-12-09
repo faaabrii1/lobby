@@ -1,4 +1,4 @@
-// Funciones extra de Lobby: Mi PC (hardware en vivo), horas jugadas propias, espacio por juego,
+// Funciones extra de Nexo: Mi PC (hardware en vivo), horas jugadas propias, espacio por juego,
 // lista de deseos con avisos de oferta, avisos de juegos gratis y amigos de Steam jugando.
 const fs = require('fs');
 const os = require('os');
@@ -77,7 +77,7 @@ module.exports = function extras(ctx) {
   ipcMain.handle('pc-live', pcLive);
   cpuUsage();
 
-  /* ================= Horas jugadas (medidas por Lobby) ================= */
+  /* ================= Horas jugadas (medidas por Nexo) ================= */
   // Cada minuto mira qué programas están abiertos: si alguno está dentro de la carpeta de un juego, suma un minuto.
   const db = getDb;
   const playingNow = new Set();
