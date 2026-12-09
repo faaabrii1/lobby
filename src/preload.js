@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('lobby', {
   clearBg: () => call('clear-bg'),
   weather: () => call('weather'),
   platforms: () => call('platforms'),
+  trashGame: id => call('trash-game', id),
   openPlatform: k => call('open-platform', k),
   rawgTest: key => call('rawg-test', key),
   xboxStatus: () => call('xbox-status'),

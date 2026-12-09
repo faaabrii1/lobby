@@ -244,7 +244,7 @@ function detailHeadHTML(g) {
   return `
     <div class="d-art" style="background-image:url('${esc(wideArt(g))}')"></div>
     <button class="d-back" data-close-detail>${I.back}Biblioteca</button>
-    <div class="d-tools"><button class="d-edit" data-artedit="${esc(g.id)}">${I.image}Cambiar imágenes</button>${g.source !== 'manual' ? `<button class="d-edit d-uninst" data-uninst="${esc(g.id)}" title="Desinstalar">${I.trash}Desinstalar</button>` : ''}</div>
+    <div class="d-tools"><button class="d-edit" data-artedit="${esc(g.id)}">${I.image}Cambiar imágenes</button><button class="d-edit d-uninst" data-uninst="${esc(g.id)}" title="Desinstalar">${I.trash}Desinstalar</button></div>
     <div class="d-head"><div class="d-head-in">
       <div class="d-tags"><span class="store-mark">${storeLogo(g.source)}${s.name}</span>${g.needsUpdate ? `<span class="badge-update">${I.download}Actualización pendiente</span>` : ''}</div>
       ${g.logoImg ? `<img class="d-logo" src="${esc(g.logoImg)}" alt="${esc(g.name)}">` : `<h1 class="d-title">${esc(g.name)}</h1>`}
@@ -408,7 +408,8 @@ function openMenu(id, x, y) {
     ${g.dir ? `<button data-m="folder">${I.folder}Abrir carpeta del juego</button>` : ''}
     <hr>
     <button data-m="hide">${I.eyeOff}Ocultar de la biblioteca</button>
-    ${g.source === 'manual' ? `<button data-m="remove" class="danger">${I.trash}Quitar de Nexo</button>` : `<button data-m="uninstall" class="danger">${I.trash}Desinstalar…</button>`}`;
+    <button data-m="uninstall" class="danger">${I.trash}Desinstalar…</button>
+    ${g.source === 'manual' ? `<button data-m="remove">${I.eyeOff}Quitar de Nexo (sin borrar)</button>` : ''}`;
   m.hidden = false;
   const r = m.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 10)) + 'px';
@@ -1452,9 +1453,11 @@ const UNINST_HOW = {
 };
 function askUninstall(id) {
   const g = byId(id); if (!g) return;
-  const how = UNINST_HOW[g.source] || 'Se abre el desinstalador oficial del juego, el mismo que usa Windows.';
+  const how = g.source === 'manual' ? 'Nexo busca el desinstalador del juego. Si no tiene, te muestra su carpeta para mandarla a la Papelera.' : UNINST_HOW[g.source] || 'Se abre el desinstalador oficial del juego, el mismo que usa Windows.';
   confirm_(`¿Desinstalar ${g.name}?`, `${how} Se borran los archivos del juego de tu PC; tus partidas guardadas en la nube no se tocan.`, 'Desinstalar', async () => {
     const r = await api.uninstall(id) || {};
+    if (r.how === 'folder') return askTrash(g, r);
+    if (r.how === 'nofolder') return toast('No encontramos la carpeta del juego. Usá "Abrir carpeta del juego" y borrala a mano.', I.info);
     const msg = r.how === 'uninstaller' ? `Se abrió el desinstalador de ${g.name}. Seguí los pasos en esa ventana.`
       : r.how === 'store' ? `${r.store} va a pedirte que confirmes.`
       : r.how === 'settings' ? 'Tocá Desinstalar en la ventana de Configuración.'
@@ -1462,4 +1465,16 @@ function askUninstall(id) {
       : 'No encontramos su desinstalador: se abrió Aplicaciones instaladas de Windows, buscalo ahí.';
     toast(msg, I.trash);
   });
+}
+
+function askTrash(g, r) {
+  confirm_(`¿Mandar ${g.name} a la Papelera?`,
+    `${g.name} no tiene desinstalador, así que se manda su carpeta entera a la Papelera de reciclaje (${(() => { const v = r.size / 1e9; return v >= 1 ? v.toFixed(1).replace('.', ',') + ' GB' : Math.round(r.size / 1e6) + ' MB'; })()}): ${r.root}. Si te arrepentís, la recuperás desde la Papelera.`,
+    'Mandar a la Papelera', async () => {
+      const x = await api.trashGame(g.id);
+      if (!x || !x.ok) return toast('No se pudo mover la carpeta. Puede que el juego esté abierto: cerralo y probá de nuevo.', I.info);
+      if (st.detailId === g.id) closeDetail();
+      await update(await api.state());
+      toast(`${g.name} se mandó a la Papelera`, I.trash);
+    });
 }

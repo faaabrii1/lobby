@@ -166,6 +166,44 @@ module.exports = function extras(ctx) {
       });
     });
   }
+  // Carpeta raíz de un juego agregado a mano: se sube desde el .exe hasta quedar justo debajo de una carpeta "contenedora"
+  // (ej. ...\Epic Games\rocketleague\Binaries\Win64\RocketLeague.exe -> ...\Epic Games\rocketleague)
+  function gameRoot(exe) {
+    if (!exe) return null;
+    const CONTAINER = /^(epic games|games|juegos|common|steamapps|program files|program files \(x86\)|xboxgames|riot games|desktop|escritorio|downloads|descargas|documents|documentos|appdata|local|roaming|programs|users)$/i;
+    let dir = path.dirname(exe);
+    for (let i = 0; i < 6; i++) {
+      const parent = path.dirname(dir);
+      if (parent === dir) return null;
+      if (CONTAINER.test(path.basename(parent)) || path.dirname(parent) === parent || parent.toLowerCase() === os.homedir().toLowerCase()) break;
+      if (/^(binaries|bin|win64|win32|x64|game)$/i.test(path.basename(dir)) || fs.existsSync(path.join(parent, '.egstore'))) { dir = parent; continue; }
+      break;
+    }
+    // Nunca la raíz de un disco, la carpeta del usuario ni una carpeta contenedora
+    const low = dir.toLowerCase();
+    if (path.dirname(dir) === dir || low === os.homedir().toLowerCase() || CONTAINER.test(path.basename(dir)) || dir.split(/[\\/]/).filter(Boolean).length < 2) return null;
+    return dir;
+  }
+  async function folderSize(dir) {
+    let total = 0;
+    const walk = async d => {
+      let ents = []; try { ents = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) await walk(p);
+        else { try { const n = (await fs.promises.stat(p)).size; total += n; } catch {} }
+      }
+    };
+    await walk(dir);
+    return total;
+  }
+  ipcMain.handle('trash-game', async (_e, id) => {
+    const m = (getDb().manual || []).find(x => x.id === id); if (!m || /-launchapp/i.test(m.args || '')) return { ok: false };
+    const root = gameRoot(m.exe); if (!root || !fs.existsSync(root)) return { ok: false };
+    try { await shell.trashItem(root); } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
+    const db = getDb(); db.manual = db.manual.filter(x => x.id !== id); delete db.overrides[id]; save();
+    return { ok: true, root };
+  });
   ipcMain.handle('uninstall', async (_e, id) => {
     const g = getGames().get(id); if (!g) return { how: 'none' };
     const steam = /^steam-(\d+)$/.exec(id), ubi = /^ubisoft-(\d+)$/.exec(id);
@@ -173,13 +211,23 @@ module.exports = function extras(ctx) {
     if (ubi) { shell.openExternal(`uplay://uninstall/${ubi[1]}`); return { how: 'store', store: 'Ubisoft Connect' }; }
     if (g.source === 'xbox' && g.pfn) { shell.openExternal('ms-settings:appsfeatures-app?' + g.pfn); return { how: 'settings' }; }
     if (g.source === 'epic') { shell.openExternal('com.epicgames.launcher://store/library'); return { how: 'epic' }; }
-    const u = await findUninstaller(g);
+    const man = g.source === 'manual' && (getDb().manual || []).find(x => x.id === id);
+    const viaApp = man && /-launchapp/i.test(man.args || '');
+    const u = await findUninstaller(viaApp ? { ...g, dir: '' } : g);
     if (u) {
       const { spawn } = require('child_process');
       const c = spawn(u.cmd, [], { shell: true, detached: true, stdio: 'ignore', windowsHide: false });
       c.on('error', () => shell.openExternal('ms-settings:appsfeatures'));
       c.unref();
       return { how: 'uninstaller', name: u.name };
+    }
+    if (g.source === 'manual') {
+      const m = (getDb().manual || []).find(x => x.id === id);
+      // Un acceso directo con instrucciones (ej. apps de Overwolf) apunta a otro programa: su carpeta no es la del juego
+      const root = m && !/-launchapp/i.test(m.args || '') && gameRoot(m.exe);
+      if (root && fs.existsSync(root)) return { how: 'folder', root, size: await folderSize(root) };
+      if (m && /-launchapp/i.test(m.args || '')) { shell.openExternal('ms-settings:appsfeatures'); return { how: 'windows' }; }
+      return { how: 'nofolder' };
     }
     shell.openExternal('ms-settings:appsfeatures');
     return { how: 'windows' };
