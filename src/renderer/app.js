@@ -191,7 +191,7 @@ function itemHTML(g, i) {
         ${g.needsUpdate ? `<span class="badge-update">${I.download}Actualizar</span>` : ''}
         ${g.fav ? `<span class="fav">${I.star}</span>` : ''}
       </div>
-      <button class="item-play" data-play="${esc(g.id)}" title="Jugar ${esc(g.name)}">${I.play}</button>
+      <button class="item-play" data-play="${esc(g.id)}" title="Jugar ${esc(g.name)}">${I.play}<span>Jugar</span></button>
     </div>
     <div class="item-meta"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${storeLogo(g.source)}${esc(fact(g))}</div></div>
   </div>`;
@@ -620,11 +620,26 @@ window.addEventListener('blur', closeMenu);
 /* ---------- Pestañas ---------- */
 st.tab = 'lib';
 const PLACEHOLDER = { lib: 'Buscar en tu biblioteca', owned: 'Buscar en tus juegos sin instalar', store: 'Buscar cualquier juego en Steam' };
+function moveTabInk() {
+  const tabs = $('#tabs'); if (!tabs) return;
+  let ink = tabs.querySelector('.tab-ink');
+  if (!ink) { ink = document.createElement('span'); ink.className = 'tab-ink'; tabs.prepend(ink); }
+  const on = tabs.querySelector('[data-tab].on'); if (!on) return;
+  ink.style.width = on.offsetWidth + 'px'; ink.style.transform = `translateX(${on.offsetLeft}px)`;
+}
+addEventListener('resize', () => moveTabInk());
+requestAnimationFrame(() => { moveTabInk(); requestAnimationFrame(() => $('#tabs').classList.add('ink-ready')); });
+document.fonts && document.fonts.ready.then(() => moveTabInk());
+
 function setTab(tab) {
   if (st.detailId) closeDetail();
   st.tab = tab;
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  for (const [k, v] of Object.entries({ lib: 'libView', owned: 'ownedView', store: 'storeView', activity: 'activityView', pc: 'pcView' })) $('#' + v).hidden = tab !== k;
+  moveTabInk();
+  for (const [k, v] of Object.entries({ lib: 'libView', owned: 'ownedView', store: 'storeView', activity: 'activityView', pc: 'pcView' })) {
+    const el = $('#' + v); el.hidden = tab !== k;
+    if (tab === k) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); clearTimeout(el._enterT); el._enterT = setTimeout(() => el.classList.remove('enter'), 1400); }
+  }
   $('#q').placeholder = PLACEHOLDER[tab] || PLACEHOLDER.lib;
   $('#q').value = tab === 'owned' ? own.q : tab === 'store' ? shop.q : tab === 'lib' ? st.q : '';
   $('#main').scrollTop = 0;
@@ -658,7 +673,7 @@ function ownedCard(g, i) {
   const btn = g.store === 'epic' ? `data-einstall="${esc(g.key)}"` : g.store === 'xbox' ? `data-xinstall="${esc(g.productId)}" data-pfn="${esc(g.pfn)}"` : g.store === 'ubisoft' ? `data-uinstall="${esc(g.uplayId)}"` : `data-install="${esc(g.appId)}"`;
   return `<div class="item owned" style="animation-delay:${Math.min(i, 30) * 24}ms">
     <div class="item-frame"><img class="loading" src="${esc(g.cover)}" alt="" draggable="false">
-      <button class="item-play install" ${btn} title="Instalar ${esc(g.name)}">${I.download}</button></div>
+      <button class="item-play install" ${btn} title="Instalar ${esc(g.name)}">${I.download}<span>Instalar</span></button></div>
     <div class="item-meta"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${storeLogo(g.store || 'steam')}${!g.playtimeMin ? 'Nunca jugado' : g.playtimeMin < 6 ? 'Menos de 0,1 h jugada' : hours(g.playtimeMin) + ' h jugadas'}</div></div>
     <button class="btn btn-plain install-btn" ${btn}>${I.download}Instalar</button>
   </div>`;
