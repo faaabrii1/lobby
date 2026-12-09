@@ -240,6 +240,7 @@ function detailHeadHTML(g) {
   return `
     <div class="d-art" style="background-image:url('${esc(wideArt(g))}')"></div>
     <button class="d-back" data-close-detail>${I.back}Biblioteca</button>
+    <button class="d-edit" data-artedit="${esc(g.id)}">${I.image}Cambiar imágenes</button>
     <div class="d-head"><div class="d-head-in">
       <div class="d-tags"><span class="store-mark">${storeLogo(g.source)}${s.name}</span>${g.needsUpdate ? `<span class="badge-update">${I.download}Actualización pendiente</span>` : ''}</div>
       ${g.logoImg ? `<img class="d-logo" src="${esc(g.logoImg)}" alt="${esc(g.name)}">` : `<h1 class="d-title">${esc(g.name)}</h1>`}
@@ -394,9 +395,8 @@ function openMenu(id, x, y) {
     <button data-m="fav">${I.star}${g.fav ? 'Quitar de favoritos' : 'Agregar a favoritos'}</button>
     <hr>
     <button data-m="rename">${I.edit}Cambiar nombre</button>
-    <button data-m="webcover">${I.image}Buscar portada en internet</button>
-    <button data-m="cover">${I.folder}Usar una imagen de mi PC</button>
-    ${g.customCover || g.name !== g.originalName ? `<button data-m="reset">${I.undo}Restaurar nombre y portada</button>` : ''}
+    <button data-m="art">${I.image}Cambiar imágenes</button>
+    ${g.customCover || g.name !== g.originalName ? `<button data-m="reset">${I.undo}Restaurar nombre e imágenes</button>` : ''}
     ${g.source === 'manual' ? `<button data-m="args">${I.term}Opciones de inicio</button>` : ''}
     ${g.dir ? `<button data-m="folder">${I.folder}Abrir carpeta del juego</button>` : ''}
     <hr>
@@ -416,8 +416,8 @@ function openMenu(id, x, y) {
     else if (a === 'fav') toggleFav(id);
     else if (a === 'rename') prompt_('Cambiar nombre', 'Así se va a ver en tu biblioteca.', g.name, async v => { if (v.trim()) await update(await api.override(id, { name: v.trim() === g.originalName ? null : v.trim() })); });
     else if (a === 'webcover') openCoverPicker(id);
-    else if (a === 'cover') { const r2 = await api.pickCover(id); if (r2) { await update(r2); toast('Portada actualizada'); } }
-    else if (a === 'reset') await update(await api.override(id, { name: null, cover: null, coverUrl: null }));
+    else if (a === 'art') openArtPicker(id);
+    else if (a === 'reset') { await api.override(id, { name: null }); await update(await api.resetArt(id)); toast('Nombre e imágenes automáticas'); }
     else if (a === 'args') prompt_('Opciones de inicio', 'Parámetros que se pasan al .exe (por ejemplo: -windowed -novid).', (g.launch && g.launch.args) || '', async v => { await update(await api.setArgs(id, v)); });
     else if (a === 'folder') api.openFolder(id);
     else if (a === 'hide') { if (st.detailId === id) closeDetail(); await update(await api.override(id, { hidden: true })); toast(`${g.name} oculto. Lo podés mostrar desde Ajustes.`, I.eyeOff); }
@@ -443,20 +443,53 @@ function confirm_(title, lead, okText, cb) {
     <div class="actions"><button class="btn btn-plain" data-close>Cancelar</button><button class="btn btn-danger" id="cok">${esc(okText)}</button></div>`,
     box => { box.querySelector('#cok').onclick = () => { closeModal(); cb(); }; });
 }
-async function openCoverPicker(id) {
+const ART_KINDS = {
+  cover: { tab: 'Portada', title: 'portada', lead: 'La imagen vertical de la biblioteca.' },
+  hero: { tab: 'Imagen ancha', title: 'imagen ancha', lead: 'El fondo grande del destacado, de “Seguí jugando” y de la vista del juego.' },
+  logo: { tab: 'Logo', title: 'logo', lead: 'El logo que va arriba del botón Jugar.' },
+};
+function currentArt(g, kind) { return kind === 'cover' ? g.cover : kind === 'hero' ? wideArt(g) : g.logoImg; }
+async function openArtPicker(id, kind = 'cover') {
   const g = byId(id); if (!g) return;
-  modal(`<h3>Portadas de ${esc(g.name)}</h3><p class="lead">Elegí la que más te guste. Vienen de SteamGridDB.</p><div class="picker" id="pick"><div class="picker-msg">Buscando portadas…</div></div>
-    <div class="actions"><button class="btn btn-plain" data-close>Cerrar</button></div>`);
-  const r = await api.webCovers(id);
+  const k = ART_KINDS[kind];
+  const now = currentArt(g, kind);
+  modal(`<h3>Imágenes de ${esc(g.name)}</h3>
+    <p class="lead">Nexo las elige solo con SteamGridDB. Si querés otra, tocala y listo.</p>
+    <div class="seg art-tabs" role="tablist">${Object.entries(ART_KINDS).map(([key, v]) => `<button class="${key === kind ? 'on' : ''}" data-art="${key}" role="tab">${v.tab}</button>`).join('')}<span class="seg-thumb"></span></div>
+    <div class="art-now art-${kind}">
+      <div class="art-prev">${now ? `<img src="${esc(now)}" alt="">` : `<span>${kind === 'logo' ? esc(g.name) : 'Sin imagen'}</span>`}</div>
+      <div><b>Ahora</b><small>${esc(k.lead)}</small></div>
+    </div>
+    <div class="picker art-${kind}" id="pick"><div class="picker-msg">Buscando en SteamGridDB…</div></div>
+    <div class="actions">
+      <button class="btn btn-plain" id="artLocal">${I.folder}Usar una de mi PC</button>
+      ${kind === 'logo' ? `<button class="btn btn-plain" id="artNone">Mostrar el nombre</button>` : ''}
+      <button class="btn btn-plain" id="artAuto">${I.undo}Automática</button>
+      <button class="btn btn-primary" data-close>Listo</button>
+    </div>`, box => {
+    const seg = box.querySelector('.art-tabs');
+    requestAnimationFrame(() => { const on = seg.querySelector('.on'), th = seg.querySelector('.seg-thumb'); if (on && th) { th.style.left = on.offsetLeft + 'px'; th.style.width = on.offsetWidth + 'px'; } });
+    seg.onclick = e => { const b = e.target.closest('[data-art]'); if (b && b.dataset.art !== kind) { openArtPicker(id, b.dataset.art); } };
+    box.querySelector('#artLocal').onclick = async () => { const r = await api.pickArt(id, kind); if (r) { await update(r); toast(`Cambiaste la ${k.title}`.replace('la logo', 'el logo')); openArtPicker(id, kind); } };
+    box.querySelector('#artAuto').onclick = async () => { await update(await api.resetArt(id, kind)); toast('Volvió a la automática'); openArtPicker(id, kind); };
+    const none = box.querySelector('#artNone');
+    if (none) none.onclick = async () => { await update(await api.setWebArt(id, 'logo', 'none')); toast('Ahora se muestra el nombre'); openArtPicker(id, kind); };
+  });
+  const r = await api.webArt(id, kind);
   const box = $('#pick'); if (!box) return;
-  if (r.error === 'clave') { closeModal(); return openKeyHelp(true, () => openCoverPicker(id)); }
-  if (r.error || !r.items.length) { box.innerHTML = `<div class="picker-msg">${r.error ? 'No se pudo conectar. Revisá tu internet.' : 'No encontramos portadas para este juego. Probá cambiarle el nombre y buscar de nuevo.'}</div>`; return; }
-  box.innerHTML = r.items.map((x, i) => `<button class="pick" style="animation-delay:${Math.min(i, 20) * 25}ms" data-url="${esc(x.url)}"><img src="${esc(x.thumb)}" alt="" loading="lazy"></button>`).join('');
+  if (r.error === 'clave') { closeModal(); return openKeyHelp(true, () => openArtPicker(id, kind)); }
+  if (r.error || !r.items.length) { box.innerHTML = `<div class="picker-msg">${r.error ? 'No se pudo conectar. Revisá tu internet.' : `No encontramos ninguna ${k.title} para este juego. Probá con una de tu PC.`.replace('ninguna logo', 'ningún logo')}</div>`; return; }
+  box.innerHTML = r.items.map((x, i) => `<button class="pick ${x.url === now ? 'on' : ''}" style="animation-delay:${Math.min(i, 20) * 25}ms" data-url="${esc(x.url)}"><img src="${esc(x.thumb)}" alt="" loading="lazy"></button>`).join('');
   box.onclick = async e => {
     const b = e.target.closest('.pick'); if (!b) return;
-    closeModal(); await update(await api.setWebCover(id, b.dataset.url)); toast('Portada actualizada');
+    box.querySelectorAll('.pick.on').forEach(x => x.classList.remove('on')); b.classList.add('on');
+    await update(await api.setWebArt(id, kind, b.dataset.url));
+    const prev = document.querySelector('.art-prev');
+    if (prev) { prev.innerHTML = `<img src="${esc(b.querySelector('img').src)}" alt="">`; prev.classList.remove('flash'); void prev.offsetWidth; prev.classList.add('flash'); }
+    toast(`Cambiaste la ${k.title}`.replace('la logo', 'el logo'));
   };
 }
+function openCoverPicker(id) { return openArtPicker(id, 'cover'); }
 function openKeyHelp(invalid, after) {
   modal(`<h3>Tu clave de SteamGridDB</h3>
     <p class="lead">${invalid ? '<b>Esa clave no funcionó.</b> ' : ''}Nexo ya trae una clave para buscar portadas. Es opcional: si querés usar la tuya (gratis), seguí estos pasos. Dejalo vacío para volver a la incluida.</p>
@@ -577,6 +610,7 @@ document.addEventListener('click', e => {
   if (t.closest('[data-close-detail]')) return closeDetail();
   if (t.closest('[data-more-ach]')) return showAllAch();
   const ex = t.closest('[data-ext]'); if (ex) return api.openLink(ex.dataset.ext);
+  const ae = t.closest('[data-artedit]'); if (ae) return openArtPicker(ae.dataset.artedit);
   const sh = t.closest('[data-shot]'); if (sh) { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${esc(sh.src)}" alt="">`; lb.onclick = () => lb.remove(); document.body.append(lb); return; }
   const v = t.closest('[data-view]'); if (v) { st.view = v.dataset.view; renderFilters(); return renderGrid(); }
   const s = t.closest('[data-store]'); if (s) { st.store = s.dataset.store || null; renderFilters(); return renderGrid(); }

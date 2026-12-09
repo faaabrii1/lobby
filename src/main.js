@@ -136,6 +136,12 @@ async function build() {
     if (o.name) res.name = o.name;
     if (o.coverUrl) { res.cover = o.coverUrl; res.coverAlt = null; res.customCover = true; }
     if (o.cover && fs.existsSync(o.cover)) { res.cover = pathToFileURL(o.cover).href; res.coverAlt = null; res.customCover = true; }
+    // Imagen ancha y logo elegidos a mano (de SteamGridDB o de la PC)
+    if (o.heroUrl) { res.hero = o.heroUrl; res.customCover = true; }
+    if (o.heroFile && fs.existsSync(o.heroFile)) { res.hero = pathToFileURL(o.heroFile).href; res.customCover = true; }
+    if (o.logoUrl) { res.logoImg = o.logoUrl; res.customCover = true; }
+    if (o.logoFile && fs.existsSync(o.logoFile)) { res.logoImg = pathToFileURL(o.logoFile).href; res.customCover = true; }
+    if (o.logoNone) { res.logoImg = null; res.customCover = true; }
     res.hidden = !!o.hidden; res.fav = !!o.fav;
     res.lastPlayed = db.lastPlayed[g.id] || 0; res.playCount = db.playCount[g.id] || 0;
     return res;
@@ -287,6 +293,48 @@ ipcMain.handle('pick-cover', async (_e, id) => {
   save();
   return state();
 });
+// ---- Cambiar imágenes de un juego: portada (cover), imagen ancha (hero) y logo ----
+const ART_KEYS = { cover: ['coverUrl', 'cover'], hero: ['heroUrl', 'heroFile'], logo: ['logoUrl', 'logoFile'] };
+ipcMain.handle('web-art', async (_e, id, kind) => {
+  const g = games.get(id);
+  if (!g || !ART_KEYS[kind]) return { error: 'nojuego' };
+  try {
+    const gid = await sgdbGameId(g);
+    if (!gid) return { items: [] };
+    const q = { cover: `/grids/game/${gid}?dimensions=600x900,342x482,660x930&types=static`, hero: `/heroes/game/${gid}?types=static`, logo: `/logos/game/${gid}?types=static` }[kind];
+    const list = await sgdb(q) || [];
+    return { items: list.slice(0, 48).map(x => ({ url: x.url, thumb: x.thumb || x.url })) };
+  } catch (e) { return { error: e.message === 'clave' ? 'clave' : 'red' }; }
+});
+ipcMain.handle('set-web-art', (_e, id, kind, url) => {
+  if (!ART_KEYS[kind]) return state();
+  const o = db.overrides[id] = { ...(db.overrides[id] || {}) };
+  const [urlKey, fileKey] = ART_KEYS[kind];
+  if (kind === 'logo' && url === 'none') { delete o.logoUrl; delete o.logoFile; o.logoNone = true; }
+  else if (url.startsWith('https://')) { o[urlKey] = url; delete o[fileKey]; if (kind === 'logo') delete o.logoNone; }
+  save();
+  return state();
+});
+ipcMain.handle('pick-art', async (_e, id, kind) => {
+  if (!ART_KEYS[kind]) return null;
+  const r = await dialog.showOpenDialog(win, { title: { cover: 'Elegí una portada', hero: 'Elegí una imagen ancha', logo: 'Elegí un logo (mejor PNG con fondo transparente)' }[kind], filters: [{ name: 'Imágenes', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = file('covers'); fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, id.replace(/[^\w.-]/g, '_') + '-' + kind + '-' + Date.now() + path.extname(r.filePaths[0]));
+  fs.copyFileSync(r.filePaths[0], dest);
+  const o = db.overrides[id] = { ...(db.overrides[id] || {}) };
+  const [urlKey, fileKey] = ART_KEYS[kind];
+  o[fileKey] = dest; delete o[urlKey]; if (kind === 'logo') delete o.logoNone;
+  save();
+  return state();
+});
+ipcMain.handle('reset-art', (_e, id, kind) => {
+  const o = db.overrides[id]; if (!o) return state();
+  const kinds = kind ? [kind] : Object.keys(ART_KEYS);
+  for (const k of kinds) { for (const key of ART_KEYS[k]) delete o[key]; if (k === 'logo') delete o.logoNone; }
+  save();
+  return state();
+});
 ipcMain.handle('web-covers', async (_e, id) => {
   const g = games.get(id);
   if (!g) return { error: 'nojuego' };
@@ -318,7 +366,7 @@ ipcMain.handle('backup-save', async () => {
   const r = await dialog.showSaveDialog(win, { title: 'Guardar copia de Nexo', defaultPath: path.join(app.getPath('documents'), `Nexo-copia-${day}.lobby`), filters: [{ name: 'Copia de Nexo', extensions: ['lobby'] }] });
   if (r.canceled || !r.filePath) return null;
   const images = {};
-  for (const o of Object.values(db.overrides)) if (o.cover && fs.existsSync(o.cover)) images[path.basename(o.cover)] = fs.readFileSync(o.cover).toString('base64');
+  for (const o of Object.values(db.overrides)) for (const k of ['cover', 'heroFile', 'logoFile']) if (o[k] && fs.existsSync(o[k])) images[path.basename(o[k])] = fs.readFileSync(o[k]).toString('base64');
   const { sgdbKey, ...settings } = db.settings;
   fs.writeFileSync(r.filePath, JSON.stringify({ app: 'lobby', version: app.getVersion(), date: Date.now(), data: { ...db, settings }, images }));
   return r.filePath;
@@ -331,7 +379,7 @@ ipcMain.handle('backup-restore', async () => {
   const dir = file('covers'); fs.mkdirSync(dir, { recursive: true });
   for (const [name, data] of Object.entries(b.images || {})) fs.writeFileSync(path.join(dir, path.basename(name)), Buffer.from(data, 'base64'));
   const d = b.data;
-  for (const o of Object.values(d.overrides || {})) if (o.cover) o.cover = path.join(dir, path.basename(o.cover));
+  for (const o of Object.values(d.overrides || {})) for (const k of ['cover', 'heroFile', 'logoFile']) if (o[k]) o[k] = path.join(dir, path.basename(o[k]));
   db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...d, settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}), sgdbKey: db.settings.sgdbKey || '' } };
   save();
   return state();
