@@ -492,6 +492,7 @@ function openSettings() {
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
     <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
+    <div class="row" id="epicRow"><label>Cuenta de Epic Games<small>Para ver tus juegos de Epic sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row"><label>Portadas y logos de internet<small>Automático con SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
     <div class="row"><label>Copia de seguridad<small>Favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
     <div class="row col"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la biblioteca.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
@@ -518,6 +519,7 @@ function openSettings() {
     box.querySelector('#cardSize').oninput = e => document.documentElement.style.setProperty('--card', e.target.value + 'px');
     box.querySelector('#cardSize').onchange = e => setSetting({ cardSize: +e.target.value });
     box.querySelector('#accentPick').onchange = e => setSetting({ accent: e.target.value });
+    api.epicStatus().then(e => { const r = box.querySelector('#epicRow'); if (r) r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="epicOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="epicConnect">Conectar</button>'; });
     box.querySelector('#iibb').onchange = e => setSetting({ iibb: Math.max(0, Math.min(10, Number(e.target.value) || 0)) }).then(() => { if (shop.data) renderStore(); });
   });
 }
@@ -547,6 +549,10 @@ document.addEventListener('click', e => {
   if (t.closest('#checkUpd')) { upd.status = 'checking'; renderUpdate(); return api.checkUpdate(); }
   const tb = t.closest('[data-tab]'); if (tb) return setTab(tb.dataset.tab);
   const ins = t.closest('[data-install]'); if (ins) { api.steamOpen('install', ins.dataset.install); return toast('Steam va a abrir la ventana de instalación', I.download); }
+  const ei = t.closest('[data-einstall]'); if (ei) { api.epicInstall(ei.dataset.einstall); return toast('Epic Games va a abrir la instalación', I.download); }
+  if (t.closest('#epicConnect')) { if (!$('#modal').hidden) closeModal(); return epicConnect(); }
+  if (t.closest('#ownRetry')) { own.epic = null; return loadOwned(true); }
+  if (t.closest('#epicOut')) return api.epicLogout().then(() => { own.epic = null; toast('Cuenta de Epic desconectada'); closeModal(); if (st.tab === 'owned') loadOwned(true); });
   const so = t.closest('[data-sopen]'); if (so) { api.steamOpen('store', so.dataset.sopen); return toast('Abriendo en la tienda de Steam', I.ext); }
   const sec = t.closest('[data-ssec]'); if (sec) { shop.sec = sec.dataset.ssec; return renderStore(); }
   if (t.closest('#storeRefresh')) return loadStore(true);
@@ -612,35 +618,56 @@ function setTab(tab) {
 }
 
 /* ---------- Sin instalar ---------- */
-const own = { list: null, q: '', loading: false };
-async function loadOwned() {
-  if (own.list || own.loading) return renderOwned();
+const own = { list: null, epic: null, q: '', loading: false };
+async function loadOwned(force) {
+  if (own.loading || (own.list && own.epic && !force)) return renderOwned();
   own.loading = true; renderOwned();
-  const r = await api.owned();
-  own.loading = false; own.list = r.games; own.status = r.status;
+  const [s, e] = await Promise.all([api.owned(), api.epicOwned()]);
+  own.loading = false; own.list = s.games; own.status = s.status; own.epic = e;
   renderOwned();
+}
+async function epicConnect() {
+  const r = await api.epicLogin();
+  if (r.ok) { toast(`Cuenta de Epic conectada${r.name ? ': ' + r.name : ''}`, I.check); own.epic = null; loadOwned(true); }
+  else if (!r.cancelled) toast('No se pudo conectar con Epic. Probá de nuevo.', I.info);
+}
+function ownedCard(g, i) {
+  const btn = g.store === 'epic' ? `data-einstall="${esc(g.key)}"` : `data-install="${esc(g.appId)}"`;
+  return `<div class="item owned" style="animation-delay:${Math.min(i, 30) * 24}ms">
+    <div class="item-frame"><img class="loading" src="${esc(g.cover)}" alt="" draggable="false">
+      <button class="item-play install" ${btn} title="Instalar ${esc(g.name)}">${I.download}</button></div>
+    <div class="item-meta"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${storeLogo(g.store || 'steam')}${!g.playtimeMin ? 'Nunca jugado' : g.playtimeMin < 6 ? 'Menos de 0,1 h jugada' : hours(g.playtimeMin) + ' h jugadas'}</div></div>
+    <button class="btn btn-plain install-btn" ${btn}>${I.download}Instalar</button>
+  </div>`;
 }
 function renderOwned() {
   const box = $('#ownedView');
-  const head = n => `<div class="pane-head"><div><h2>Sin instalar</h2><p>Juegos de tu cuenta de Steam que no están en esta PC. Tocá <b>Instalar</b> y Steam lo descarga.</p></div>${n != null ? `<span class="count">${n} ${n === 1 ? 'juego' : 'juegos'}</span>` : ''}</div>`;
-  if (own.loading && !own.list) { box.innerHTML = head() + '<div class="grid">' + Array.from({ length: 12 }, () => '<div class="item skeleton"><div class="item-frame"></div></div>').join('') + '</div>'; return; }
-  if (own.status === 'nosteam') { box.innerHTML = head() + `<div class="empty">${I.ghost}<h3>No encontramos Steam</h3><p>Iniciá sesión en Steam en esta PC y volvé a esta pestaña.</p></div>`; return; }
   const q = own.q.trim().toLowerCase();
-  const list = (own.list || []).filter(g => !q || g.name.toLowerCase().includes(q));
-  box.innerHTML = head(list.length) + (list.length ? '<div class="grid">' + list.map((g, i) => `
-    <div class="item owned" style="animation-delay:${Math.min(i, 30) * 24}ms">
-      <div class="item-frame"><img class="loading" src="${esc(g.cover)}" alt="" draggable="false">
-        <button class="item-play install" data-install="${esc(g.appId)}" title="Instalar ${esc(g.name)}">${I.download}</button></div>
-      <div class="item-meta"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${storeLogo('steam')}${g.playtimeMin ? hours(g.playtimeMin) + ' h jugadas' : 'Nunca jugado'}</div></div>
-      <button class="btn btn-plain install-btn" data-install="${esc(g.appId)}">${I.download}Instalar</button>
-    </div>`).join('') + '</div>'
-    : `<div class="empty">${I.check}<h3>${q ? 'No está en la lista' : 'Tenés todo instalado'}</h3><p>${q ? 'Probá con otro nombre.' : 'No hay juegos de tu cuenta de Steam sin instalar.'}</p></div>`);
-  box.querySelectorAll('.item-frame img').forEach((img, k) => {
-    const g = list[k];
+  const match = g => !q || g.name.toLowerCase().includes(q);
+  const steam = (own.list || []).filter(match);
+  const epic = own.epic && own.epic.status === 'ok' ? own.epic.games.filter(match) : [];
+  const total = own.loading ? null : steam.length + epic.length;
+  const skel = n => '<div class="grid">' + Array.from({ length: n }, () => '<div class="item skeleton"><div class="item-frame"></div></div>').join('') + '</div>';
+  const section = (store, title, list, note) => `<div class="own-sec"><h3 class="own-title">${storeLogo(store)}${title}<span>${list.length}</span>${note || ''}</h3>
+    ${list.length ? '<div class="grid">' + list.map(ownedCard).join('') + '</div>' : `<p class="pane-note">${q ? 'Ningún juego con ese nombre.' : 'Tenés todo instalado.'}</p>`}</div>`;
+  let html = `<div class="pane-head"><div><h2>Sin instalar</h2><p>Juegos de tus cuentas que no están en esta PC. Tocá <b>Instalar</b> y la tienda lo descarga.</p></div>${total != null ? `<span class="count">${total} ${total === 1 ? 'juego' : 'juegos'}</span>` : ''}</div>`;
+  if (own.loading && !own.list) { box.innerHTML = html + skel(12); return; }
+  // Epic
+  const e = own.epic;
+  if (!e) html += `<div class="own-sec"><h3 class="own-title">${storeLogo('epic')}Epic Games</h3>${skel(7)}</div>`;
+  else if (e.status === 'login') html += `<div class="connect">${storeLogo('epic')}<div><h3>Conectá tu cuenta de Epic Games</h3><p>Así aparecen acá los juegos de Epic que tenés y no instalaste. Iniciás sesión en la página oficial de Epic: Lobby no ve tu contraseña y guarda el acceso cifrado en tu PC.</p></div><button class="btn btn-primary" id="epicConnect">Conectar</button></div>`;
+  else if (e.status === 'offline') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('epic')}Epic Games</h3><div class="notice">${I.info}<div>Epic no respondió. <button class="link" id="ownRetry">Reintentar</button></div></div></div>`;
+  else html += section('epic', 'Epic Games', epic, e.name ? `<em>${esc(e.name)}</em>` : '');
+  // Steam
+  html += own.status === 'nosteam' ? `<div class="own-sec"><h3 class="own-title">${storeLogo('steam')}Steam</h3><p class="pane-note">No encontramos Steam en esta PC. Iniciá sesión en Steam y volvé a esta pestaña.</p></div>` : section('steam', 'Steam', steam);
+  box.innerHTML = html;
+  const all = [...epic, ...steam];
+  box.querySelectorAll('.item.owned .item-frame img').forEach((img, k) => {
+    const g = all[k];
     img.addEventListener('load', () => img.classList.remove('loading'));
     if (img.complete && img.naturalWidth) img.classList.remove('loading');
     img.addEventListener('error', () => {
-      if (!img.dataset.alt) { img.dataset.alt = 1; img.classList.add('wide'); img.src = g.coverAlt; }
+      if (!img.dataset.alt && g.coverAlt && g.coverAlt !== g.cover) { img.dataset.alt = 1; img.classList.add('wide'); img.src = g.coverAlt; }
       else { img.insertAdjacentHTML('afterend', `<div class="fallback"><div class="initial">${esc(g.name[0] || '?')}</div></div>`); img.remove(); }
     });
   });

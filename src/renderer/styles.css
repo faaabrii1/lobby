@@ -517,3 +517,14 @@ body.no-titles .item-meta { display: none; }
 .iibb input:focus { border-color: var(--accent); }
 @media (max-width: 1180px) { .tabs { margin-left: 6px; } .tabs button { padding: 0 9px; } .wordmark { display: none; } }
 body.no-titles .item.owned .item-meta { display: block; }
+.own-sec { margin-bottom: 34px; }
+.own-title { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; font-weight: 700; font-size: 17px; }
+.own-title img { width: 18px; height: 18px; filter: invert(1); }
+.own-title span { color: var(--faint); font-weight: 600; font-size: 14px; }
+.own-title em { margin-left: auto; font-style: normal; color: var(--muted); font-weight: 500; font-size: 13px; }
+.connect { display: flex; align-items: center; gap: 18px; padding: 20px 22px; margin-bottom: 34px; border-radius: 16px; background: var(--ink-1); box-shadow: 0 0 0 1px var(--line); }
+.connect > img { width: 34px; height: 34px; filter: invert(1); flex: none; }
+.connect h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
+.connect p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; max-width: 70ch; }
+.connect .btn { margin-left: auto; flex: none; }
+.epic-acc { display: flex; align-items: center; gap: 10px; color: var(--muted); font-weight: 600; }

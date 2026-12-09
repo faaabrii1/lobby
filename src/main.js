@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -328,7 +328,7 @@ ipcMain.handle('backup-restore', async () => {
 const detailCache = new Map();
 const xmlTag = (x, t) => { const m = new RegExp('<' + t + String.raw`>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?</` + t + '>').exec(x); return m ? m[1].trim() : ''; };
 const stripHtml = h => String(h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
-async function getJSON(url) { const r = await fetch(url, { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw new Error(r.status); return r.json(); }
+async function getJSON(url, headers) { const r = await fetch(url, { headers, signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error(r.status); return r.json(); }
 
 // ---- Traducción al español (lo que Steam solo tiene en inglés) ----
 const trCache = readJSON('translations.json', {});
@@ -486,6 +486,123 @@ ipcMain.handle('owned', async () => {
 ipcMain.handle('steam-open', (_e, kind, id) => {
   if (!/^\d+$/.test(String(id)) || !['install', 'store'].includes(kind)) return;
   shell.openExternal(`steam://${kind}/${id}`);
+});
+
+// ================= Epic Games: tu biblioteca =================
+// Iniciás sesión en la página oficial de Epic (Lobby nunca ve la contraseña); se guarda solo el token, cifrado con Windows.
+const EPIC_ID = '34a02cf8f4414e29b15921876da36f9a';
+const EPIC_CLIENT = EPIC_ID + ':daafbccc737745039dffe53d94fc76cf'; // cliente público del launcher de Epic (el mismo que usan Legendary y Heroic)
+const EPIC_PART = 'persist:epic-login';
+let epicAuth;
+function epicLoad() {
+  if (epicAuth !== undefined) return epicAuth;
+  try { const b = fs.readFileSync(file('epic-auth.bin')); epicAuth = JSON.parse(safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : b.toString()); }
+  catch { epicAuth = null; }
+  return epicAuth;
+}
+function epicSave(a) {
+  epicAuth = a;
+  if (!a) { try { fs.unlinkSync(file('epic-auth.bin')); } catch {} return; }
+  const txt = JSON.stringify(a);
+  fs.writeFileSync(file('epic-auth.bin'), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(txt) : txt);
+}
+async function epicToken(body) {
+  const r = await fetch('https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token', {
+    method: 'POST', signal: AbortSignal.timeout(15000),
+    headers: { Authorization: 'basic ' + Buffer.from(EPIC_CLIENT).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ ...body, token_type: 'eg1' }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) { const e = new Error(j.errorMessage || 'Epic rechazó el inicio de sesión'); e.rejected = true; throw e; }
+  return { access: j.access_token, refresh: j.refresh_token, account: j.account_id, name: j.displayName || '', expires: Date.parse(j.expires_at) || Date.now() + 3600e3 };
+}
+// Devuelve una sesión válida, 'login' si hay que conectar la cuenta u 'offline' si Epic no respondió
+async function epicSession() {
+  const a = epicLoad();
+  if (!a) return 'login';
+  if (Date.now() < a.expires - 120e3) return a;
+  try { const n = await epicToken({ grant_type: 'refresh_token', refresh_token: a.refresh }); epicSave(n); return n; }
+  catch (e) { if (e.rejected) { epicSave(null); return 'login'; } return 'offline'; }
+}
+ipcMain.handle('epic-status', () => { const a = epicLoad(); return a ? { connected: true, name: a.name } : { connected: false }; });
+ipcMain.handle('epic-logout', async () => { epicSave(null); epicLib = null; try { await session.fromPartition(EPIC_PART).clearStorageData(); } catch {} });
+ipcMain.handle('epic-login', () => new Promise(resolve => {
+  const w = new BrowserWindow({ parent: win, modal: true, width: 520, height: 780, autoHideMenuBar: true, backgroundColor: '#121212', title: 'Iniciar sesión en Epic Games',
+    webPreferences: { partition: EPIC_PART, contextIsolation: true, nodeIntegration: false } });
+  w.webContents.setUserAgent(w.webContents.getUserAgent().replace(/\s(Electron|lobby)\/\S+/gi, ''));
+  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  const redirect = `https://www.epicgames.com/id/api/redirect?clientId=${EPIC_ID}&responseType=code`;
+  w.loadURL('https://www.epicgames.com/id/login?redirectUrl=' + encodeURIComponent(redirect));
+  let done = false;
+  const finish = v => { if (done) return; done = true; resolve(v); if (!w.isDestroyed()) w.close(); };
+  w.webContents.on('did-finish-load', async () => {
+    if (!/\/id\/api\/redirect/.test(w.webContents.getURL())) return;
+    let code = null;
+    try { code = JSON.parse(await w.webContents.executeJavaScript('document.body.innerText')).authorizationCode; } catch {}
+    if (!code) { w.loadURL('https://www.epicgames.com/id/login?redirectUrl=' + encodeURIComponent(redirect)); return; }
+    try { epicSave(await epicToken({ grant_type: 'authorization_code', code })); epicLib = null; finish({ ok: true, name: epicAuth.name }); }
+    catch (e) { finish({ ok: false, error: e.message }); }
+  });
+  w.on('closed', () => finish({ ok: false, cancelled: true }));
+}));
+const epicMeta = readJSON('epic-meta.json', {});
+let epicLib = null;
+ipcMain.handle('epic-owned', async () => {
+  if (epicLib && Date.now() - epicLib.at < 10 * 60e3) return epicLib.res;
+  const a = await epicSession();
+  if (typeof a === 'string') return { status: a, games: [] };
+  const H = { Authorization: 'bearer ' + a.access };
+  try {
+    const recs = []; let cursor = '';
+    for (let n = 0; n < 30; n++) {
+      const j = await getJSON('https://library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), H);
+      recs.push(...(j.records || []));
+      cursor = j.responseMetadata && j.responseMetadata.nextCursor;
+      if (!cursor) break;
+    }
+    const apps = recs.filter(r => r.appName && r.namespace && r.catalogItemId && r.namespace !== 'ue' && !/^UE_/.test(r.appName));
+    // Nombre, portada y tipo de cada ítem, desde el catálogo de Epic (se guarda para no pedirlo de nuevo)
+    const byNs = {};
+    for (const r of apps) if (!epicMeta[r.catalogItemId]) (byNs[r.namespace] = byNs[r.namespace] || []).push(r.catalogItemId);
+    const jobs = Object.entries(byNs); let i = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (i < jobs.length) {
+        const [ns, ids] = jobs[i++];
+        for (let k = 0; k < ids.length; k += 40) {
+          try {
+            const q = ids.slice(k, k + 40).map(id => 'id=' + id).join('&');
+            const j = await getJSON(`https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/${ns}/bulk/items?${q}&includeDLCDetails=true&includeMainGameDetails=true&country=AR&locale=es-ES`, H);
+            for (const [id, it] of Object.entries(j)) {
+              const img = t => ((it.keyImages || []).find(x => x.type === t) || {}).url || '';
+              const cats = (it.categories || []).map(c => c.path);
+              epicMeta[id] = { at: Date.now(), name: it.title || '', tall: img('DieselGameBoxTall') || img('OfferImageTall'), wide: img('DieselGameBox') || img('OfferImageWide') || img('Thumbnail'),
+                game: !it.mainGameItem && (cats.includes('games') || cats.includes('applications')) && !cats.includes('addons') && !cats.includes('digitalextras') };
+            }
+          } catch {}
+        }
+      }
+    }));
+    writeJSON('epic-meta.json', epicMeta);
+    let play = {};
+    try { for (const p of await getJSON(`https://library-service.live.use1a.on.epicgames.com/library/api/public/playtime/account/${a.account}/all`, H)) play[p.artifactId] = Number(p.totalTime) || 0; } catch {}
+    const installed = [...games.values()].filter(g => g.source === 'epic');
+    const isInstalled = (r, m) => installed.some(g => g.id === 'epic-' + r.appName || norm(g.name) === norm(m.name));
+    const seen = new Set(), out = [];
+    for (const r of apps) {
+      const m = epicMeta[r.catalogItemId];
+      if (!m || !m.game || !m.name || seen.has(r.catalogItemId) || isInstalled(r, m)) continue;
+      seen.add(r.catalogItemId);
+      out.push({ store: 'epic', key: `${r.namespace}%3A${r.catalogItemId}%3A${r.appName}`, name: m.name, cover: m.tall || m.wide, coverAlt: m.wide || m.tall, playtimeMin: Math.round((play[r.appName] || 0) / 60) });
+    }
+    out.sort((x, y) => (y.playtimeMin - x.playtimeMin) || x.name.localeCompare(y.name, 'es'));
+    const res = { status: 'ok', name: a.name, games: out };
+    epicLib = { at: Date.now(), res };
+    return res;
+  } catch { return { status: 'offline', games: [] }; }
+});
+ipcMain.handle('epic-install', (_e, key) => {
+  if (!/^[\w.-]+%3A[\w.-]+%3A[\w.-]+$/.test(String(key))) return;
+  shell.openExternal(`com.epicgames.launcher://apps/${key}?action=install`);
 });
 
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
