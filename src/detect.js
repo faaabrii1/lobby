@@ -96,7 +96,7 @@ function steam(steamPath) {
         id: 'steam-' + id, source: 'steam', name, dir: path.join(dir, 'common', g('installdir') || ''),
         launch: { type: 'url', url: 'steam://rungameid/' + id },
         update: { type: 'url', url: 'steam://nav/downloads' },
-        cover: `${cdn}/library_600x900.jpg`, coverAlt: `${cdn}/header.jpg`, hero: `${cdn}/library_hero.jpg`,
+        cover: `${cdn}/library_600x900.jpg`, coverAlt: `${cdn}/header.jpg`, hero: `${cdn}/library_hero.jpg`, logoImg: `${cdn}/logo.png`,
         // Bits de StateFlags: 2 = actualización requerida, 512/1024 = actualizando
         needsUpdate: (flags & (2 | 512 | 1024 | 1048576)) !== 0,
       });

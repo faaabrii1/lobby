@@ -140,7 +140,7 @@ function renderHero() {
       <div class="hero-eyebrow"><span class="chip"><span class="dot" style="background:${s.color}"></span>${s.name}</span>
         ${g.needsUpdate ? `<span class="chip chip-update">${I.download}Actualización pendiente</span>` : ''}
         <span>${ago(g.lastPlayed)}${g.playCount ? ` · ${g.playCount} ${g.playCount === 1 ? 'vez' : 'veces'}` : ''}</span></div>
-      <h1>${esc(g.name)}</h1>
+      ${g.logoImg ? `<img class="hero-logo" src="${esc(g.logoImg)}" alt="${esc(g.name)}"><h1 class="with-logo">${esc(g.name)}</h1>` : `<h1>${esc(g.name)}</h1>`}
       <div class="hero-actions">
         <button class="btn btn-primary btn-play" data-play="${esc(g.id)}">${I.play}${g.needsUpdate ? 'Actualizar y jugar' : 'Jugar'}</button>
         <button class="icon-btn ${g.fav ? 'on' : ''}" data-fav="${esc(g.id)}" title="${g.fav ? 'Quitar de favoritos' : 'Agregar a favoritos'}">${I.star}</button>
@@ -148,6 +148,12 @@ function renderHero() {
       </div>
       <div class="hero-note">${I.info}${esc(viaTxt)}</div>
     </div>`;
+  const logo = hero.querySelector('.hero-logo');
+  if (logo) {
+    logo.onload = () => hero.classList.add('has-logo');
+    logo.onerror = () => { logo.remove(); hero.classList.remove('has-logo'); };
+  }
+  hero.classList.remove('has-logo');
   // si la imagen grande no existe, se usa la portada difuminada
   if (bg) {
     const test = new Image();
@@ -242,7 +248,8 @@ function openMenu(id, x, y) {
     <button data-m="fav">${I.star}${g.fav ? 'Quitar de favoritos' : 'Agregar a favoritos'}</button>
     <hr>
     <button data-m="rename">${I.edit}Cambiar nombre</button>
-    <button data-m="cover">${I.image}Cambiar portada</button>
+    <button data-m="webcover">${I.image}Buscar portada en internet</button>
+    <button data-m="cover">${I.folder}Usar una imagen de mi PC</button>
     ${g.customCover || g.name !== g.originalName ? `<button data-m="reset">${I.clock}Restaurar nombre y portada</button>` : ''}
     ${g.source === 'manual' ? `<button data-m="args">${I.term}Opciones de inicio</button>` : ''}
     ${g.dir ? `<button data-m="folder">${I.folder}Abrir carpeta del juego</button>` : ''}
@@ -261,8 +268,9 @@ function openMenu(id, x, y) {
     else if (a === 'update') api.openUpdate(id);
     else if (a === 'fav') toggleFav(id);
     else if (a === 'rename') prompt_('Cambiar nombre', 'Así se va a ver en tu biblioteca.', g.name, async v => { if (v.trim()) await update(await api.override(id, { name: v.trim() === g.originalName ? null : v.trim() })); });
+    else if (a === 'webcover') openCoverPicker(id);
     else if (a === 'cover') { const r2 = await api.pickCover(id); if (r2) { await update(r2); toast('Portada actualizada'); } }
-    else if (a === 'reset') await update(await api.override(id, { name: null, cover: null }));
+    else if (a === 'reset') await update(await api.override(id, { name: null, cover: null, coverUrl: null }));
     else if (a === 'args') prompt_('Opciones de inicio', 'Parámetros que se pasan al .exe (por ejemplo: -windowed -novid).', (g.launch && g.launch.args) || '', async v => { await update(await api.setArgs(id, v)); });
     else if (a === 'folder') api.openFolder(id);
     else if (a === 'hide') { if (st.selected === id) st.selected = null; await update(await api.override(id, { hidden: true })); toast(`${g.name} oculto · lo podés mostrar desde Ajustes`, I.eyeOff); }
@@ -291,6 +299,41 @@ function confirm_(title, lead, okText, cb) {
     box => { box.querySelector('#cok').onclick = () => { closeModal(); cb(); }; });
 }
 
+async function openCoverPicker(id) {
+  const g = byId(id); if (!g) return;
+  modal(`<h3>Portadas para ${esc(g.name)}</h3><p class="lead">Elegí la que más te guste. Las imágenes vienen de SteamGridDB.</p><div class="picker" id="pick"><div class="picker-msg">Buscando portadas…</div></div>
+    <div class="actions"><button class="btn btn-plain" data-close>Cerrar</button></div>`);
+  const r = await api.webCovers(id);
+  const box = $('#pick'); if (!box) return;
+  if (r.error === 'sinclave' || r.error === 'clave') { closeModal(); return openKeyHelp(r.error === 'clave', () => openCoverPicker(id)); }
+  if (r.error || !r.items.length) { box.innerHTML = `<div class="picker-msg">${r.error ? 'No se pudo conectar. Revisá tu internet.' : 'No encontramos portadas para este juego. Probá cambiarle el nombre y buscar de nuevo.'}</div>`; return; }
+  box.innerHTML = r.items.map(x => `<button class="pick" data-url="${esc(x.url)}"><img src="${esc(x.thumb)}" alt="" loading="lazy"></button>`).join('');
+  box.onclick = async e => {
+    const b = e.target.closest('.pick'); if (!b) return;
+    closeModal(); await update(await api.setWebCover(id, b.dataset.url)); toast('Portada actualizada');
+  };
+}
+function openKeyHelp(invalid, after) {
+  modal(`<h3>Conectar SteamGridDB</h3>
+    <p class="lead">${invalid ? '<b>Esa clave no funcionó.</b> ' : ''}SteamGridDB tiene portadas, fondos y logos de casi todos los juegos. Es gratis, solo necesitás una clave:</p>
+    <ol class="steps"><li>Entrá a <a href="#" id="sgLink">steamgriddb.com</a> e iniciá sesión (podés usar tu cuenta de Steam).</li><li>En tu perfil, andá a <b>Preferencias → API</b> y copiá la clave.</li><li>Pegala acá abajo.</li></ol>
+    <input class="field" id="sgKey" placeholder="Pegá tu clave acá" spellcheck="false" value="${esc(st.settings.sgdbKey || '')}">
+    <div class="actions"><button class="btn btn-plain" data-close>Cancelar</button><button class="btn btn-primary" id="sgSave">Guardar</button></div>`, box => {
+    box.querySelector('#sgLink').onclick = e => { e.preventDefault(); api.openLink('https://www.steamgriddb.com/profile/preferences/api'); };
+    const inp = box.querySelector('#sgKey'); inp.focus();
+    const go = async () => {
+      const btn = box.querySelector('#sgSave'); btn.textContent = 'Probando…'; btn.disabled = true;
+      const r = await api.setSgdbKey(inp.value);
+      if (!r.ok) return openKeyHelp(true, after);
+      closeModal(); await update(r.state);
+      toast(inp.value.trim() ? 'SteamGridDB conectado: buscando portadas y logos' : 'SteamGridDB desconectado');
+      if (after && inp.value.trim()) after();
+    };
+    box.querySelector('#sgSave').onclick = go;
+    inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+  });
+}
+
 function openSettings() {
   const s = st.settings;
   const hidden = st.games.filter(g => g.hidden);
@@ -308,6 +351,8 @@ function openSettings() {
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
     <div class="row" style="flex-direction:column;align-items:stretch"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la biblioteca.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
       ${hidden.length ? `<div class="hidden-list">${hidden.map(g => `<div><span>${esc(g.name)}</span><button data-unhide="${esc(g.id)}">Mostrar</button></div>`).join('')}</div>` : ''}</div>
+    <div class="row"><label>Portadas y logos de internet<small>${s.sgdbKey ? 'SteamGridDB conectado: los juegos sin portada la buscan solos.' : 'Conectá SteamGridDB (gratis) para tener arte de todos tus juegos.'}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Conectar'}</button></div>
+    <div class="row"><label>Copia de seguridad<small>Guardá favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar copia</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
     <div class="row" style="flex-direction:column;align-items:stretch"><label>¿Cómo se actualizan los juegos?</label>
       <div class="info-box">${I.info}<div>Lobby abre cada juego a través de su tienda (Steam, Epic, EA, Rockstar, Ubisoft, Xbox o Roblox). La tienda revisa si hay una actualización y la descarga <b>antes</b> de iniciar la partida. Si tenés las tiendas cerradas, los juegos se actualizan cuando los abrís desde acá.</div></div></div>
     <div class="row"><label>Versión de Lobby<small><span>${esc(upd.current || '')}</span> · <span id="verStatus">${esc(updateText(upd))}</span></small></label>${upd.packaged ? '<button class="btn btn-plain" id="checkUpd">Buscar actualizaciones</button>' : ''}</div>
@@ -320,6 +365,13 @@ function openSettings() {
       else if (t.dataset.tg) { await setSetting({ [t.dataset.tg]: !st.settings[t.dataset.tg] }); openSettings(); }
       else if (t.dataset.unhide) { await update(await api.override(t.dataset.unhide, { hidden: null })); openSettings(); }
       else if (t.id === 'sRescan') { closeModal(); rescan(); }
+      else if (t.id === 'sgOpen') openKeyHelp(false);
+      else if (t.id === 'bkSave') { const f = await api.backupSave(); if (f) toast('Copia guardada'); }
+      else if (t.id === 'bkLoad') confirm_('¿Restaurar una copia?', 'Vas a reemplazar tus favoritos, portadas, nombres y ajustes actuales por los de la copia.', 'Elegir copia', async () => {
+        const r = await api.backupRestore(); if (!r) return;
+        if (r.error) return toast('Ese archivo no es una copia de Lobby', I.info);
+        await update(r); toast('Copia restaurada');
+      });
     };
     box.querySelector('#cardSize').oninput = e => document.documentElement.style.setProperty('--card', e.target.value + 'px');
     box.querySelector('#cardSize').onchange = e => setSetting({ cardSize: +e.target.value });

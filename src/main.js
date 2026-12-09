@@ -6,7 +6,7 @@ const { pathToFileURL } = require('url');
 const { detectAll, norm } = require('./detect');
 const { autoUpdater } = require('electron-updater');
 
-if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+if (!process.argv.includes('--shot') && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 let win;
 const dataDir = () => app.getPath('userData');
@@ -39,6 +39,44 @@ async function findCover(name) {
   } catch { return null; }
 }
 
+// ---- SteamGridDB (opcional, con la clave gratis de cada usuario) ----
+let sgdbCache = readJSON('sgdb.json', {});
+async function sgdb(apiPath) {
+  const key = db.settings.sgdbKey;
+  if (!key) return null;
+  const r = await fetch('https://www.steamgriddb.com/api/v2' + apiPath, { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(8000) });
+  if (r.status === 401) throw new Error('clave');
+  const j = await r.json();
+  return j && j.success ? j.data : null;
+}
+async function sgdbGameId(g) {
+  const steamId = g.source === 'steam' && g.id.replace('steam-', '');
+  if (steamId) { const d = await sgdb('/games/steam/' + steamId).catch(() => null); if (d && d.id) return d.id; }
+  const list = await sgdb('/search/autocomplete/' + encodeURIComponent(g.originalName || g.name));
+  if (!list || !list.length) return null;
+  const n = norm(g.originalName || g.name);
+  return (list.find(x => norm(x.name) === n) || list[0]).id;
+}
+const firstUrl = l => (l && l[0] && l[0].url) || null;
+async function sgdbArt(g) {
+  const k = norm(g.originalName || g.name);
+  if (k in sgdbCache) return sgdbCache[k];
+  try {
+    const id = await sgdbGameId(g);
+    let art = null;
+    if (id) {
+      const [grids, heroes, logos] = await Promise.all([
+        sgdb(`/grids/game/${id}?dimensions=600x900&types=static`).catch(() => null),
+        sgdb(`/heroes/game/${id}?types=static`).catch(() => null),
+        sgdb(`/logos/game/${id}?types=static`).catch(() => null),
+      ]);
+      art = { cover: firstUrl(grids), hero: firstUrl(heroes), logoImg: firstUrl(logos) };
+    }
+    sgdbCache[k] = art; writeJSON('sgdb.json', sgdbCache);
+    return art;
+  } catch { return null; }
+}
+
 async function exeIcon(p) {
   try { return p && fs.existsSync(p) ? (await app.getFileIcon(p, { size: 'large' })).toDataURL() : null; } catch { return null; }
 }
@@ -52,9 +90,16 @@ async function build() {
     const o = db.overrides[g.id] || {};
     const res = { ...g, originalName: g.name };
     if (!res.cover) Object.assign(res, (await findCover(g.name)) || {});
+    const sid = /steam\/apps\/(\d+)\//.exec(res.cover || '');
+    if (sid && !res.logoImg) res.logoImg = `https://cdn.cloudflare.steamstatic.com/steam/apps/${sid[1]}/logo.png`;
+    if (db.settings.sgdbKey && (!res.cover || !res.logoImg || !res.hero)) {
+      const art = await sgdbArt(res);
+      if (art) for (const k of ['cover', 'hero', 'logoImg']) if (!res[k] && art[k]) res[k] = art[k];
+    }
     if (g.logo && fs.existsSync(g.logo)) res.icon = pathToFileURL(g.logo).href;
     else if (g.launch.type === 'exe' || g.exe) res.icon = await exeIcon(g.launch.path || g.exe);
     if (o.name) res.name = o.name;
+    if (o.coverUrl) { res.cover = o.coverUrl; res.coverAlt = null; res.customCover = true; }
     if (o.cover && fs.existsSync(o.cover)) { res.cover = pathToFileURL(o.cover).href; res.coverAlt = null; res.customCover = true; }
     res.hidden = !!o.hidden; res.fav = !!o.fav;
     res.lastPlayed = db.lastPlayed[g.id] || 0; res.playCount = db.playCount[g.id] || 0;
@@ -183,6 +228,59 @@ ipcMain.handle('pick-cover', async (_e, id) => {
   save();
   return state();
 });
+ipcMain.handle('web-covers', async (_e, id) => {
+  const g = games.get(id);
+  if (!g) return { error: 'nojuego' };
+  if (!db.settings.sgdbKey) return { error: 'sinclave' };
+  try {
+    const gid = await sgdbGameId(g);
+    if (!gid) return { items: [] };
+    const grids = await sgdb(`/grids/game/${gid}?dimensions=600x900,342x482,660x930&types=static`) || [];
+    return { items: grids.slice(0, 40).map(x => ({ url: x.url, thumb: x.thumb || x.url })) };
+  } catch (e) { return { error: e.message === 'clave' ? 'clave' : 'red' }; }
+});
+ipcMain.handle('set-web-cover', (_e, id, url) => {
+  if (!/^https:\/\//.test(url)) return state();
+  db.overrides[id] = { ...(db.overrides[id] || {}), coverUrl: url };
+  delete db.overrides[id].cover;
+  save();
+  return state();
+});
+ipcMain.handle('set-sgdb-key', async (_e, key) => {
+  db.settings.sgdbKey = String(key || '').trim();
+  sgdbCache = {}; writeJSON('sgdb.json', sgdbCache);
+  if (db.settings.sgdbKey) {
+    try { await sgdb('/search/autocomplete/minecraft'); } catch { db.settings.sgdbKey = ''; save(); return { ok: false }; }
+  }
+  save();
+  return { ok: true, state: await state() };
+});
+
+// ---- Copia de seguridad ----
+ipcMain.handle('backup-save', async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const r = await dialog.showSaveDialog(win, { title: 'Guardar copia de Lobby', defaultPath: path.join(app.getPath('documents'), `Lobby-copia-${day}.lobby`), filters: [{ name: 'Copia de Lobby', extensions: ['lobby'] }] });
+  if (r.canceled || !r.filePath) return null;
+  const images = {};
+  for (const o of Object.values(db.overrides)) if (o.cover && fs.existsSync(o.cover)) images[path.basename(o.cover)] = fs.readFileSync(o.cover).toString('base64');
+  const { sgdbKey, ...settings } = db.settings;
+  fs.writeFileSync(r.filePath, JSON.stringify({ app: 'lobby', version: app.getVersion(), date: Date.now(), data: { ...db, settings }, images }));
+  return r.filePath;
+});
+ipcMain.handle('backup-restore', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Elegí una copia de Lobby', filters: [{ name: 'Copia de Lobby', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  let b; try { b = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { error: true }; }
+  if (!b || b.app !== 'lobby' || !b.data) return { error: true };
+  const dir = file('covers'); fs.mkdirSync(dir, { recursive: true });
+  for (const [name, data] of Object.entries(b.images || {})) fs.writeFileSync(path.join(dir, path.basename(name)), Buffer.from(data, 'base64'));
+  const d = b.data;
+  for (const o of Object.values(d.overrides || {})) if (o.cover) o.cover = path.join(dir, path.basename(o.cover));
+  db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...d, settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}), sgdbKey: db.settings.sgdbKey || '' } };
+  save();
+  return state();
+});
+
 ipcMain.handle('open-folder', (_e, id) => { const g = games.get(id); if (g && g.dir) shell.openPath(g.dir); });
 ipcMain.handle('win', (_e, a) => {
   if (a === 'min') win.minimize();
