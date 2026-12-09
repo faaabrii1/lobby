@@ -695,7 +695,8 @@ ipcMain.handle('xbox-install', (_e, productId, pfn) => {
 });
 
 // ================= Extras: Mi PC, horas, espacio, deseados, avisos, amigos =================
-if (process.platform === 'win32') app.setAppUserModelId('com.lobby.launcher');
+// La versión de prueba (electron.exe) usa otro id para que Windows no le ponga el ícono del átomo a Nexo
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.lobby.launcher' : 'com.lobby.launcher.dev');
 require('./extras')({ ipcMain, shell, Notification, readJSON, writeJSON, getGames: () => games, getDb: () => db, save, steamInfo, getWin: () => win,
   arsRate: () => arsRate().catch(() => null), getJSON, epicFree: () => epicFree() });
 
