@@ -190,7 +190,7 @@ function launch(g) {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1320, height: 820, minWidth: 940, minHeight: 600, frame: false, show: false,
+    ...(() => { const i = process.argv.indexOf('--size'); if (i < 0) return { width: 1320, height: 820 }; const [w, h] = process.argv[i + 1].split('x').map(Number); return { width: w, height: h }; })(), minWidth: 940, minHeight: 600, frame: false, show: false,
     backgroundColor: '#0c0c0e', title: 'Nexo', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });

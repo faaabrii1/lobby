@@ -901,3 +901,38 @@ body.no-titles .item.owned .item-meta { display: block; }
 .pick { position: relative; }
 .modal .actions #artLocal { margin-right: auto; }
 .art-now.art-logo .art-prev img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
+
+/* ============ Se amolda a cualquier tamaño de ventana ============ */
+/* El contenido usa todo el ancho; los márgenes crecen un poco con la pantalla */
+:root { --gutter: clamp(22px, 2.4vw, 56px); --stage: 100vw; }
+.stage, .d-head-in, .d-body { max-width: none; }
+/* El destacado crece con pantallas altas */
+.featured { height: clamp(320px, 46vh, 640px); }
+.hero-logo { max-height: clamp(90px, 13vh, 150px); max-width: min(440px, 60%); }
+.hero-title { font-size: clamp(30px, 3.2vw, 64px); }
+/* En pantallas grandes, todo un poco más grande para no ver chiquito */
+@media (min-width: 1700px) {
+  .tile-name { font-size: 19px; }
+  .pane-head h2, .lib-head h2 { font-size: 34px; }
+  .sgrid { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+  .friends { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+  .picker { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+}
+@media (min-width: 2300px) {
+  .featured { grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr); }
+  .act-grid { grid-template-columns: minmax(320px, 1fr) minmax(320px, 1.6fr); }
+}
+/* Ventanas angostas: el destacado pasa a una sola columna */
+@media (max-width: 1060px) {
+  .featured { grid-template-columns: 1fr; height: auto; }
+  .featured .hero { height: clamp(300px, 42vh, 420px); }
+  .queue { grid-template-rows: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .queue > :first-child { grid-column: 1 / -1; }
+  .queue .tile { min-height: 96px; }
+}
+/* Ventanas bajas */
+@media (max-height: 720px) and (min-width: 1061px) {
+  .featured { height: clamp(300px, 52vh, 400px); margin-bottom: 36px; }
+  .d-hero { min-height: 320px; height: 52vh; }
+}
+.hw-grid { grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); }
