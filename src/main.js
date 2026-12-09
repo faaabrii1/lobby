@@ -619,8 +619,12 @@ function ubiLauncherDir() {
 ipcMain.handle('ubi-owned', async () => {
   const dir = ubiLauncherDir();
   if (!dir) return { status: 'nolauncher', games: [] };
-  let list;
-  try { list = ubi.readConfigurations(dir); } catch { return { status: 'nologin', games: [] }; }
+  // Las versiones nuevas de Ubisoft Connect guardan la caché en %LOCALAPPDATA%, las viejas junto al programa
+  const bases = [path.join(process.env.LOCALAPPDATA || '', 'Ubisoft Game Launcher'), dir];
+  let list = null;
+  for (const b of bases) { try { list = ubi.readConfigurations(b); break; } catch {} }
+  const loggedIn = bases.some(b => { try { return fs.readdirSync(path.join(b, 'cache', 'ownership')).length > 0; } catch { return false; } });
+  if (!list) return { status: loggedIn ? 'nocache' : 'nologin', games: [] };
   const installed = [...games.values()].filter(g => g.source === 'ubisoft');
   const seen = new Set(), out = [];
   for (const g of list) {

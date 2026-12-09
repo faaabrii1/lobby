@@ -684,6 +684,7 @@ function renderOwned() {
   const u = own.ubi;
   if (!u) html += `<div class="own-sec"><h3 class="own-title">${storeLogo('ubisoft')}Ubisoft Connect</h3>${skel(7)}</div>`;
   else if (u.status === 'nologin') html += `<div class="connect">${storeLogo('ubisoft')}<div><h3>Abrí Ubisoft Connect una vez</h3><p>Lobby lee la lista de juegos de tu cuenta que guarda la app de Ubisoft en tu PC. Abrila, iniciá sesión y volvé acá: no hace falta darle tu contraseña a Lobby.</p></div><button class="btn btn-primary" id="ubiOpen">Abrir Ubisoft Connect</button></div>`;
+  else if (u.status === 'nocache') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('ubisoft')}Ubisoft Connect<em>Conectado</em></h3><p class="pane-note">Tu cuenta de Ubisoft está conectada, pero Ubisoft Connect no guardó ningún juego de tu cuenta en esta PC. Eso pasa cuando la cuenta no tiene juegos de PC. Si tenés y no aparecen, abrí tu biblioteca en Ubisoft Connect y volvé acá. <button class="link" id="ubiOpen">Abrir Ubisoft Connect</button></p></div>`;
   else if (u.status === 'ok' && (u.games.length || !q)) html += section('ubisoft', 'Ubisoft Connect', ubiList);
   // Steam
   html += own.status === 'nosteam' ? `<div class="own-sec"><h3 class="own-title">${storeLogo('steam')}Steam</h3><p class="pane-note">No encontramos Steam en esta PC. Iniciá sesión en Steam y volvé a esta pestaña.</p></div>` : section('steam', 'Steam', steam);
@@ -774,7 +775,7 @@ setInterval(() => { if (st.tab === 'store') loadStore(true, true).catch(() => {}
 })();
 // Al volver a Lobby después de iniciar sesión en Ubisoft Connect, buscar de nuevo sus juegos
 window.addEventListener('focus', async () => {
-  if (st.tab !== 'owned' || !own.ubi || own.ubi.status !== 'nologin') return;
+  if (st.tab !== 'owned' || !own.ubi || !['nologin', 'nocache'].includes(own.ubi.status)) return;
   const u = await api.ubiOwned();
-  if (u.status !== 'nologin') { own.ubi = u; renderOwned(); }
+  if (u.status !== own.ubi.status || u.games.length) { own.ubi = u; renderOwned(); }
 });

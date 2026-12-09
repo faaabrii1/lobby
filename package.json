@@ -1,7 +1,7 @@
 {
   "name": "lobby-launcher",
   "productName": "Lobby",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "Todos tus juegos en un solo lugar.",
   "main": "src/main.js",
   "author": "Lobby",
