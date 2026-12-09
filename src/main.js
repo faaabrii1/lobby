@@ -134,7 +134,7 @@ async function build() {
       if (header) { res.cover = header; res.coverAlt = null; res.hero = res.hero || header; }
     }
     if (g.logo && fs.existsSync(g.logo)) res.icon = pathToFileURL(g.logo).href;
-    else if (g.launch.type === 'exe' || g.exe) res.icon = await exeIcon(g.launch.path || g.exe);
+    else if (g.launch.type === 'exe' || g.exe) res.icon = await exeIcon(g.iconFile || g.launch.path || g.exe);
     if (o.name) res.name = o.name;
     if (o.coverUrl) { res.cover = o.coverUrl; res.coverAlt = null; res.customCover = true; }
     if (o.cover && fs.existsSync(o.cover)) { res.cover = pathToFileURL(o.cover).href; res.coverAlt = null; res.customCover = true; }
@@ -286,15 +286,48 @@ ipcMain.handle('override', (_e, id, patch) => {
   return state();
 });
 ipcMain.handle('settings', (_e, patch) => { db.settings = { ...db.settings, ...patch }; save(); return db.settings; });
+// Apps que corren dentro de Overwolf (CurseForge y otras): sus accesos directos abren Overwolf con "-launchapp <id>"
+function overwolfApps() {
+  const dirs = [path.join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs/Overwolf'), app.getPath('desktop')];
+  const seen = new Set(), out = [];
+  for (const d of dirs) {
+    let files = []; try { files = fs.readdirSync(d).filter(f => /\.lnk$/i.test(f)); } catch {}
+    for (const f of files) {
+      try {
+        const l = shell.readShortcutLink(path.join(d, f));
+        const m = /-launchapp\s+(\S+)/i.exec(l.args || '');
+        if (!m || !/overwolflauncher\.exe$/i.test(l.target || '') || seen.has(m[1])) continue;
+        seen.add(m[1]);
+        out.push({ id: m[1], name: f.replace(/\.lnk$/i, ''), exe: l.target, args: '-launchapp ' + m[1], iconFile: l.icon && fs.existsSync(l.icon) ? l.icon : '' });
+      } catch {}
+    }
+  }
+  return out;
+}
 ipcMain.handle('add-manual', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Elegí el juego (.exe)', filters: [{ name: 'Juegos', extensions: ['exe', 'lnk', 'bat', 'url'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Elegí el juego (.exe o acceso directo)', filters: [{ name: 'Juegos', extensions: ['exe', 'lnk', 'bat', 'url'] }], properties: ['openFile', 'noResolveAliases'] });
   if (r.canceled || !r.filePaths[0]) return null;
-  let exe = r.filePaths[0];
-  if (/\.lnk$/i.test(exe)) { try { exe = shell.readShortcutLink(exe).target || exe; } catch {} }
+  let exe = r.filePaths[0], args = '', iconFile = '', lnkName = '';
+  // Un acceso directo puede abrir un programa con instrucciones (por ejemplo CurseForge: Overwolf con "-launchapp ...").
+  // Se guardan el programa, las instrucciones, el nombre y el ícono del acceso directo, no los del programa de fondo.
+  if (/\.lnk$/i.test(exe)) {
+    try {
+      const l = shell.readShortcutLink(exe);
+      lnkName = path.basename(exe).replace(/\.lnk$/i, '');
+      args = l.args || '';
+      if (l.icon && fs.existsSync(l.icon)) iconFile = l.icon;
+      exe = l.target || exe;
+    } catch {}
+  }
+  // Si Windows ya convirtió el acceso directo en Overwolf pelado, se busca el acceso directo de la app de Overwolf
+  if (/overwolflauncher\.exe$/i.test(exe) && !args) {
+    const found = overwolfApps();
+    if (found.length === 1) ({ exe, args, iconFile, name: lnkName } = found[0]);
+  }
   const base = path.basename(exe).replace(/\.[^.]+$/, '');
-  const name = /^(game|launcher|start|play|bin|win64)$/i.test(base) ? path.basename(path.dirname(exe)) : base.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+  const name = lnkName || (/^(game|launcher|start|play|bin|win64)$/i.test(base) ? path.basename(path.dirname(exe)) : base.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2'));
   const id = 'manual-' + Date.now().toString(36);
-  db.manual.push({ id, name, exe });
+  db.manual.push({ id, name, exe, ...(args ? { args } : {}), ...(iconFile ? { iconFile } : {}) });
   save();
   return { ...(await state()), added: id };
 });
@@ -776,7 +809,7 @@ const ex = require('./extras')({ ipcMain, shell, Notification, readJSON, writeJS
   arsRate: () => arsRate().catch(() => null), getJSON, epicFree: () => epicFree() });
 // Ícono del reloj, Discord, novedades, capturas y juegos en común
 var mo = require('./more')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, toSpanish,
-  launchById, readJSON, writeJSON, iconPath: path.join(__dirname, 'assets', 'icon.png'), shotMode, playing: () => ex.playing() });
+  launchById, overwolfApps, readJSON, writeJSON, iconPath: path.join(__dirname, 'assets', 'icon.png'), shotMode, playing: () => ex.playing() });
 
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
 let rateCache = null;

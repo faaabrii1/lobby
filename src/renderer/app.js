@@ -1402,7 +1402,8 @@ setInterval(loadWx, 10 * 60e3);
 I.chevron = '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';
 
 /* ---------- Abrir plataformas ---------- */
-const PF_ORDER = ['steam', 'epic', 'xbox', 'ea', 'ubisoft', 'rockstar', 'roblox'];
+const PF_ORDER = ['steam', 'epic', 'xbox', 'ea', 'ubisoft', 'rockstar', 'roblox', 'curseforge'];
+STORES.curseforge = STORES.curseforge || { name: 'CurseForge', logo: 'stores/curseforge.svg', via: 'CurseForge' };
 let pfState = null;
 async function togglePlatforms() {
   const old = $('#pfPop'); if (old) return closePlatforms();

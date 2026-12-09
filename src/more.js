@@ -10,7 +10,7 @@ const { pathToFileURL } = require('url');
 const DISCORD_CLIENT_ID = '1580304330911916086';
 
 module.exports = function more(ctx) {
-  const { app, ipcMain, shell, getWin, getGames, getDb, save, steamInfo, getJSON, toSpanish, launchById, readJSON, writeJSON, iconPath, shotMode } = ctx;
+  const { app, ipcMain, shell, getWin, getGames, getDb, save, steamInfo, getJSON, toSpanish, launchById, overwolfApps, readJSON, writeJSON, iconPath, shotMode } = ctx;
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '');
 
   /* ================= Ícono al lado del reloj ================= */
@@ -244,18 +244,34 @@ module.exports = function more(ctx) {
     rockstar: { exe: () => firstFile([path.join(PF, 'Rockstar Games/Launcher/LauncherPatcher.exe'), path.join(PF, 'Rockstar Games/Launcher/Launcher.exe')]), site: 'https://socialclub.rockstargames.com/rockstar-games-launcher' },
     roblox: { exe: () => { try { return require('./detect').robloxPlayer(); } catch { return null; } }, url: 'https://www.roblox.com/home', site: 'https://www.roblox.com/download' },
   };
+  // CurseForge: la versión suelta (CurseForge.exe) o la que corre dentro de Overwolf
+  function curseforge() {
+    const solo = firstFile([path.join(LOCAL, 'Programs/CurseForge Windows/CurseForge.exe')]);
+    if (solo) return { exe: solo, args: [] };
+    const ow = (overwolfApps() || []).find(a => /curseforge/i.test(a.name)) ||
+      (() => { const launcher = firstFile([path.join(PF86, 'Overwolf/OverwolfLauncher.exe'), path.join(PF, 'Overwolf/OverwolfLauncher.exe')]);
+        try { return launcher && fs.existsSync(path.join(LOCAL, 'Overwolf/PackagesCache/cchhcaiapeikjbdbpfplgmpobbcdkdaphclbmkbj')) ? { exe: launcher, args: '-launchapp cchhcaiapeikjbdbpfplgmpobbcdkdaphclbmkbj' } : null; } catch { return null; } })();
+    return ow ? { exe: ow.exe, args: ow.args.split(' ') } : null;
+  }
+  PLATFORMS.curseforge = { site: 'https://www.curseforge.com/download/app' };
   async function xboxInstalled() {
     try { return fs.readdirSync(path.join(LOCAL, 'Packages')).some(d => d.startsWith('Microsoft.GamingApp_')); } catch { return false; }
   }
   ipcMain.handle('platforms', async () => {
     const out = {};
     for (const [k, p] of Object.entries(PLATFORMS)) {
-      out[k] = k === 'xbox' ? await xboxInstalled() : !!((p.exe && p.exe()) || (p.proto && await hasProto(p.proto)));
+      out[k] = k === 'curseforge' ? !!curseforge() : k === 'xbox' ? await xboxInstalled() : !!((p.exe && p.exe()) || (p.proto && await hasProto(p.proto)));
     }
     return out;
   });
   ipcMain.handle('open-platform', async (_e, k) => {
     const p = PLATFORMS[k]; if (!p) return { ok: false };
+    if (k === 'curseforge') {
+      const c = curseforge();
+      if (!c) { shell.openExternal(p.site); return { ok: true, site: true }; }
+      spawn(c.exe, c.args, { detached: true, stdio: 'ignore', cwd: path.dirname(c.exe) }).unref();
+      return { ok: true };
+    }
     if (k === 'xbox') {
       if (!(await xboxInstalled())) { shell.openExternal(p.site); return { ok: true, site: true }; }
       spawn('explorer.exe', ['shell:AppsFolder\\' + p.aumid], { detached: true, stdio: 'ignore' }).unref();
