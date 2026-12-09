@@ -104,6 +104,7 @@ function steam(steamPath) {
   const roots = new Set();
   for (const p of [steamPath, 'C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam']) if (exists(p)) roots.add(path.normalize(p));
   const libs = new Set(roots);
+  for (const r of roots) if (exists(path.join(r, 'steam.exe'))) { steamInfo.exe = path.join(r, 'steam.exe'); break; }
   for (const r of roots) {
     try {
       const vdf = fs.readFileSync(path.join(r, 'steamapps', 'libraryfolders.vdf'), 'utf8');
@@ -260,7 +261,7 @@ async function detectAll() {
   return games;
 }
 
-const steamInfo = { user: null };
+const steamInfo = { user: null, exe: null };
 module.exports = { detectAll, norm, steamInfo };
 
 if (require.main === module) detectAll().then(g => console.log(g.map(x => `[${x.source}] ${x.name}${x.needsUpdate ? ' (update)' : ''}  -> ${x.launch.url || x.launch.path || x.launch.aumid}`).join('\n')));

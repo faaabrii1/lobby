@@ -153,6 +153,12 @@ async function rescan() {
 
 function launch(g) {
   const l = g.launch;
+  // Steam: arranca escondido en la bandeja y abre el juego directo (igual lo actualiza antes si hace falta)
+  const sm = l.type === 'url' && /^steam:\/\/rungameid\/(\d+)/.exec(l.url);
+  if (sm) {
+    const exe = steamInfo.exe || ['C:/Program Files (x86)/Steam/steam.exe', 'C:/Program Files/Steam/steam.exe'].find(p => fs.existsSync(p));
+    if (exe) { const c = spawn(exe, ['-silent', '-applaunch', sm[1]], { detached: true, stdio: 'ignore' }); c.on('error', () => shell.openExternal(l.url)); return c.unref(); }
+  }
   if (l.type === 'url') return shell.openExternal(l.url);
   if (l.type === 'appx') return spawn('explorer.exe', ['shell:AppsFolder\\' + l.aumid], { detached: true, stdio: 'ignore' }).unref();
   if (l.type === 'exe') {
