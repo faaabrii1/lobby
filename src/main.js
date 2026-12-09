@@ -14,7 +14,7 @@ const file = n => path.join(dataDir(), n);
 const readJSON = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
 const writeJSON = (n, v) => { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(file(n), JSON.stringify(v, null, 1)); };
 
-const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ffc21a', cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true };
+const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ffc21a', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true };
 let db = readJSON('library.json', {});
 db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...db, settings: { ...DEFAULT_SETTINGS, ...(db.settings || {}) } };
 if (db.settings.accent === '#8b5cf6') db.settings.accent = '#ffc21a'; // migra el violeta del diseño viejo
@@ -212,6 +212,10 @@ app.whenReady().then(() => {
   setupUpdater();
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
+      const ti = process.argv.indexOf('--tab');
+      if (ti > -1) { await win.webContents.executeJavaScript(`document.querySelector('[data-tab="${process.argv[ti + 1]}"]').click()`); await new Promise(r => setTimeout(r, 12000)); }
+      const qi = process.argv.indexOf('--search');
+      if (qi > -1) { await win.webContents.executeJavaScript(`(()=>{const q=document.querySelector('#q');q.value=${JSON.stringify(process.argv[qi + 1])};q.dispatchEvent(new Event('input'));})()`); await new Promise(r => setTimeout(r, 5000)); }
       const di = process.argv.indexOf('--detail');
       if (di > -1) { await win.webContents.executeJavaScript(`(()=>{const el=document.querySelector('.item[data-id="'+${JSON.stringify(process.argv[di + 1] || '')}+'"]')||document.querySelector('.item[data-id]');el&&el.click();})()`); await new Promise(r => setTimeout(r, 9000)); if (process.argv.includes('--scrolldetail')) { await win.webContents.executeJavaScript("document.querySelector('#detail').scrollTop=560"); await new Promise(r => setTimeout(r, 2500)); } }
       if (process.argv.includes('--bottom')) { await win.webContents.executeJavaScript("document.querySelector('#main').style.scrollBehavior='auto';document.querySelector('#main').scrollTop=1e5"); await new Promise(r => setTimeout(r, 1500)); }
@@ -326,6 +330,26 @@ const xmlTag = (x, t) => { const m = new RegExp('<' + t + String.raw`>(?:<!\[CDA
 const stripHtml = h => String(h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
 async function getJSON(url) { const r = await fetch(url, { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw new Error(r.status); return r.json(); }
 
+// ---- Traducción al español (lo que Steam solo tiene en inglés) ----
+const trCache = readJSON('translations.json', {});
+let trDirty = null;
+async function toSpanish(texts) {
+  const uniq = [...new Set(texts.filter(t => t && t.trim() && !(t in trCache)))];
+  // Traduce en tandas chicas para no pasarse del largo de URL
+  for (let i = 0; i < uniq.length;) {
+    const batch = [];
+    let len = 0;
+    while (i < uniq.length && (batch.length === 0 || len + uniq[i].length < 1500)) { len += uniq[i].length + 1; batch.push(uniq[i++].replace(/\s*\n+\s*/g, ' ')); }
+    try {
+      const j = await getJSON('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t&q=' + encodeURIComponent(batch.join('\n')));
+      if (j[2] === 'es') { batch.forEach(t => { trCache[t] = t; }); continue; }
+      const out = (j[0] || []).map(x => x[0]).join('').split('\n');
+      if (out.length === batch.length) batch.forEach((t, k) => { trCache[t] = out[k].trim() || t; });
+    } catch {}
+  }
+  clearTimeout(trDirty); trDirty = setTimeout(() => writeJSON('translations.json', trCache), 500);
+  return t => (t && (trCache[t] || trCache[t.replace(/\s*\n+\s*/g, ' ')])) || t;
+}
 async function steamStore(appId) {
   const j = await getJSON(`https://store.steampowered.com/api/appdetails?appids=${appId}&l=spanish&cc=AR`);
   const d = j[appId] && j[appId].success && j[appId].data;
@@ -341,15 +365,29 @@ async function steamStore(appId) {
     url: `https://store.steampowered.com/app/${appId}`,
   };
 }
+const achDisk = readJSON('achievements.json', {});
 async function steamAchievements(appId) {
+  const r = await steamAchievementsLive(appId);
+  if (r.status === 'ok') { achDisk[appId] = { ...r, savedAt: Date.now() }; writeJSON('achievements.json', achDisk); }
+  else if (r.status === 'error' && achDisk[appId]) return { ...achDisk[appId], stale: true };
+  return r;
+}
+async function steamAchievementsLive(appId) {
   const user = steamInfo.user || readJSON('detected-meta.json', {}).steamUser;
   if (!user) return { status: 'nouser' };
-  let xml = '';
-  for (let i = 0; i < 2 && !/<playerstats>|<error>/.test(xml); i++) {
+  // Steam redirige al perfil cuando el juego no tiene logros, y a otra URL (ej. CS2 → /stats/CSGO) cuando la página está en otro lado
+  let xml = '', url = `https://steamcommunity.com/profiles/${user.id64}/stats/${appId}/achievements/?xml=1&l=spanish`;
+  for (let i = 0; i < 4 && !/<playerstats>|<error>/.test(xml); i++) {
     try {
-      const r = await fetch(`https://steamcommunity.com/profiles/${user.id64}/stats/${appId}/achievements/?xml=1&l=spanish`, { signal: AbortSignal.timeout(15000) });
+      const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+      if (r.status >= 300 && r.status < 400) {
+        const loc = new URL(r.headers.get('location') || '', url);
+        if (!/\/stats\//.test(loc.pathname)) return { status: 'none' };
+        loc.searchParams.set('xml', '1'); loc.searchParams.set('l', 'spanish'); url = loc.href; continue;
+      }
       xml = r.ok ? await r.text() : '';
     } catch { xml = ''; }
+    if (!xml) await new Promise(r => setTimeout(r, 1200));
   }
   if (!/<playerstats>|<error>/.test(xml)) return { status: 'error' };
   if (/<privacyState>\s*(private|friendsonly)/i.test(xml) || /<error>.*(private|privad)/i.test(xml)) return { status: 'private' };
@@ -382,6 +420,17 @@ ipcMain.handle('details', async (_e, id) => {
     sid ? steamStore(sid).catch(() => null) : null,
     g.source === 'steam' ? steamAchievements(sid) : null,
   ]);
+  // Traducir lo que venga en inglés
+  try {
+    const texts = [];
+    if (info && info.description) texts.push(info.description);
+    if (ach && ach.list) ach.list.forEach(a => texts.push(a.name, a.desc));
+    if (texts.length) {
+      const t = await toSpanish(texts);
+      if (info) info.description = t(info.description);
+      if (ach && ach.list) ach.list.forEach(a => { a.name = t(a.name); a.desc = t(a.desc); });
+    }
+  } catch {}
   out.info = info;
   if (ach) out.achievements = ach;
   if (info && (!ach || ach.status !== 'error')) detailCache.set(id, out);
@@ -395,3 +444,109 @@ ipcMain.handle('win', (_e, a) => {
   else if (a === 'close') win.close();
 });
 ipcMain.handle('open-external', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+
+// ================= Sin instalar (juegos de tu cuenta de Steam) =================
+const ownedMeta = readJSON('owned-meta.json', {});
+const SKIP_IDS = new Set(['228980', '431960', '1812620', '1070560', '1391110', '1628350', '250820', '1493710', '2180100', '1826330']);
+async function appBasic(id) {
+  const c = ownedMeta[id];
+  if (c && c.type !== 'error' && Date.now() - c.at < 14 * 864e5) return c;
+  try {
+    const j = await getJSON(`https://store.steampowered.com/api/appdetails?appids=${id}&filters=basic&l=spanish&cc=AR`);
+    const d = j[id] && j[id].success && j[id].data;
+    ownedMeta[id] = { at: Date.now(), type: d ? d.type : 'unknown', name: d ? d.name : '', header: d ? d.header_image : '' };
+  } catch { return { type: 'error' }; }
+  return ownedMeta[id];
+}
+ipcMain.handle('owned', async () => {
+  if (!steamInfo.user) { try { await detectAll(); } catch {} }
+  if (!steamInfo.user) return { status: 'nosteam', games: [] };
+  const apps = steamInfo.apps || {};
+  const ids = new Set(Object.keys(apps).filter(k => /^\d+$/.test(k)));
+  try { for (const f of fs.readdirSync(steamInfo.libcache)) { const m = /^(\d+)\.json$/.exec(f); if (m) ids.add(m[1]); } } catch {}
+  const todo = [...ids].filter(id => !steamInfo.installed.has(id) && !SKIP_IDS.has(id));
+  const out = [];
+  let i = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (i < todo.length) {
+      const id = todo[i++];
+      const b = await appBasic(id);
+      if (b.type !== 'game') continue;
+      const a = apps[id] || {};
+      const pick = k => a[k] ?? a[k.toLowerCase()];
+      const cdn = `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}`;
+      out.push({ appId: id, name: b.name, cover: `${cdn}/library_600x900.jpg`, coverAlt: b.header || `${cdn}/header.jpg`,
+        playtimeMin: Number(pick('Playtime')) || 0, lastPlayed: (Number(pick('LastPlayed')) || 0) * 1000 });
+    }
+  }));
+  writeJSON('owned-meta.json', ownedMeta);
+  out.sort((a, b) => (b.lastPlayed - a.lastPlayed) || a.name.localeCompare(b.name, 'es'));
+  return { status: 'ok', games: out };
+});
+ipcMain.handle('steam-open', (_e, kind, id) => {
+  if (!/^\d+$/.test(String(id)) || !['install', 'store'].includes(kind)) return;
+  shell.openExternal(`steam://${kind}/${id}`);
+});
+
+// ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
+let rateCache = null;
+async function arsRate() {
+  if (rateCache && Date.now() - rateCache.at < 15 * 60e3) return rateCache;
+  // Misma fuente que Steamcito: su curador de Steam publica "cotización|impuesto|nombre|fecha" (la cotización ya trae el IVA)
+  try {
+    const j = await getJSON('https://store.steampowered.com/curator/45349538/ajaxgetfilteredrecommendations/?query&start=0&count=10');
+    const rows = [...String(j.results_html || '').matchAll(/recommendation_desc">([\s\S]*?)<\/div>/g)].map(m => m[1].trim().split('|'));
+    const t = rows.find(r => /tarjeta/i.test(r[2] || ''));
+    if (t && Number(t[0]) > 0) return (rateCache = { at: Date.now(), rate: Number(t[0]), iva: Number(t[1]) || 0, source: 'Steamcito', updated: Number(t[3]) || Date.now() });
+  } catch {}
+  try {
+    const o = await getJSON('https://dolarapi.com/v1/dolares/oficial');
+    return (rateCache = { at: Date.now(), rate: Math.round(o.venta * 1.21 * 100) / 100, iva: 21, source: 'dólar oficial + IVA', updated: Date.parse(o.fechaActualizacion) || Date.now() });
+  } catch {}
+  return rateCache;
+}
+const cents = n => (Number(n) || 0) / 100;
+function steamItem(x) {
+  return { kind: 'steam', id: String(x.id), name: x.name, img: x.large_capsule_image || x.header_image || `https://cdn.cloudflare.steamstatic.com/steam/apps/${x.id}/header.jpg`,
+    currency: x.currency || 'USD', final: cents(x.final_price), initial: cents(x.original_price || x.final_price), discount: x.discount_percent || 0,
+    until: x.discount_expiration ? x.discount_expiration * 1000 : 0 };
+}
+async function epicFree() {
+  try {
+    const j = await getJSON('https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=es-ES&country=AR&allowCountries=AR');
+    const els = (((j.data || {}).Catalog || {}).searchStore || {}).elements || [];
+    return els.map(e => {
+      const now = (((e.promotions || {}).promotionalOffers || [])[0] || {}).promotionalOffers || [];
+      const next = (((e.promotions || {}).upcomingPromotionalOffers || [])[0] || {}).promotionalOffers || [];
+      const live = now.find(o => (o.discountSetting || {}).discountPercentage === 0);
+      const soon = next.find(o => (o.discountSetting || {}).discountPercentage === 0);
+      if (!live && !soon) return null;
+      const img = (e.keyImages || []).find(k => /OfferImageWide|DieselStoreFrontWide/.test(k.type)) || (e.keyImages || [])[0] || {};
+      const slug = e.productSlug || ((e.catalogNs || {}).mappings || [])[0]?.pageSlug || e.urlSlug;
+      return { kind: 'epic', id: e.id, name: e.title, img: img.url || '', free: !!live, from: Date.parse((live || soon).startDate), until: Date.parse((live || soon).endDate),
+        url: slug ? `https://store.epicgames.com/es-ES/p/${slug}` : 'https://store.epicgames.com/es-ES/free-games' };
+    }).filter(Boolean);
+  } catch { return []; }
+}
+let storeCache = null;
+ipcMain.handle('store', async (_e, force) => {
+  if (!force && storeCache && Date.now() - storeCache.at < 10 * 60e3) return { ...storeCache, rate: await arsRate() };
+  const [rate, feat, epic] = await Promise.all([arsRate(), getJSON('https://store.steampowered.com/api/featuredcategories?cc=AR&l=spanish').catch(() => null), epicFree()]);
+  const sec = k => ((feat && feat[k] && feat[k].items) || []).filter(x => !x.type).map(steamItem);
+  const dedupe = l => l.filter((x, i) => l.findIndex(y => y.id === x.id) === i);
+  storeCache = { at: Date.now(), ok: !!feat, specials: dedupe(sec('specials')), top: dedupe(sec('top_sellers')), news: dedupe(sec('new_releases')), epic };
+  return { ...storeCache, rate };
+});
+ipcMain.handle('store-search', async (_e, term) => {
+  term = String(term || '').trim().slice(0, 80);
+  if (!term) return { items: [] };
+  try {
+    const j = await getJSON(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=spanish&cc=AR`);
+    return { items: (j.items || []).filter(x => x.type === 'app').map(x => {
+      const p = x.price || null;
+      return { kind: 'steam', id: String(x.id), name: x.name, img: `https://cdn.cloudflare.steamstatic.com/steam/apps/${x.id}/header.jpg`, img2: x.tiny_image || '',
+        currency: p ? p.currency : 'USD', final: p ? cents(p.final) : 0, initial: p ? cents(p.initial) : 0,
+        discount: p && p.initial > p.final ? Math.round((1 - p.final / p.initial) * 100) : 0, nofree: !p && !x.is_free };
+    }) };
+  } catch { return { items: [], error: true }; }
+});

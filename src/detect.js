@@ -113,7 +113,13 @@ function steam(steamPath) {
   }
   const games = [], seen = new Set();
   const user = [...roots].map(steamUser).find(Boolean);
-  if (user) steamInfo.user = { id64: user.id64, name: user.name };
+  if (user) {
+    steamInfo.user = { id64: user.id64, name: user.name };
+    steamInfo.apps = user.apps || {};
+    const root = [...roots].find(r => exists(path.join(r, 'config', 'loginusers.vdf')));
+    steamInfo.libcache = root ? path.join(root, 'userdata', String(BigInt(user.id64) - 76561197960265728n), 'config', 'librarycache') : null;
+  }
+  steamInfo.installed = new Set();
   for (const lib of libs) {
     const dir = path.join(lib, 'steamapps');
     let files = []; try { files = fs.readdirSync(dir).filter(f => /^appmanifest_\d+\.acf$/i.test(f)); } catch { continue; }
@@ -122,7 +128,7 @@ function steam(steamPath) {
       const g = k => (t.match(new RegExp('"' + k + '"\\s+"([^"]*)"', 'i')) || [])[1];
       const id = g('appid'), name = g('name');
       if (!id || !name || seen.has(id) || STEAM_SKIP.has(id) || /redistributable|steamworks|proton|steam linux runtime|soundtrack|dedicated server|sdk$/i.test(name)) continue;
-      seen.add(id);
+      seen.add(id); steamInfo.installed.add(id);
       const flags = Number(g('StateFlags')) || 0;
       const cdn = `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}`;
       games.push({
@@ -261,7 +267,7 @@ async function detectAll() {
   return games;
 }
 
-const steamInfo = { user: null, exe: null };
+const steamInfo = { user: null, exe: null, apps: {}, libcache: null, installed: new Set() };
 module.exports = { detectAll, norm, steamInfo };
 
 if (require.main === module) detectAll().then(g => console.log(g.map(x => `[${x.source}] ${x.name}${x.needsUpdate ? ' (update)' : ''}  -> ${x.launch.url || x.launch.path || x.launch.aumid}`).join('\n')));

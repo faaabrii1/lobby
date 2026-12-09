@@ -13,6 +13,11 @@
   <div class="tb-left">
     <img class="tb-icon" src="../assets/icon.png" alt="">
     <span class="wordmark">LOBBY</span>
+    <nav class="tabs" id="tabs">
+      <button data-tab="lib" class="on">Biblioteca</button>
+      <button data-tab="owned">Sin instalar</button>
+      <button data-tab="store">Tienda</button>
+    </nav>
   </div>
   <label class="search">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -34,6 +39,7 @@
 
 <main id="main">
   <div class="stage">
+   <div id="libView">
     <section id="featured" class="featured" aria-label="Destacado"></section>
 
     <section class="vitrine">
@@ -56,6 +62,9 @@
       <div id="grid" class="grid"></div>
       <div id="empty" class="empty" hidden></div>
     </section>
+   </div>
+    <section id="ownedView" class="pane" hidden></section>
+    <section id="storeView" class="pane" hidden></section>
   </div>
 </main>
 

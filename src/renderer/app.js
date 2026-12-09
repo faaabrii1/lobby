@@ -303,7 +303,7 @@ function achHTML(g, d) {
   }[a.status];
   if (msg) return `<div class="d-sec">${head('')}<div class="notice">${I.trophy}<div>${msg}</div></div></div>`;
   const pct = a.total ? Math.round(a.unlocked / a.total * 100) : 0;
-  return `<div class="d-sec">${head(`${a.unlocked} de ${a.total} · ${pct}%`)}
+  return `<div class="d-sec">${head(`${a.unlocked} de ${a.total} · ${pct}%${a.stale ? ` · guardados ${ago(a.savedAt).toLowerCase()} (Steam no respondió)` : ''}`)}
     <div class="ach-bar"><i style="width:${pct}%"></i></div>
     <div class="ach-list">${a.list.slice(0, 8).map(achRow).join('')}</div>
     ${a.list.length > 8 ? `<button class="btn btn-plain more" data-more-ach>Ver los ${a.list.length} logros</button>` : ''}</div>`;
@@ -491,6 +491,7 @@ function openSettings() {
     ${tg('showTitles', 'Nombres en las tarjetas', 'El nombre del juego sobre cada portada.')}
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
+    <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
     <div class="row"><label>Portadas y logos de internet<small>Automático con SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
     <div class="row"><label>Copia de seguridad<small>Favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
     <div class="row col"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la biblioteca.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
@@ -517,6 +518,7 @@ function openSettings() {
     box.querySelector('#cardSize').oninput = e => document.documentElement.style.setProperty('--card', e.target.value + 'px');
     box.querySelector('#cardSize').onchange = e => setSetting({ cardSize: +e.target.value });
     box.querySelector('#accentPick').onchange = e => setSetting({ accent: e.target.value });
+    box.querySelector('#iibb').onchange = e => setSetting({ iibb: Math.max(0, Math.min(10, Number(e.target.value) || 0)) }).then(() => { if (shop.data) renderStore(); });
   });
 }
 
@@ -543,6 +545,12 @@ document.addEventListener('click', e => {
   if (t.closest('[data-close]') || t.id === 'modal') return closeModal();
   if (t.closest('[data-action="install-update"]')) return api.installUpdate();
   if (t.closest('#checkUpd')) { upd.status = 'checking'; renderUpdate(); return api.checkUpdate(); }
+  const tb = t.closest('[data-tab]'); if (tb) return setTab(tb.dataset.tab);
+  const ins = t.closest('[data-install]'); if (ins) { api.steamOpen('install', ins.dataset.install); return toast('Steam va a abrir la ventana de instalación', I.download); }
+  const so = t.closest('[data-sopen]'); if (so) { api.steamOpen('store', so.dataset.sopen); return toast('Abriendo en la tienda de Steam', I.ext); }
+  const sec = t.closest('[data-ssec]'); if (sec) { shop.sec = sec.dataset.ssec; return renderStore(); }
+  if (t.closest('#storeRefresh')) return loadStore(true);
+  if (t.closest('#storeTaxes')) return openSettings();
   const p = t.closest('[data-play]'); if (p) { e.stopPropagation(); return play(p.dataset.play); }
   const f = t.closest('[data-fav]'); if (f) return toggleFav(f.dataset.fav);
   const mo = t.closest('[data-more]'); if (mo) { const r = mo.getBoundingClientRect(); return openMenu(mo.dataset.more, r.left, r.bottom + 8); }
@@ -572,6 +580,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.activeElement.classList.contains('item')) openDetail(document.activeElement.dataset.id, document.activeElement);
 });
 $('#q').addEventListener('input', e => {
+  if (st.tab === 'store') return searchStore(e.target.value);
+  if (st.tab === 'owned') { own.q = e.target.value; return renderOwned(); }
   st.q = e.target.value;
   if (st.detailId) closeDetail();
   renderGrid();
@@ -583,6 +593,121 @@ $('#addGame').addEventListener('click', addGame);
 $('#openSettings').addEventListener('click', openSettings);
 $('#main').addEventListener('scroll', closeMenu, { passive: true });
 window.addEventListener('blur', closeMenu);
+
+/* ---------- Pestañas ---------- */
+st.tab = 'lib';
+const PLACEHOLDER = { lib: 'Buscar en tu biblioteca', owned: 'Buscar en tus juegos sin instalar', store: 'Buscar cualquier juego en Steam' };
+function setTab(tab) {
+  if (st.detailId) closeDetail();
+  st.tab = tab;
+  document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#libView').hidden = tab !== 'lib';
+  $('#ownedView').hidden = tab !== 'owned';
+  $('#storeView').hidden = tab !== 'store';
+  $('#q').placeholder = PLACEHOLDER[tab];
+  $('#q').value = tab === 'lib' ? st.q : tab === 'owned' ? own.q : shop.q;
+  $('#main').scrollTop = 0;
+  if (tab === 'owned') loadOwned();
+  if (tab === 'store') loadStore();
+}
+
+/* ---------- Sin instalar ---------- */
+const own = { list: null, q: '', loading: false };
+async function loadOwned() {
+  if (own.list || own.loading) return renderOwned();
+  own.loading = true; renderOwned();
+  const r = await api.owned();
+  own.loading = false; own.list = r.games; own.status = r.status;
+  renderOwned();
+}
+function renderOwned() {
+  const box = $('#ownedView');
+  const head = n => `<div class="pane-head"><div><h2>Sin instalar</h2><p>Juegos de tu cuenta de Steam que no están en esta PC. Tocá <b>Instalar</b> y Steam lo descarga.</p></div>${n != null ? `<span class="count">${n} ${n === 1 ? 'juego' : 'juegos'}</span>` : ''}</div>`;
+  if (own.loading && !own.list) { box.innerHTML = head() + '<div class="grid">' + Array.from({ length: 12 }, () => '<div class="item skeleton"><div class="item-frame"></div></div>').join('') + '</div>'; return; }
+  if (own.status === 'nosteam') { box.innerHTML = head() + `<div class="empty">${I.ghost}<h3>No encontramos Steam</h3><p>Iniciá sesión en Steam en esta PC y volvé a esta pestaña.</p></div>`; return; }
+  const q = own.q.trim().toLowerCase();
+  const list = (own.list || []).filter(g => !q || g.name.toLowerCase().includes(q));
+  box.innerHTML = head(list.length) + (list.length ? '<div class="grid">' + list.map((g, i) => `
+    <div class="item owned" style="animation-delay:${Math.min(i, 30) * 24}ms">
+      <div class="item-frame"><img class="loading" src="${esc(g.cover)}" alt="" draggable="false">
+        <button class="item-play install" data-install="${esc(g.appId)}" title="Instalar ${esc(g.name)}">${I.download}</button></div>
+      <div class="item-meta"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${storeLogo('steam')}${g.playtimeMin ? hours(g.playtimeMin) + ' h jugadas' : 'Nunca jugado'}</div></div>
+      <button class="btn btn-plain install-btn" data-install="${esc(g.appId)}">${I.download}Instalar</button>
+    </div>`).join('') + '</div>'
+    : `<div class="empty">${I.check}<h3>${q ? 'No está en la lista' : 'Tenés todo instalado'}</h3><p>${q ? 'Probá con otro nombre.' : 'No hay juegos de tu cuenta de Steam sin instalar.'}</p></div>`);
+  box.querySelectorAll('.item-frame img').forEach((img, k) => {
+    const g = list[k];
+    img.addEventListener('load', () => img.classList.remove('loading'));
+    if (img.complete && img.naturalWidth) img.classList.remove('loading');
+    img.addEventListener('error', () => {
+      if (!img.dataset.alt) { img.dataset.alt = 1; img.classList.add('wide'); img.src = g.coverAlt; }
+      else { img.insertAdjacentHTML('afterend', `<div class="fallback"><div class="initial">${esc(g.name[0] || '?')}</div></div>`); img.remove(); }
+    });
+  });
+}
+
+/* ---------- Tienda ---------- */
+const shop = { data: null, sec: 'specials', q: '', results: null, searching: false, loading: false };
+const ars = n => '$ ' + Math.round(n).toLocaleString('es-AR');
+const usdToArs = usd => usd * shop.data.rate.rate * (1 + (Number(st.settings.iibb) || 0) / 100);
+async function loadStore(force, quiet) {
+  if ((shop.data && !force) || shop.loading) return renderStore();
+  shop.loading = true; if (!shop.data) renderStore();
+  shop.data = await api.store(!!force);
+  shop.loading = false;
+  renderStore();
+  if (force && !quiet) toast('Precios actualizados');
+}
+let searchT = null;
+function searchStore(q) {
+  shop.q = q; clearTimeout(searchT);
+  if (!q.trim()) { shop.results = null; return renderStore(); }
+  searchT = setTimeout(async () => {
+    shop.searching = true; renderStore();
+    const r = await api.storeSearch(q);
+    if (shop.q !== q) return;
+    shop.searching = false; shop.results = r; renderStore();
+  }, 350);
+}
+function priceHTML(x) {
+  if (x.kind === 'epic') return `<div class="price"><b class="free">${x.free ? 'Gratis' : 'Próximamente gratis'}</b></div>`;
+  if (!x.final && !x.nofree) return '<div class="price"><b class="free">Gratis</b></div>';
+  if (!x.final) return '<div class="price"><span class="muted">Sin precio todavía</span></div>';
+  if (x.currency !== 'USD' || !shop.data.rate) return `<div class="price"><b>${esc(x.currency)} ${x.final.toFixed(2)}</b></div>`;
+  return `<div class="price">${x.discount ? `<s>${ars(usdToArs(x.initial))}</s>` : ''}<b>${ars(usdToArs(x.final))}</b></div>`;
+}
+function untilTxt(ts, word) {
+  if (!ts) return '';
+  const d = Math.ceil((ts - Date.now()) / 864e5);
+  if (d <= 0) return '';
+  return d === 1 ? `${word} mañana` : d < 8 ? `${word} en ${d} días` : `${word} el ${new Date(ts).toLocaleDateString('es', { day: 'numeric', month: 'short' })}`;
+}
+function sitemHTML(x, i) {
+  const open = x.kind === 'epic' ? `data-ext="${esc(x.url)}"` : `data-sopen="${esc(x.id)}"`;
+  const sub = x.kind === 'epic' ? (x.free ? untilTxt(x.until, 'Termina') : untilTxt(x.from, 'Empieza'))
+    : [x.final && x.currency === 'USD' ? 'US$ ' + x.final.toFixed(2).replace('.', ',') : '', x.discount ? untilTxt(x.until, 'Termina') : ''].filter(Boolean).join(' · ');
+  return `<button class="sitem" ${open} style="animation-delay:${Math.min(i, 24) * 22}ms">
+    <div class="sitem-img"><img src="${esc(x.img)}" data-img2="${esc(x.img2 || '')}" alt="" loading="lazy">${x.discount ? `<span class="off">-${x.discount}%</span>` : ''}${x.kind === 'epic' ? `<span class="src">${storeLogo('epic')}</span>` : ''}</div>
+    <div class="sitem-body"><div class="sitem-name">${esc(x.name)}</div>${priceHTML(x)}${sub ? `<div class="sitem-sub">${esc(sub)}</div>` : ''}</div>
+  </button>`;
+}
+function renderStore() {
+  const box = $('#storeView');
+  if (!shop.data) { box.innerHTML = '<div class="pane-head"><div><h2>Tienda</h2><p>Cargando precios…</p></div></div><div class="sgrid">' + Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') + '</div>'; return; }
+  const d = shop.data, r = d.rate, iibb = Number(st.settings.iibb) || 0;
+  const taxLine = r ? `Precios finales en pesos, con IVA ${r.iva || 21}%${iibb ? ` e Ingresos Brutos ${String(iibb).replace('.', ',')}%` : ''}. Dólar ${ars(r.rate)} (ya con IVA) según ${esc(r.source)}, actualizado ${ago(r.updated).toLowerCase()}.` : 'No se pudo obtener la cotización del dólar: los precios se muestran en dólares.';
+  const secs = [['specials', 'Ofertas', d.specials], ['top', 'Más vendidos', d.top], ['news', 'Novedades', d.news], ['epic', 'Gratis en Epic', d.epic]];
+  const searching = !!shop.q.trim();
+  const items = searching ? (shop.results ? shop.results.items : []) : (secs.find(x => x[0] === shop.sec) || secs[0])[2];
+  box.innerHTML = `<div class="pane-head"><div><h2>Tienda</h2><p>${taxLine} <button class="link" id="storeTaxes">Configurar provincia</button></p></div>
+      <button class="btn btn-plain" id="storeRefresh" title="Volver a cargar precios">${I.undo}Actualizar</button></div>
+    ${searching ? `<h3 class="pane-sub">Resultados para “${esc(shop.q.trim())}”</h3>` : `<div class="seg store-seg">${secs.map(([k, n, l]) => `<button class="${shop.sec === k ? 'on' : ''}" data-ssec="${k}">${n}<span class="n">${l.length}</span></button>`).join('')}</div>`}
+    ${shop.searching ? '<p class="pane-note">Buscando…</p>' : (!d.ok && !searching && shop.sec !== 'epic') ? `<div class="notice">${I.info}<div>No se pudo conectar con la tienda de Steam. Probá de nuevo en un rato.</div></div>` : ''}
+    <div class="sgrid">${items.map(sitemHTML).join('')}</div>
+    ${!shop.searching && !items.length && (searching || d.ok) ? `<div class="empty">${I.ghost}<h3>${searching ? 'Sin resultados' : 'Nada por ahora'}</h3><p>${searching ? 'Probá con otro nombre.' : 'Volvé a mirar más tarde.'}</p></div>` : ''}`;
+  box.querySelectorAll('.sitem-img img').forEach(img => img.addEventListener('error', () => { if (img.dataset.img2) { img.src = img.dataset.img2; img.dataset.img2 = ''; } else img.remove(); }));
+}
+setInterval(() => { if (st.tab === 'store') loadStore(true, true).catch(() => {}); }, 15 * 60e3);
 
 /* ---------- Inicio ---------- */
 (async () => {
