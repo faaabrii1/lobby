@@ -492,6 +492,7 @@ function openSettings() {
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
     <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
+    <div class="row" id="xboxRow" hidden><label>Cuenta de Xbox<small>Para ver tus juegos de Xbox sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row" id="epicRow"><label>Cuenta de Epic Games<small>Para ver tus juegos de Epic sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row"><label>Portadas y logos de internet<small>Automático con SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
     <div class="row"><label>Copia de seguridad<small>Favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
@@ -519,6 +520,7 @@ function openSettings() {
     box.querySelector('#cardSize').oninput = e => document.documentElement.style.setProperty('--card', e.target.value + 'px');
     box.querySelector('#cardSize').onchange = e => setSetting({ cardSize: +e.target.value });
     box.querySelector('#accentPick').onchange = e => setSetting({ accent: e.target.value });
+    api.xboxStatus().then(e => { const r = box.querySelector('#xboxRow'); if (!r || (!e.connected && !e.configured)) return; r.hidden = false; r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="xboxOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="xboxConnect">Conectar</button>'; });
     api.epicStatus().then(e => { const r = box.querySelector('#epicRow'); if (r) r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="epicOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="epicConnect">Conectar</button>'; });
     box.querySelector('#iibb').onchange = e => setSetting({ iibb: Math.max(0, Math.min(10, Number(e.target.value) || 0)) }).then(() => { if (shop.data) renderStore(); });
   });
@@ -552,8 +554,11 @@ document.addEventListener('click', e => {
   const ei = t.closest('[data-einstall]'); if (ei) { api.epicInstall(ei.dataset.einstall); return toast('Epic Games va a abrir la instalación', I.download); }
   const ui = t.closest('[data-uinstall]'); if (ui) { api.ubiOpen('install', ui.dataset.uinstall); return toast('Ubisoft Connect va a abrir la instalación', I.download); }
   if (t.closest('#ubiOpen')) { api.ubiOpen('open', '0'); own.ubi = null; toast('Cuando inicies sesión en Ubisoft Connect, volvé a esta pestaña'); return; }
+  const xi = t.closest('[data-xinstall]'); if (xi) { api.xboxInstall(xi.dataset.xinstall, xi.dataset.pfn); return toast('Se abre el juego en la app de Xbox para instalarlo', I.download); }
+  if (t.closest('#xboxConnect')) { if (!$('#modal').hidden) closeModal(); return xboxConnect(); }
+  if (t.closest('#xboxOut')) return api.xboxLogout().then(() => { own.xbox = null; toast('Cuenta de Xbox desconectada'); closeModal(); if (st.tab === 'owned') loadOwned(true); });
   if (t.closest('#epicConnect')) { if (!$('#modal').hidden) closeModal(); return epicConnect(); }
-  if (t.closest('#ownRetry')) { own.epic = null; return loadOwned(true); }
+  if (t.closest('#ownRetry')) { own.epic = null; own.xbox = null; return loadOwned(true); }
   if (t.closest('#epicOut')) return api.epicLogout().then(() => { own.epic = null; toast('Cuenta de Epic desconectada'); closeModal(); if (st.tab === 'owned') loadOwned(true); });
   const so = t.closest('[data-sopen]'); if (so) { api.steamOpen('store', so.dataset.sopen); return toast('Abriendo en la tienda de Steam', I.ext); }
   const sec = t.closest('[data-ssec]'); if (sec) { shop.sec = sec.dataset.ssec; return renderStore(); }
@@ -620,12 +625,12 @@ function setTab(tab) {
 }
 
 /* ---------- Sin instalar ---------- */
-const own = { list: null, epic: null, ubi: null, q: '', loading: false };
+const own = { list: null, epic: null, ubi: null, xbox: null, q: '', loading: false };
 async function loadOwned(force) {
-  if (own.loading || (own.list && own.epic && own.ubi && !force)) return renderOwned();
+  if (own.loading || (own.list && own.epic && own.ubi && own.xbox && !force)) return renderOwned();
   own.loading = true; renderOwned();
-  const [s, e, u] = await Promise.all([api.owned(), api.epicOwned(), api.ubiOwned()]);
-  own.loading = false; own.list = s.games; own.status = s.status; own.epic = e; own.ubi = u;
+  const [s, e, u, x] = await Promise.all([api.owned(), api.epicOwned(), api.ubiOwned(), api.xboxOwned()]);
+  own.loading = false; own.list = s.games; own.status = s.status; own.epic = e; own.ubi = u; own.xbox = x;
   renderOwned();
 }
 async function epicConnect() {
@@ -633,8 +638,14 @@ async function epicConnect() {
   if (r.ok) { toast(`Cuenta de Epic conectada${r.name ? ': ' + r.name : ''}`, I.check); own.epic = null; loadOwned(true); }
   else if (!r.cancelled) toast('No se pudo conectar con Epic. Probá de nuevo.', I.info);
 }
+async function xboxConnect() {
+  const r = await api.xboxLogin();
+  if (r.ok) { toast(`Cuenta de Xbox conectada${r.name ? ': ' + r.name : ''}`, I.check); own.xbox = null; loadOwned(true); }
+  else if (r.error === 'noxbox') toast('Tu cuenta de Microsoft no tiene perfil de Xbox todavía', I.info);
+  else if (!r.cancelled) toast('No se pudo conectar con Xbox. Probá de nuevo.', I.info);
+}
 function ownedCard(g, i) {
-  const btn = g.store === 'epic' ? `data-einstall="${esc(g.key)}"` : g.store === 'ubisoft' ? `data-uinstall="${esc(g.uplayId)}"` : `data-install="${esc(g.appId)}"`;
+  const btn = g.store === 'epic' ? `data-einstall="${esc(g.key)}"` : g.store === 'xbox' ? `data-xinstall="${esc(g.productId)}" data-pfn="${esc(g.pfn)}"` : g.store === 'ubisoft' ? `data-uinstall="${esc(g.uplayId)}"` : `data-install="${esc(g.appId)}"`;
   return `<div class="item owned" style="animation-delay:${Math.min(i, 30) * 24}ms">
     <div class="item-frame"><img class="loading" src="${esc(g.cover)}" alt="" draggable="false">
       <button class="item-play install" ${btn} title="Instalar ${esc(g.name)}">${I.download}</button></div>
@@ -649,7 +660,8 @@ function renderOwned() {
   const steam = (own.list || []).filter(match);
   const epic = own.epic && own.epic.status === 'ok' ? own.epic.games.filter(match) : [];
   const ubiList = own.ubi && own.ubi.status === 'ok' ? own.ubi.games.filter(match) : [];
-  const total = own.loading ? null : steam.length + epic.length + ubiList.length;
+  const xbList = own.xbox && own.xbox.status === 'ok' ? own.xbox.games.filter(match) : [];
+  const total = own.loading ? null : steam.length + epic.length + ubiList.length + xbList.length;
   const skel = n => '<div class="grid">' + Array.from({ length: n }, () => '<div class="item skeleton"><div class="item-frame"></div></div>').join('') + '</div>';
   const section = (store, title, list, note) => `<div class="own-sec"><h3 class="own-title">${storeLogo(store)}${title}<span>${list.length}</span>${note || ''}</h3>
     ${list.length ? '<div class="grid">' + list.map(ownedCard).join('') + '</div>' : `<p class="pane-note">${q ? 'Ningún juego con ese nombre.' : 'Tenés todo instalado.'}</p>`}</div>`;
@@ -661,6 +673,13 @@ function renderOwned() {
   else if (e.status === 'login') html += `<div class="connect">${storeLogo('epic')}<div><h3>Conectá tu cuenta de Epic Games</h3><p>Así aparecen acá los juegos de Epic que tenés y no instalaste. Iniciás sesión en la página oficial de Epic: Lobby no ve tu contraseña y guarda el acceso cifrado en tu PC.</p></div><button class="btn btn-primary" id="epicConnect">Conectar</button></div>`;
   else if (e.status === 'offline') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('epic')}Epic Games</h3><div class="notice">${I.info}<div>Epic no respondió. <button class="link" id="ownRetry">Reintentar</button></div></div></div>`;
   else html += section('epic', 'Epic Games', epic, e.name ? `<em>${esc(e.name)}</em>` : '');
+  // Xbox
+  const x = own.xbox;
+  if (!x) html += `<div class="own-sec"><h3 class="own-title">${storeLogo('xbox')}Xbox</h3>${skel(7)}</div>`;
+  else if (x.status === 'login') html += `<div class="connect">${storeLogo('xbox')}<div><h3>Conectá tu cuenta de Xbox</h3><p>Así aparecen acá los juegos de PC que jugaste con tu cuenta de Xbox y no están instalados. Iniciás sesión en la página oficial de Microsoft: Lobby no ve tu contraseña.</p></div><button class="btn btn-primary" id="xboxConnect">Conectar</button></div>`;
+  else if (x.status === 'noxbox') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('xbox')}Xbox</h3><p class="pane-note">Tu cuenta de Microsoft todavía no tiene perfil de Xbox. Abrí la app de Xbox una vez para crearlo y volvé a conectar.</p></div>`;
+  else if (x.status === 'offline') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('xbox')}Xbox</h3><div class="notice">${I.info}<div>Xbox no respondió. <button class="link" id="ownRetry">Reintentar</button></div></div></div>`;
+  else if (x.status === 'ok') html += section('xbox', 'Xbox', xbList, x.name ? `<em>${esc(x.name)}</em>` : '');
   // Ubisoft
   const u = own.ubi;
   if (!u) html += `<div class="own-sec"><h3 class="own-title">${storeLogo('ubisoft')}Ubisoft Connect</h3>${skel(7)}</div>`;
@@ -669,7 +688,7 @@ function renderOwned() {
   // Steam
   html += own.status === 'nosteam' ? `<div class="own-sec"><h3 class="own-title">${storeLogo('steam')}Steam</h3><p class="pane-note">No encontramos Steam en esta PC. Iniciá sesión en Steam y volvé a esta pestaña.</p></div>` : section('steam', 'Steam', steam);
   box.innerHTML = html;
-  const all = [...epic, ...ubiList, ...steam];
+  const all = [...epic, ...xbList, ...ubiList, ...steam];
   box.querySelectorAll('.item.owned .item-frame img').forEach((img, k) => {
     const g = all[k];
     img.addEventListener('load', () => img.classList.remove('loading'));

@@ -643,6 +643,17 @@ ipcMain.handle('ubi-open', (_e, kind, id) => {
   shell.openExternal(kind === 'install' ? `uplay://install/${id}` : 'uplay://');
 });
 
+// ================= Xbox: juegos de tu cuenta (historial de Xbox Live) =================
+const xb = require('./xbox')({ BrowserWindow, safeStorage, session, shell, file, getWin: () => win });
+ipcMain.handle('xbox-status', () => xb.status());
+ipcMain.handle('xbox-login', () => xb.login());
+ipcMain.handle('xbox-logout', () => xb.logout());
+ipcMain.handle('xbox-owned', () => xb.owned(new Set([...games.values()].filter(g => g.source === 'xbox').map(g => g.id.slice(5).toLowerCase()))));
+ipcMain.handle('xbox-install', (_e, productId, pfn) => {
+  if (/^[A-Z0-9]{12}$/i.test(String(productId))) return shell.openExternal('msxbox://game/?productId=' + productId);
+  if (/^[\w.-]+_[a-z0-9]+$/i.test(String(pfn))) return shell.openExternal('ms-windows-store://pdp/?PFN=' + pfn);
+});
+
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
 let rateCache = null;
 async function arsRate() {
