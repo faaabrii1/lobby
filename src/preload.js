@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('lobby', {
   epicLogout: () => call('epic-logout'),
   epicOwned: () => call('epic-owned'),
   epicInstall: key => call('epic-install', key),
+  ubiOwned: () => call('ubi-owned'),
+  ubiOpen: (kind, id) => call('ubi-open', kind, id),
   steamOpen: (kind, id) => call('steam-open', kind, id),
   store: force => call('store', force),
   storeSearch: term => call('store-search', term),

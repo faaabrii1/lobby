@@ -550,6 +550,8 @@ document.addEventListener('click', e => {
   const tb = t.closest('[data-tab]'); if (tb) return setTab(tb.dataset.tab);
   const ins = t.closest('[data-install]'); if (ins) { api.steamOpen('install', ins.dataset.install); return toast('Steam va a abrir la ventana de instalación', I.download); }
   const ei = t.closest('[data-einstall]'); if (ei) { api.epicInstall(ei.dataset.einstall); return toast('Epic Games va a abrir la instalación', I.download); }
+  const ui = t.closest('[data-uinstall]'); if (ui) { api.ubiOpen('install', ui.dataset.uinstall); return toast('Ubisoft Connect va a abrir la instalación', I.download); }
+  if (t.closest('#ubiOpen')) { api.ubiOpen('open', '0'); own.ubi = null; toast('Cuando inicies sesión en Ubisoft Connect, volvé a esta pestaña'); return; }
   if (t.closest('#epicConnect')) { if (!$('#modal').hidden) closeModal(); return epicConnect(); }
   if (t.closest('#ownRetry')) { own.epic = null; return loadOwned(true); }
   if (t.closest('#epicOut')) return api.epicLogout().then(() => { own.epic = null; toast('Cuenta de Epic desconectada'); closeModal(); if (st.tab === 'owned') loadOwned(true); });
@@ -618,12 +620,12 @@ function setTab(tab) {
 }
 
 /* ---------- Sin instalar ---------- */
-const own = { list: null, epic: null, q: '', loading: false };
+const own = { list: null, epic: null, ubi: null, q: '', loading: false };
 async function loadOwned(force) {
-  if (own.loading || (own.list && own.epic && !force)) return renderOwned();
+  if (own.loading || (own.list && own.epic && own.ubi && !force)) return renderOwned();
   own.loading = true; renderOwned();
-  const [s, e] = await Promise.all([api.owned(), api.epicOwned()]);
-  own.loading = false; own.list = s.games; own.status = s.status; own.epic = e;
+  const [s, e, u] = await Promise.all([api.owned(), api.epicOwned(), api.ubiOwned()]);
+  own.loading = false; own.list = s.games; own.status = s.status; own.epic = e; own.ubi = u;
   renderOwned();
 }
 async function epicConnect() {
@@ -632,7 +634,7 @@ async function epicConnect() {
   else if (!r.cancelled) toast('No se pudo conectar con Epic. Probá de nuevo.', I.info);
 }
 function ownedCard(g, i) {
-  const btn = g.store === 'epic' ? `data-einstall="${esc(g.key)}"` : `data-install="${esc(g.appId)}"`;
+  const btn = g.store === 'epic' ? `data-einstall="${esc(g.key)}"` : g.store === 'ubisoft' ? `data-uinstall="${esc(g.uplayId)}"` : `data-install="${esc(g.appId)}"`;
   return `<div class="item owned" style="animation-delay:${Math.min(i, 30) * 24}ms">
     <div class="item-frame"><img class="loading" src="${esc(g.cover)}" alt="" draggable="false">
       <button class="item-play install" ${btn} title="Instalar ${esc(g.name)}">${I.download}</button></div>
@@ -646,7 +648,8 @@ function renderOwned() {
   const match = g => !q || g.name.toLowerCase().includes(q);
   const steam = (own.list || []).filter(match);
   const epic = own.epic && own.epic.status === 'ok' ? own.epic.games.filter(match) : [];
-  const total = own.loading ? null : steam.length + epic.length;
+  const ubiList = own.ubi && own.ubi.status === 'ok' ? own.ubi.games.filter(match) : [];
+  const total = own.loading ? null : steam.length + epic.length + ubiList.length;
   const skel = n => '<div class="grid">' + Array.from({ length: n }, () => '<div class="item skeleton"><div class="item-frame"></div></div>').join('') + '</div>';
   const section = (store, title, list, note) => `<div class="own-sec"><h3 class="own-title">${storeLogo(store)}${title}<span>${list.length}</span>${note || ''}</h3>
     ${list.length ? '<div class="grid">' + list.map(ownedCard).join('') + '</div>' : `<p class="pane-note">${q ? 'Ningún juego con ese nombre.' : 'Tenés todo instalado.'}</p>`}</div>`;
@@ -658,10 +661,15 @@ function renderOwned() {
   else if (e.status === 'login') html += `<div class="connect">${storeLogo('epic')}<div><h3>Conectá tu cuenta de Epic Games</h3><p>Así aparecen acá los juegos de Epic que tenés y no instalaste. Iniciás sesión en la página oficial de Epic: Lobby no ve tu contraseña y guarda el acceso cifrado en tu PC.</p></div><button class="btn btn-primary" id="epicConnect">Conectar</button></div>`;
   else if (e.status === 'offline') html += `<div class="own-sec"><h3 class="own-title">${storeLogo('epic')}Epic Games</h3><div class="notice">${I.info}<div>Epic no respondió. <button class="link" id="ownRetry">Reintentar</button></div></div></div>`;
   else html += section('epic', 'Epic Games', epic, e.name ? `<em>${esc(e.name)}</em>` : '');
+  // Ubisoft
+  const u = own.ubi;
+  if (!u) html += `<div class="own-sec"><h3 class="own-title">${storeLogo('ubisoft')}Ubisoft Connect</h3>${skel(7)}</div>`;
+  else if (u.status === 'nologin') html += `<div class="connect">${storeLogo('ubisoft')}<div><h3>Abrí Ubisoft Connect una vez</h3><p>Lobby lee la lista de juegos de tu cuenta que guarda la app de Ubisoft en tu PC. Abrila, iniciá sesión y volvé acá: no hace falta darle tu contraseña a Lobby.</p></div><button class="btn btn-primary" id="ubiOpen">Abrir Ubisoft Connect</button></div>`;
+  else if (u.status === 'ok' && (u.games.length || !q)) html += section('ubisoft', 'Ubisoft Connect', ubiList);
   // Steam
   html += own.status === 'nosteam' ? `<div class="own-sec"><h3 class="own-title">${storeLogo('steam')}Steam</h3><p class="pane-note">No encontramos Steam en esta PC. Iniciá sesión en Steam y volvé a esta pestaña.</p></div>` : section('steam', 'Steam', steam);
   box.innerHTML = html;
-  const all = [...epic, ...steam];
+  const all = [...epic, ...ubiList, ...steam];
   box.querySelectorAll('.item.owned .item-frame img').forEach((img, k) => {
     const g = all[k];
     img.addEventListener('load', () => img.classList.remove('loading'));
@@ -745,3 +753,9 @@ setInterval(() => { if (st.tab === 'store') loadStore(true, true).catch(() => {}
   else rescan(true).then(() => toast(`¡Bienvenido! Encontramos ${visible().length} juegos`));
   setInterval(() => rescan(true), 10 * 60 * 1000);
 })();
+// Al volver a Lobby después de iniciar sesión en Ubisoft Connect, buscar de nuevo sus juegos
+window.addEventListener('focus', async () => {
+  if (st.tab !== 'owned' || !own.ubi || own.ubi.status !== 'nologin') return;
+  const u = await api.ubiOwned();
+  if (u.status !== 'nologin') { own.ubi = u; renderOwned(); }
+});

@@ -605,6 +605,44 @@ ipcMain.handle('epic-install', (_e, key) => {
   shell.openExternal(`com.epicgames.launcher://apps/${key}?action=install`);
 });
 
+// ================= Ubisoft Connect: juegos de tu cuenta (desde la caché de la app) =================
+const ubi = require('./ubisoft');
+function ubiLauncherDir() {
+  const cands = [];
+  try {
+    const out = require('child_process').execFileSync('reg', ['query', String.raw`HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher`, '/v', 'InstallDir'], { encoding: 'utf8', windowsHide: true });
+    const m = /InstallDir\s+REG_SZ\s+(.+)/.exec(out); if (m) cands.push(m[1].trim());
+  } catch {}
+  cands.push('C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher', 'C:/Program Files/Ubisoft/Ubisoft Game Launcher');
+  return cands.find(d => fs.existsSync(path.join(d, 'upc.exe')) || fs.existsSync(path.join(d, 'UbisoftConnect.exe'))) || cands.find(d => fs.existsSync(d)) || null;
+}
+ipcMain.handle('ubi-owned', async () => {
+  const dir = ubiLauncherDir();
+  if (!dir) return { status: 'nolauncher', games: [] };
+  let list;
+  try { list = ubi.readConfigurations(dir); } catch { return { status: 'nologin', games: [] }; }
+  const installed = [...games.values()].filter(g => g.source === 'ubisoft');
+  const seen = new Set(), out = [];
+  for (const g of list) {
+    if (!g.startGame || g.thirdParty || g.ulc || !g.name || /^[A-Z0-9_]+$/.test(g.name)) continue;
+    const n = norm(g.name);
+    if (seen.has(n) || installed.some(x => x.id === 'ubisoft-' + g.uplayId || norm(x.name) === n)) continue;
+    seen.add(n);
+    out.push({ store: 'ubisoft', uplayId: g.uplayId, name: g.name, cover: '', coverAlt: g.thumb ? ubi.ASSETS + g.thumb : '', playtimeMin: 0 });
+  }
+  // Portadas verticales de SteamGridDB (las de Ubisoft son horizontales)
+  let i = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (i < out.length) { const g = out[i++]; const art = await sgdbArt({ name: g.name, id: 'ubi-' + g.uplayId, source: 'ubisoft' }); g.cover = (art && art.cover) || g.coverAlt; }
+  }));
+  out.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  return { status: 'ok', games: out };
+});
+ipcMain.handle('ubi-open', (_e, kind, id) => {
+  if (!/^\d+$/.test(String(id))) return;
+  shell.openExternal(kind === 'install' ? `uplay://install/${id}` : 'uplay://');
+});
+
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
 let rateCache = null;
 async function arsRate() {
