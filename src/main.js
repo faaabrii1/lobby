@@ -215,6 +215,7 @@ app.whenReady().then(() => {
       const di = process.argv.indexOf('--detail');
       if (di > -1) { await win.webContents.executeJavaScript(`(()=>{const el=document.querySelector('.item[data-id="'+${JSON.stringify(process.argv[di + 1] || '')}+'"]')||document.querySelector('.item[data-id]');el&&el.click();})()`); await new Promise(r => setTimeout(r, 9000)); if (process.argv.includes('--scrolldetail')) { await win.webContents.executeJavaScript("document.querySelector('#detail').scrollTop=560"); await new Promise(r => setTimeout(r, 2500)); } }
       if (process.argv.includes('--bottom')) { await win.webContents.executeJavaScript("document.querySelector('#main').style.scrollBehavior='auto';document.querySelector('#main').scrollTop=1e5"); await new Promise(r => setTimeout(r, 1500)); }
+      const ji = process.argv.indexOf('--js'); if (ji > -1) console.log('JS:', JSON.stringify(await win.webContents.executeJavaScript(process.argv[ji + 1])));
       const img = await win.webContents.capturePage();
       fs.writeFileSync(process.argv[shotIdx + 1], img.toPNG());
       app.quit();

@@ -38,20 +38,6 @@ const STORES = {
 };
 const storeLogo = k => STORES[k].logo ? `<img src="${STORES[k].logo}" alt="">` : I.plus;
 
-/* ---------- Rareza: se gana con datos reales ---------- */
-// Horas reales de Steam; si la tienda no las comparte, veces que lo abriste desde Lobby.
-const RARITIES = [
-  { k: 'legendario', name: 'Legendario', h: 80, p: 40 },
-  { k: 'epico',      name: 'Épico',      h: 20, p: 15 },
-  { k: 'raro',       name: 'Raro',       h: 8,  p: 5 },
-  { k: 'poco',       name: 'Poco común', h: 2,  p: 1 },
-  { k: 'comun',      name: 'Común',      h: 0,  p: 0 },
-];
-function rarity(g) {
-  if (g.playtimeMin != null) { const h = g.playtimeMin / 60; return RARITIES.find(r => h >= r.h); }
-  return RARITIES.find(r => (g.playCount || 0) >= r.p);
-}
-const rc = r => `--rc: var(--r-${r.k})`;
 const hours = m => { const h = m / 60; return h < 10 ? (Math.round(h * 10) / 10).toString().replace('.', ',') : Math.round(h).toLocaleString('es'); };
 function fact(g) {
   if (g.playtimeMin != null) return g.playtimeMin ? `${hours(g.playtimeMin)} h jugadas` : 'Sin jugar todavía';
@@ -91,6 +77,7 @@ function applySettings() {
   root.style.setProperty('--accent-text', lum > 150 ? '#141000' : '#ffffff');
   document.body.classList.toggle('ambient', !!s.ambient);
   document.body.classList.toggle('no-titles', !s.showTitles);
+  if (s.sort === 'rarity') s.sort = 'hours';
   $('#sort').value = s.sort;
 }
 async function setSetting(patch) { st.settings = await api.settings(patch); applySettings(); }
@@ -122,13 +109,12 @@ function renderFeatured() {
   const list = ordered();
   if (!list.length) { box.hidden = true; amb.classList.remove('on'); return; }
   box.hidden = false;
-  const g = list[0], r = rarity(g), s = STORES[g.source];
+  const g = list[0], s = STORES[g.source];
   const queue = list.slice(1, 4);
   box.innerHTML = `
-    <article class="hero" style="${rc(r)}" data-open="${esc(g.id)}">
+    <article class="hero" data-open="${esc(g.id)}">
       <div class="hero-art" style="background-image:url('${esc(wideArt(g))}')"></div>
       <div class="hero-body">
-        <span class="rarity">${I.gem}${r.name}</span>
         ${g.logoImg ? `<img class="hero-logo" src="${esc(g.logoImg)}" alt="${esc(g.name)}">` : `<h1 class="hero-title">${esc(g.name)}</h1>`}
         <div class="hero-meta">
           <span class="store-mark">${storeLogo(g.source)}${s.name}</span><span class="sep"></span>
@@ -144,13 +130,13 @@ function renderFeatured() {
     </article>
     <div class="queue">
       <h3>Seguí jugando</h3>
-      ${queue.map(q => { const qr = rarity(q); return `
-        <button class="tile" style="${rc(qr)}" data-open="${esc(q.id)}">
+      ${queue.map(q => `
+        <button class="tile" data-open="${esc(q.id)}">
           <div class="tile-art" style="background-image:url('${esc(wideArt(q))}')"></div>
           <span><span class="tile-name">${esc(q.name)}</span>
-          <span class="tile-fact"><span class="gem"></span>${qr.name} · ${esc(fact(q))}</span></span>
+          <span class="tile-fact">${storeLogo(q.source)}${esc(fact(q))}</span></span>
           <span class="tile-play" data-play="${esc(q.id)}" title="Jugar">${I.play}</span>
-        </button>`; }).join('')}
+        </button>`).join('')}
       ${Array.from({ length: 3 - queue.length }, () => '<div class="tile" style="opacity:.35"></div>').join('')}
     </div>`;
   bgFallback(box.querySelector('.hero-art'), g);
@@ -175,25 +161,19 @@ function renderFilters() {
   $('#stores').innerHTML = `<button class="chip ${!st.store ? 'on' : ''}" data-store="">Todas<span class="n">${v.length}</span></button>` +
     stores.map(k => `<button class="chip ${st.store === k ? 'on' : ''}" data-store="${k}">${storeLogo(k)}${STORES[k].name}<span class="n">${counts[k]}</span></button>`).join('');
 
-  const rcount = {}; v.forEach(g => { const r = rarity(g).k; rcount[r] = (rcount[r] || 0) + 1; });
-  $('#rarities').innerHTML = RARITIES.filter(r => rcount[r.k]).map(r =>
-    `<button class="chip rar ${st.rar === r.k ? 'on' : ''}" style="${rc(r)}" data-rar="${r.k}"><span class="gem"></span>${r.name}<span class="n">${rcount[r.k]}</span></button>`).join('');
 }
 
 function filtered() {
   let list = visible();
   if (st.store) list = list.filter(g => g.source === st.store);
-  if (st.rar) list = list.filter(g => rarity(g).k === st.rar);
   if (st.view === 'fav') list = list.filter(g => g.fav);
   if (st.view === 'recent') list = list.filter(g => recency(g));
   const q = st.q.trim().toLowerCase();
   if (q) list = list.filter(g => g.name.toLowerCase().includes(q) || STORES[g.source].name.toLowerCase().includes(q));
   const sort = st.view === 'recent' ? 'recent' : st.settings.sort;
   const az = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
-  const rank = g => RARITIES.length - RARITIES.indexOf(rarity(g));
   const cmp = {
     recent: (a, b) => (recency(b) - recency(a)) || az(a, b),
-    rarity: (a, b) => (rank(b) - rank(a)) || ((b.playtimeMin || 0) - (a.playtimeMin || 0)) || az(a, b),
     hours: (a, b) => ((b.playtimeMin ?? -1) - (a.playtimeMin ?? -1)) || (b.playCount - a.playCount) || az(a, b),
     az,
     store: (a, b) => a.source.localeCompare(b.source) || az(a, b),
@@ -201,20 +181,19 @@ function filtered() {
   return list.sort((a, b) => (st.view === 'recent' ? 0 : (b.fav - a.fav)) || cmp(a, b));
 }
 
-/* ---------- Vitrina ---------- */
+/* ---------- Biblioteca ---------- */
 function itemHTML(g, i) {
-  const r = rarity(g), s = STORES[g.source];
-  return `<div class="item" tabindex="0" data-id="${esc(g.id)}" style="${rc(r)};animation-delay:${Math.min(i, 30) * 28}ms">
+  const s = STORES[g.source];
+  return `<div class="item" tabindex="0" data-id="${esc(g.id)}" style="animation-delay:${Math.min(i, 30) * 24}ms">
     <div class="item-frame">
       ${g.cover ? `<img class="loading" src="${esc(g.cover)}" alt="" draggable="false">` : fallbackHTML(g)}
       <div class="badges">
-        <span class="badge-store" title="${s.name}">${storeLogo(g.source)}</span>
         ${g.needsUpdate ? `<span class="badge-update">${I.download}Actualizar</span>` : ''}
         ${g.fav ? `<span class="fav">${I.star}</span>` : ''}
       </div>
-      <div class="plate"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${esc(fact(g))}</div></div>
       <button class="item-play" data-play="${esc(g.id)}" title="Jugar ${esc(g.name)}">${I.play}</button>
     </div>
+    <div class="item-meta"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${storeLogo(g.source)}${esc(fact(g))}</div></div>
   </div>`;
 }
 function renderGrid() {
@@ -224,36 +203,21 @@ function renderGrid() {
     $('#gridCount').textContent = ''; empty.hidden = true; return;
   }
   const list = filtered();
-  $('#gridTitle').textContent = st.q ? `“${st.q}”` : { all: 'Tu vitrina', fav: 'Favoritos', recent: 'Recientes' }[st.view];
+  $('#gridTitle').textContent = st.q ? `“${st.q}”` : { all: 'Tus juegos', fav: 'Favoritos', recent: 'Recientes' }[st.view];
   $('#gridCount').textContent = `${list.length} ${list.length === 1 ? 'juego' : 'juegos'}`;
   grid.innerHTML = list.map(itemHTML).join('');
   grid.querySelectorAll('.item').forEach(c => { const img = c.querySelector('.item-frame > img'); if (img) wireImg(img, byId(c.dataset.id)); });
   empty.hidden = list.length > 0;
   if (!list.length) {
-    if (st.q) empty.innerHTML = `${I.ghost}<h3>No está en tu vitrina</h3><p>No encontramos “${esc(st.q)}”. Probá con otro nombre o agregalo a mano.</p><button class="btn btn-primary" data-action="add">${I.plus}Agregar juego</button>`;
+    if (st.q) empty.innerHTML = `${I.ghost}<h3>No está en tu biblioteca</h3><p>No encontramos “${esc(st.q)}”. Probá con otro nombre o agregalo a mano.</p><button class="btn btn-primary" data-action="add">${I.plus}Agregar juego</button>`;
     else if (st.view === 'fav') empty.innerHTML = `${I.star}<h3>Sin favoritos</h3><p>Tocá la estrella de un juego y va a quedar siempre primero.</p>`;
     else if (st.view === 'recent') empty.innerHTML = `${I.play}<h3>Nada reciente</h3><p>Cuando juegues algo, aparece acá.</p>`;
-    else if (st.store || st.rar) empty.innerHTML = `${I.gem}<h3>Nada con ese filtro</h3><p>Probá con otra tienda o rareza.</p>`;
-    else empty.innerHTML = `${I.ghost}<h3>Vitrina vacía</h3><p>Lobby busca en Steam, Epic, EA, Rockstar, Ubisoft, Xbox y Roblox. Si tenés un juego suelto, agregalo a mano.</p><button class="btn btn-primary" data-action="add">${I.plus}Agregar juego</button>`;
+    else if (st.store) empty.innerHTML = `${I.ghost}<h3>Nada en esta tienda</h3><p>Probá con otra tienda.</p>`;
+    else empty.innerHTML = `${I.ghost}<h3>Biblioteca vacía</h3><p>Lobby busca en Steam, Epic, EA, Rockstar, Ubisoft, Xbox y Roblox. Si tenés un juego suelto, agregalo a mano.</p><button class="btn btn-primary" data-action="add">${I.plus}Agregar juego</button>`;
   }
 }
 
 function render() { renderFeatured(); renderFilters(); renderGrid(); refreshDetailHead(); }
-
-/* Inclinación 3D + destello que sigue al mouse */
-$('#grid').addEventListener('pointermove', e => {
-  const f = e.target.closest('.item-frame'); if (!f || reduced()) return;
-  const r = f.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  const it = f.parentElement;
-  it.style.setProperty('--ry', ((x - .5) * 14).toFixed(2) + 'deg');
-  it.style.setProperty('--rx', ((.5 - y) * 14).toFixed(2) + 'deg');
-  it.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
-  it.style.setProperty('--my', (y * 100).toFixed(1) + '%');
-});
-$('#grid').addEventListener('pointerout', e => {
-  const it = e.target.closest('.item'); if (!it || it.contains(e.relatedTarget)) return;
-  it.style.setProperty('--rx', '0deg'); it.style.setProperty('--ry', '0deg');
-});
 
 /* ---------- Números que ruedan (cascada) ---------- */
 function rollHTML(str) {
@@ -271,14 +235,13 @@ function startRolls(root, instant) {
 
 /* ---------- Vista de juego en grande ---------- */
 function detailHeadHTML(g) {
-  const r = rarity(g), s = STORES[g.source];
+  const s = STORES[g.source];
   const viaTxt = s.via ? `Se abre con ${s.via}: si hay una actualización, la descarga antes de iniciar.` : 'Juego agregado a mano: se abre directamente.';
   return `
     <div class="d-art" style="background-image:url('${esc(wideArt(g))}')"></div>
-    <div class="d-burst"></div><div class="d-rays"></div>
-    <button class="d-back" data-close-detail>${I.back}Vitrina</button>
+    <button class="d-back" data-close-detail>${I.back}Biblioteca</button>
     <div class="d-head"><div class="d-head-in">
-      <div class="d-tags"><span class="rarity">${I.gem}${r.name}</span><span class="store-mark">${storeLogo(g.source)}${s.name}</span>${g.needsUpdate ? `<span class="badge-update">${I.download}Actualización pendiente</span>` : ''}</div>
+      <div class="d-tags"><span class="store-mark">${storeLogo(g.source)}${s.name}</span>${g.needsUpdate ? `<span class="badge-update">${I.download}Actualización pendiente</span>` : ''}</div>
       ${g.logoImg ? `<img class="d-logo" src="${esc(g.logoImg)}" alt="${esc(g.name)}">` : `<h1 class="d-title">${esc(g.name)}</h1>`}
       <div class="hero-actions">
         <button class="btn btn-play" data-play="${esc(g.id)}">${I.play}${g.needsUpdate ? 'Actualizar y jugar' : 'Jugar'}</button>
@@ -303,7 +266,7 @@ function statsHTML(g, d) {
   else if (!d) cells.push(['…', '', 'Logros']);
   else cells.push(['—', '', 'Logros no disponibles', true]);
   if (g.sizeBytes) { const gb = g.sizeBytes / 1e9; cells.push([gb >= 10 ? String(Math.round(gb)) : gb.toFixed(1).replace('.', ','), 'GB', 'Espacio en disco']); }
-  else cells.push([rarity(g).name, '', g.playtimeMin != null ? 'Rareza por horas jugadas' : 'Rareza por veces abierto']);
+  else cells.push([STORES[g.source].name, '', 'Tienda']);
   return cells.map(([v, u, l, na]) => `<div class="stat ${na ? 'na' : ''}"><div class="stat-v" data-v="${esc(v + u)}"><span>${/^[\d.,/]+$/.test(v) ? rollHTML(v) : esc(v)}</span>${u ? `<small>${u}</small>` : ''}</div><div class="stat-l">${esc(l)}</div></div>`).join('');
 }
 function aboutHTML(g, d) {
@@ -361,13 +324,11 @@ function refreshDetailHead() {
 async function openDetail(id) {
   const g = byId(id); if (!g) return;
   closeMenu();
-  const r = rarity(g);
   detailData = null;
   st.detailId = id;
   const d = $('#detail');
   d.classList.remove('out');
-  d.setAttribute('style', rc(r));
-  d.innerHTML = `<div class="d-hero" style="${rc(r)}">${detailHeadHTML(g)}</div><div class="d-body"></div>`;
+  d.innerHTML = `<div class="d-hero">${detailHeadHTML(g)}</div><div class="d-body"></div>`;
   d.hidden = false; d.scrollTop = 0;
   bgFallback(d.querySelector('.d-art'), g);
   const logo = d.querySelector('.d-logo'); if (logo) logo.onerror = () => { logo.outerHTML = `<h1 class="d-title">${esc(g.name)}</h1>`; };
@@ -411,13 +372,13 @@ async function rescan(silent) {
   try {
     await update(await api.rescan());
     st.loaded = true; render();
-    if (!silent) toast(`Listo: ${visible().length} juegos en tu vitrina`);
-    else if (before && st.games.length > before) toast(`${st.games.length - before} juego(s) nuevo(s) en tu vitrina`);
+    if (!silent) toast(`Listo: ${visible().length} juegos en tu biblioteca`);
+    else if (before && st.games.length > before) toast(`${st.games.length - before} juego(s) nuevo(s) en tu biblioteca`);
   } finally { st.scanning = false; $('#rescan').classList.remove('spin'); }
 }
 async function addGame() {
   const r = await api.addManual(); if (!r) return;
-  st.view = 'all'; st.store = null; st.rar = null;
+  st.view = 'all'; st.store = null;
   await update(r); toast('Juego agregado');
 }
 
@@ -438,7 +399,7 @@ function openMenu(id, x, y) {
     ${g.source === 'manual' ? `<button data-m="args">${I.term}Opciones de inicio</button>` : ''}
     ${g.dir ? `<button data-m="folder">${I.folder}Abrir carpeta del juego</button>` : ''}
     <hr>
-    <button data-m="hide">${I.eyeOff}Ocultar de la vitrina</button>
+    <button data-m="hide">${I.eyeOff}Ocultar de la biblioteca</button>
     ${g.source === 'manual' ? `<button data-m="remove" class="danger">${I.trash}Quitar de Lobby</button>` : ''}`;
   m.hidden = false;
   const r = m.getBoundingClientRect();
@@ -452,7 +413,7 @@ function openMenu(id, x, y) {
     else if (a === 'open') openDetail(id, document.querySelector(`.item[data-id="${CSS.escape(id)}"]`));
     else if (a === 'update') api.openUpdate(id);
     else if (a === 'fav') toggleFav(id);
-    else if (a === 'rename') prompt_('Cambiar nombre', 'Así se va a ver en tu vitrina.', g.name, async v => { if (v.trim()) await update(await api.override(id, { name: v.trim() === g.originalName ? null : v.trim() })); });
+    else if (a === 'rename') prompt_('Cambiar nombre', 'Así se va a ver en tu biblioteca.', g.name, async v => { if (v.trim()) await update(await api.override(id, { name: v.trim() === g.originalName ? null : v.trim() })); });
     else if (a === 'webcover') openCoverPicker(id);
     else if (a === 'cover') { const r2 = await api.pickCover(id); if (r2) { await update(r2); toast('Portada actualizada'); } }
     else if (a === 'reset') await update(await api.override(id, { name: null, cover: null, coverUrl: null }));
@@ -521,7 +482,7 @@ function openSettings() {
   const hidden = st.games.filter(g => g.hidden);
   const tg = (k, label, sub) => `<div class="row"><label>${label}<small>${sub}</small></label><button class="toggle ${s[k] ? 'on' : ''}" data-tg="${k}" aria-pressed="${!!s[k]}" title="${label}"></button></div>`;
   modal(`
-    <h3>Ajustes</h3><p class="lead">Hacé que tu vitrina se vea como vos quieras.</p>
+    <h3>Ajustes</h3><p class="lead">Hacé que tu biblioteca se vea como vos quieras.</p>
     <div class="row"><label>Color principal<small>El del botón Jugar y los detalles.</small></label><div class="swatches">
       ${ACCENTS.map(c => `<button class="swatch ${s.accent === c ? 'on' : ''}" data-accent="${c}" style="background:${c}" title="${c}"></button>`).join('')}
       <label class="swatch swatch-custom ${ACCENTS.includes(s.accent) ? '' : 'on'}" title="Elegir otro color"><input type="color" id="accentPick" value="${s.accent}"></label>
@@ -530,11 +491,9 @@ function openSettings() {
     ${tg('showTitles', 'Nombres en las tarjetas', 'El nombre del juego sobre cada portada.')}
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
-    <div class="row col"><label>Cómo se gana la rareza<small>Con tus horas reales de Steam. En otras tiendas, con las veces que abrís el juego desde Lobby.</small></label>
-      <div class="rar-legend">${[...RARITIES].reverse().map(r => `<div style="${rc(r)}"><b>${r.name}</b>${r.h ? `${r.h} h o más` : 'Menos de 2 h'}</div>`).join('')}</div></div>
     <div class="row"><label>Portadas y logos de internet<small>Automático con SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
     <div class="row"><label>Copia de seguridad<small>Favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
-    <div class="row col"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la vitrina.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
+    <div class="row col"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la biblioteca.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
       ${hidden.length ? `<div class="hidden-list">${hidden.map(g => `<div><span>${esc(g.name)}</span><button data-unhide="${esc(g.id)}">Mostrar</button></div>`).join('')}</div>` : ''}</div>
     <div class="row"><label>Versión de Lobby<small><span>${esc(upd.current || '')}</span> · <span id="verStatus">${esc(updateText(upd))}</span></small></label>${upd.packaged ? '<button class="btn btn-plain" id="checkUpd">Buscar actualizaciones</button>' : ''}</div>
     <div class="row col"><label>¿Cómo se actualizan los juegos?</label>
@@ -593,7 +552,6 @@ document.addEventListener('click', e => {
   const sh = t.closest('[data-shot]'); if (sh) { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${esc(sh.src)}" alt="">`; lb.onclick = () => lb.remove(); document.body.append(lb); return; }
   const v = t.closest('[data-view]'); if (v) { st.view = v.dataset.view; renderFilters(); return renderGrid(); }
   const s = t.closest('[data-store]'); if (s) { st.store = s.dataset.store || null; renderFilters(); return renderGrid(); }
-  const rr = t.closest('[data-rar]'); if (rr) { st.rar = st.rar === rr.dataset.rar ? null : rr.dataset.rar; renderFilters(); return renderGrid(); }
   if (t.closest('[data-action="add"]')) return addGame();
   const o = t.closest('[data-open]'); if (o) return openDetail(o.dataset.open, o);
   const c = t.closest('.item[data-id]'); if (c && !c.classList.contains('skeleton')) return openDetail(c.dataset.id, c);
