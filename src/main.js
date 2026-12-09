@@ -40,7 +40,7 @@ async function findCover(name) {
 }
 
 // ---- SteamGridDB (opcional, con la clave gratis de cada usuario) ----
-// Clave incluida para que todos tengan portadas automÃ¡ticas. Cada usuario puede usar la suya en Ajustes.
+// Clave incluida para que todos tengan portadas automÃƒÂ¡ticas. Cada usuario puede usar la suya en Ajustes.
 const BUILTIN_SGDB_KEY = 'af1b262c27b08fbf521a0b685dd3cd66';
 const sgdbKey = () => db.settings.sgdbKey || BUILTIN_SGDB_KEY;
 let sgdbCache = readJSON('sgdb.json', {});
@@ -121,7 +121,7 @@ async function build() {
       const art = await sgdbArt(res);
       if (art) for (const k of ['cover', 'hero', 'logoImg']) if (!res[k] && art[k]) res[k] = art[k];
     }
-    // Ãšltimo recurso para juegos de Steam muy nuevos: la imagen de la pÃ¡gina de la tienda
+    // ÃƒÅ¡ltimo recurso para juegos de Steam muy nuevos: la imagen de la pÃƒÂ¡gina de la tienda
     const appId = g.source === 'steam' ? g.id.replace('steam-', '') : (sid && sid[1]);
     if (!res.cover && appId) {
       const header = await steamHeader(appId);
@@ -179,7 +179,7 @@ function createWindow() {
 const shotIdx = process.argv.indexOf('--shot');
 const shotMode = shotIdx > -1;
 
-// ---- ActualizaciÃ³n automÃ¡tica de Lobby (desde GitHub Releases) ----
+// ---- ActualizaciÃƒÂ³n automÃƒÂ¡tica de Lobby (desde GitHub Releases) ----
 let updateState = { status: 'idle' };
 const sendUpdate = patch => { updateState = { ...updateState, ...patch }; if (win) win.webContents.send('updater', updateState); };
 function setupUpdater() {
@@ -198,7 +198,7 @@ function setupUpdater() {
 }
 ipcMain.handle('update-state', () => ({ ...updateState, current: app.getVersion(), packaged: app.isPackaged }));
 ipcMain.handle('update-check', () => { if (app.isPackaged) autoUpdater.checkForUpdates().catch(() => sendUpdate({ status: 'error' })); });
-ipcMain.handle('update-install', () => autoUpdater.quitAndInstall(false, true));
+ipcMain.handle('update-install', () => autoUpdater.quitAndInstall(true, true));
 
 app.whenReady().then(() => {
   createWindow();
@@ -237,7 +237,7 @@ ipcMain.handle('override', (_e, id, patch) => {
 });
 ipcMain.handle('settings', (_e, patch) => { db.settings = { ...db.settings, ...patch }; save(); return db.settings; });
 ipcMain.handle('add-manual', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'ElegÃ­ el juego (.exe)', filters: [{ name: 'Juegos', extensions: ['exe', 'lnk', 'bat', 'url'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'ElegÃƒÂ­ el juego (.exe)', filters: [{ name: 'Juegos', extensions: ['exe', 'lnk', 'bat', 'url'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   let exe = r.filePaths[0];
   if (/\.lnk$/i.test(exe)) { try { exe = shell.readShortcutLink(exe).target || exe; } catch {} }
@@ -251,7 +251,7 @@ ipcMain.handle('add-manual', async () => {
 ipcMain.handle('remove-manual', (_e, id) => { db.manual = db.manual.filter(m => m.id !== id); delete db.overrides[id]; save(); return state(); });
 ipcMain.handle('set-args', (_e, id, args) => { const m = db.manual.find(x => x.id === id); if (m) { m.args = args; save(); } return state(); });
 ipcMain.handle('pick-cover', async (_e, id) => {
-  const r = await dialog.showOpenDialog(win, { title: 'ElegÃ­ una portada', filters: [{ name: 'ImÃ¡genes', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'ElegÃƒÂ­ una portada', filters: [{ name: 'ImÃƒÂ¡genes', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const dir = file('covers'); fs.mkdirSync(dir, { recursive: true });
   const dest = path.join(dir, id.replace(/[^\w.-]/g, '_') + '-' + Date.now() + path.extname(r.filePaths[0]));
@@ -297,7 +297,7 @@ ipcMain.handle('backup-save', async () => {
   return r.filePath;
 });
 ipcMain.handle('backup-restore', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'ElegÃ­ una copia de Lobby', filters: [{ name: 'Copia de Lobby', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'ElegÃƒÂ­ una copia de Lobby', filters: [{ name: 'Copia de Lobby', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   let b; try { b = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { error: true }; }
   if (!b || b.app !== 'lobby' || !b.data) return { error: true };
