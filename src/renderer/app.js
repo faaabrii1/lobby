@@ -244,7 +244,7 @@ function detailHeadHTML(g) {
   return `
     <div class="d-art" style="background-image:url('${esc(wideArt(g))}')"></div>
     <button class="d-back" data-close-detail>${I.back}Biblioteca</button>
-    <button class="d-edit" data-artedit="${esc(g.id)}">${I.image}Cambiar imágenes</button>
+    <div class="d-tools"><button class="d-edit" data-artedit="${esc(g.id)}">${I.image}Cambiar imágenes</button>${g.source !== 'manual' ? `<button class="d-edit d-uninst" data-uninst="${esc(g.id)}" title="Desinstalar">${I.trash}Desinstalar</button>` : ''}</div>
     <div class="d-head"><div class="d-head-in">
       <div class="d-tags"><span class="store-mark">${storeLogo(g.source)}${s.name}</span>${g.needsUpdate ? `<span class="badge-update">${I.download}Actualización pendiente</span>` : ''}</div>
       ${g.logoImg ? `<img class="d-logo" src="${esc(g.logoImg)}" alt="${esc(g.name)}">` : `<h1 class="d-title">${esc(g.name)}</h1>`}
@@ -408,7 +408,7 @@ function openMenu(id, x, y) {
     ${g.dir ? `<button data-m="folder">${I.folder}Abrir carpeta del juego</button>` : ''}
     <hr>
     <button data-m="hide">${I.eyeOff}Ocultar de la biblioteca</button>
-    ${g.source === 'manual' ? `<button data-m="remove" class="danger">${I.trash}Quitar de Nexo</button>` : ''}`;
+    ${g.source === 'manual' ? `<button data-m="remove" class="danger">${I.trash}Quitar de Nexo</button>` : `<button data-m="uninstall" class="danger">${I.trash}Desinstalar…</button>`}`;
   m.hidden = false;
   const r = m.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 10)) + 'px';
@@ -425,6 +425,7 @@ function openMenu(id, x, y) {
     else if (a === 'webcover') openCoverPicker(id);
     else if (a === 'art') openArtPicker(id);
     else if (a === 'cols') openColsModal(id);
+    else if (a === 'uninstall') askUninstall(id);
     else if (a === 'reset') { await api.override(id, { name: null }); await update(await api.resetArt(id)); toast('Nombre e imágenes automáticas'); }
     else if (a === 'args') prompt_('Opciones de inicio', 'Parámetros que se pasan al .exe (por ejemplo: -windowed -novid).', (g.launch && g.launch.args) || '', async v => { await update(await api.setArgs(id, v)); });
     else if (a === 'folder') api.openFolder(id);
@@ -607,7 +608,7 @@ document.addEventListener('click', e => {
   const wsh = t.closest('[data-wish]'); if (wsh) { e.stopPropagation(); return toggleWish(wsh.dataset.wish); }
   const tr = t.closest('.top-row[data-open]'); if (tr) { setTab('lib'); return openDetail(tr.dataset.open, document.querySelector(`.item[data-id="${CSS.escape(tr.dataset.open)}"]`)); }
   const gf = t.closest('[data-gfolder]'); if (gf) return api.openFolder(gf.dataset.gfolder);
-  const un = t.closest('[data-uninst]'); if (un) { const g = st.games.find(x => x.id === un.dataset.uninst); api.uninstall(un.dataset.uninst); return toast(/^steam-|^ubisoft-/.test(un.dataset.uninst) ? `Se abre la desinstalación de ${g ? g.name : 'el juego'}` : 'Se abre Aplicaciones instaladas de Windows: buscá el juego ahí', I.trash); }
+  const un = t.closest('[data-uninst]'); if (un) return askUninstall(un.dataset.uninst);
   if (t.closest('#sizesRefresh')) { pc.sizes = null; return loadSizes(true); }
   const tb = t.closest('[data-tab]'); if (tb) return setTab(tb.dataset.tab);
   const ins = t.closest('[data-install]'); if (ins) { api.steamOpen('install', ins.dataset.install); return toast('Steam va a abrir la ventana de instalación', I.download); }
@@ -1441,3 +1442,24 @@ document.addEventListener('click', async e => {
 });
 addEventListener('keydown', e => { if (e.key === 'Escape') closePlatforms(); });
 addEventListener('resize', closePlatforms);
+
+/* ---------- Desinstalar ---------- */
+const UNINST_HOW = {
+  steam: 'Se abre la ventana de Steam para desinstalarlo.',
+  ubisoft: 'Se abre Ubisoft Connect para desinstalarlo.',
+  xbox: 'Se abre la página del juego en Configuración de Windows: tocá Desinstalar ahí.',
+  epic: 'Se abre tu biblioteca de Epic: tocá los tres puntos del juego y elegí Desinstalar.',
+};
+function askUninstall(id) {
+  const g = byId(id); if (!g) return;
+  const how = UNINST_HOW[g.source] || 'Se abre el desinstalador oficial del juego, el mismo que usa Windows.';
+  confirm_(`¿Desinstalar ${g.name}?`, `${how} Se borran los archivos del juego de tu PC; tus partidas guardadas en la nube no se tocan.`, 'Desinstalar', async () => {
+    const r = await api.uninstall(id) || {};
+    const msg = r.how === 'uninstaller' ? `Se abrió el desinstalador de ${g.name}. Seguí los pasos en esa ventana.`
+      : r.how === 'store' ? `${r.store} va a pedirte que confirmes.`
+      : r.how === 'settings' ? 'Tocá Desinstalar en la ventana de Configuración.'
+      : r.how === 'epic' ? 'En Epic: tres puntos del juego → Desinstalar.'
+      : 'No encontramos su desinstalador: se abrió Aplicaciones instaladas de Windows, buscalo ahí.';
+    toast(msg, I.trash);
+  });
+}

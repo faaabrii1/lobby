@@ -145,12 +145,44 @@ module.exports = function extras(ctx) {
     for (const [id, v] of Object.entries(sizes)) if (getGames().has(id)) out[id] = v.bytes;
     return { sizes: out, busy: sizing };
   });
-  ipcMain.handle('uninstall', (_e, id) => {
-    const g = getGames().get(id); if (!g) return;
+  // Busca el desinstalador que el juego registró en Windows (el mismo que usa "Aplicaciones instaladas")
+  function findUninstaller(g) {
+    return new Promise(resolve => {
+      const ps = "$k='HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*';" +
+        "Get-ItemProperty $k -ErrorAction SilentlyContinue | ? { $_.DisplayName -and $_.UninstallString } | % { [pscustomobject]@{name=$_.DisplayName;dir=$_.InstallLocation;cmd=$_.UninstallString;icon=$_.DisplayIcon} } | ConvertTo-Json -Compress";
+      require('child_process').execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, maxBuffer: 8e6 }, (err, out) => {
+        let list = []; try { list = JSON.parse(out || '[]'); if (!Array.isArray(list)) list = [list]; } catch {}
+        // Primero el juego, después editores y herramientas (ej. "Roblox Player" antes que "Roblox Studio")
+        const tool = x => /studio|editor|sdk|tools?\b|server|redist|anticheat|launcher/i.test(x.name) ? 1 : 0;
+        list.sort((a, b) => tool(a) - tool(b));
+        const n = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const d = s => String(s || '').toLowerCase().replace(/[\\/]+$/, '').replace(/\//g, '\\');
+        const gd = d(g.dir), gn = n(g.originalName || g.name);
+        const hit = list.find(x => gd && x.dir && d(x.dir) === gd) ||
+          list.find(x => gd && x.icon && d(String(x.icon).replace(/"/g, '').replace(/,\d+$/, '')).startsWith(gd + '\\')) ||
+          list.find(x => gn && n(x.name) === gn) ||
+          list.find(x => gn.length > 5 && (n(x.name).startsWith(gn) || gn.startsWith(n(x.name)) && n(x.name).length > 5));
+        resolve(hit || null);
+      });
+    });
+  }
+  ipcMain.handle('uninstall', async (_e, id) => {
+    const g = getGames().get(id); if (!g) return { how: 'none' };
     const steam = /^steam-(\d+)$/.exec(id), ubi = /^ubisoft-(\d+)$/.exec(id);
-    if (steam) return shell.openExternal(`steam://uninstall/${steam[1]}`);
-    if (ubi) return shell.openExternal(`uplay://uninstall/${ubi[1]}`);
-    return shell.openExternal('ms-settings:appsfeatures');
+    if (steam) { shell.openExternal(`steam://uninstall/${steam[1]}`); return { how: 'store', store: 'Steam' }; }
+    if (ubi) { shell.openExternal(`uplay://uninstall/${ubi[1]}`); return { how: 'store', store: 'Ubisoft Connect' }; }
+    if (g.source === 'xbox' && g.pfn) { shell.openExternal('ms-settings:appsfeatures-app?' + g.pfn); return { how: 'settings' }; }
+    if (g.source === 'epic') { shell.openExternal('com.epicgames.launcher://store/library'); return { how: 'epic' }; }
+    const u = await findUninstaller(g);
+    if (u) {
+      const { spawn } = require('child_process');
+      const c = spawn(u.cmd, [], { shell: true, detached: true, stdio: 'ignore', windowsHide: false });
+      c.on('error', () => shell.openExternal('ms-settings:appsfeatures'));
+      c.unref();
+      return { how: 'uninstaller', name: u.name };
+    }
+    shell.openExternal('ms-settings:appsfeatures');
+    return { how: 'windows' };
   });
 
   /* ================= Lista de deseos y avisos ================= */

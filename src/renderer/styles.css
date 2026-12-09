@@ -1192,3 +1192,6 @@ body.light .rate button { color: #cfcaca; }
 .pf-tile.missing:hover { opacity: 1; }
 body.light .pf-logo img { filter: none; }
 body.light .pf-logo { background: var(--ink-2); }
+.d-tools { position: absolute; top: 22px; right: var(--gutter); z-index: 2; display: flex; gap: 8px; }
+.d-tools .d-edit { position: static; }
+.d-uninst:hover { color: #fff; background: rgba(220, 40, 52, .85) !important; }
