@@ -7,7 +7,7 @@ const net = require('net');
 const { pathToFileURL } = require('url');
 
 // Id de la aplicación "Nexo" en el portal de desarrolladores de Discord (es público, no es secreto)
-const DISCORD_CLIENT_ID = '';
+const DISCORD_CLIENT_ID = '1580304330911916086';
 
 module.exports = function more(ctx) {
   const { app, ipcMain, shell, getWin, getGames, getDb, save, steamInfo, getJSON, toSpanish, launchById, readJSON, writeJSON, iconPath, shotMode } = ctx;
