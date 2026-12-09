@@ -343,14 +343,17 @@ async function steamStore(appId) {
 async function steamAchievements(appId) {
   const user = steamInfo.user || readJSON('detected-meta.json', {}).steamUser;
   if (!user) return { status: 'nouser' };
-  let xml;
-  try {
-    const r = await fetch(`https://steamcommunity.com/profiles/${user.id64}/stats/${appId}/achievements/?xml=1&l=spanish`, { signal: AbortSignal.timeout(9000) });
-    xml = await r.text();
-  } catch { return { status: 'error' }; }
+  let xml = '';
+  for (let i = 0; i < 2 && !/<playerstats>|<error>/.test(xml); i++) {
+    try {
+      const r = await fetch(`https://steamcommunity.com/profiles/${user.id64}/stats/${appId}/achievements/?xml=1&l=spanish`, { signal: AbortSignal.timeout(15000) });
+      xml = r.ok ? await r.text() : '';
+    } catch { xml = ''; }
+  }
+  if (!/<playerstats>|<error>/.test(xml)) return { status: 'error' };
   if (/<privacyState>\s*(private|friendsonly)/i.test(xml) || /<error>.*(private|privad)/i.test(xml)) return { status: 'private' };
   const blocks = xml.match(/<achievement[\s>][\s\S]*?<\/achievement>/g);
-  if (!blocks) return { status: /<error>/.test(xml) ? 'none' : 'none' };
+  if (!blocks) return { status: 'none' };
   let pct = {};
   try {
     const g = await getJSON(`https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appId}`);
@@ -380,7 +383,7 @@ ipcMain.handle('details', async (_e, id) => {
   ]);
   out.info = info;
   if (ach) out.achievements = ach;
-  if (info || ach) detailCache.set(id, out);
+  if (info && (!ach || ach.status !== 'error')) detailCache.set(id, out);
   return out;
 });
 

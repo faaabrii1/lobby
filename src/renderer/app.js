@@ -81,7 +81,6 @@ function toast(msg, icon = I.check) {
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 320); }, 2800);
 }
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const transition = fn => (document.startViewTransition && !reduced()) ? document.startViewTransition(fn) : (fn(), null);
 
 /* ---------- Ajustes visuales ---------- */
 function applySettings() {
@@ -262,10 +261,11 @@ function rollHTML(str) {
     ? `<span class="roll" data-d="${ch}"><span>${'0123456789'.split('').map(n => `<span>${n}</span>`).join('')}</span></span>`
     : esc(ch)).join('');
 }
-function startRolls(root) {
+function startRolls(root, instant) {
   root.querySelectorAll('.roll').forEach((r, i) => {
-    const inner = r.firstElementChild;
-    setTimeout(() => { inner.style.transform = `translateY(-${Number(r.dataset.d)}em)`; }, 150 + i * 70);
+    const inner = r.firstElementChild, y = `translateY(-${Number(r.dataset.d)}em)`;
+    if (instant && instant(r)) { inner.style.transition = 'none'; inner.style.transform = y; return; }
+    setTimeout(() => { inner.style.transform = y; }, 150 + i * 70);
   });
 }
 
@@ -304,7 +304,7 @@ function statsHTML(g, d) {
   else cells.push(['—', '', 'Logros no disponibles', true]);
   if (g.sizeBytes) { const gb = g.sizeBytes / 1e9; cells.push([gb >= 10 ? String(Math.round(gb)) : gb.toFixed(1).replace('.', ','), 'GB', 'Espacio en disco']); }
   else cells.push([rarity(g).name, '', g.playtimeMin != null ? 'Rareza por horas jugadas' : 'Rareza por veces abierto']);
-  return cells.map(([v, u, l, na]) => `<div class="stat ${na ? 'na' : ''}"><div class="stat-v"><span>${/^[\d.,/]+$/.test(v) ? rollHTML(v) : esc(v)}</span>${u ? `<small>${u}</small>` : ''}</div><div class="stat-l">${esc(l)}</div></div>`).join('');
+  return cells.map(([v, u, l, na]) => `<div class="stat ${na ? 'na' : ''}"><div class="stat-v" data-v="${esc(v + u)}"><span>${/^[\d.,/]+$/.test(v) ? rollHTML(v) : esc(v)}</span>${u ? `<small>${u}</small>` : ''}</div><div class="stat-l">${esc(l)}</div></div>`).join('');
 }
 function aboutHTML(g, d) {
   if (!d) return `<div class="d-sec about"><h3>Sobre el juego</h3><div class="skel" style="width:92%"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:60%"></div></div>`;
@@ -348,32 +348,30 @@ function achHTML(g, d) {
 let detailData = null;
 function renderDetailBody(g) {
   const body = $('#detail .d-body'); if (!body) return;
+  const prev = [...body.querySelectorAll('.stat-v')].map(x => x.dataset.v);
   body.innerHTML = `<div class="stats">${statsHTML(g, detailData)}</div><div class="d-cols">${aboutHTML(g, detailData)}${achHTML(g, detailData)}</div>`;
-  startRolls(body);
+  // Las cifras que ya estaban no vuelven a rodar cuando llegan los logros
+  startRolls(body, prev.length ? r => { const v = r.closest('.stat-v'); return prev.includes(v.dataset.v); } : null);
 }
 function refreshDetailHead() {
   const g = st.detailId && byId(st.detailId); if (!g) return;
   const fav = document.querySelector('#detail [data-fav]');
   if (fav) { fav.classList.toggle('on', g.fav); fav.title = g.fav ? 'Quitar de favoritos' : 'Agregar a favoritos'; }
 }
-async function openDetail(id, fromEl) {
+async function openDetail(id) {
   const g = byId(id); if (!g) return;
   closeMenu();
   const r = rarity(g);
   detailData = null;
-  const src = fromEl && (fromEl.querySelector('.item-frame, .hero-art, .tile-art') || fromEl);
-  if (src) src.style.viewTransitionName = 'game-art';
-  const vt = transition(() => {
-    if (src) src.style.viewTransitionName = '';
-    st.detailId = id;
-    const d = $('#detail');
-    d.innerHTML = `<div class="d-hero" style="${rc(r)}">${detailHeadHTML(g)}</div><div class="d-body"></div>`;
-    d.hidden = false; d.scrollTop = 0;
-    bgFallback(d.querySelector('.d-art'), g);
-    const logo = d.querySelector('.d-logo'); if (logo) logo.onerror = () => { logo.outerHTML = `<h1 class="d-title">${esc(g.name)}</h1>`; };
-    renderDetailBody(g);
-  });
-  if (vt) await vt.finished.catch(() => {});
+  st.detailId = id;
+  const d = $('#detail');
+  d.classList.remove('out');
+  d.setAttribute('style', rc(r));
+  d.innerHTML = `<div class="d-hero" style="${rc(r)}">${detailHeadHTML(g)}</div><div class="d-body"></div>`;
+  d.hidden = false; d.scrollTop = 0;
+  bgFallback(d.querySelector('.d-art'), g);
+  const logo = d.querySelector('.d-logo'); if (logo) logo.onerror = () => { logo.outerHTML = `<h1 class="d-title">${esc(g.name)}</h1>`; };
+  renderDetailBody(g);
   const data = await api.details(id);
   if (st.detailId !== id) return;
   detailData = data || { info: null, achievements: { status: 'error' } };
@@ -381,15 +379,12 @@ async function openDetail(id, fromEl) {
 }
 function closeDetail() {
   if (!st.detailId) return;
-  const id = st.detailId;
-  const target = document.querySelector(`.item[data-id="${CSS.escape(id)}"] .item-frame`);
-  const vt = transition(() => {
-    const art = $('#detail .d-art'); if (art) art.style.viewTransitionName = 'none';
-    if (target) target.style.viewTransitionName = 'game-art';
-    $('#detail').hidden = true; $('#detail').innerHTML = ''; st.detailId = null;
-  });
-  const clear = () => { if (target) target.style.viewTransitionName = ''; };
-  if (vt) vt.finished.finally(clear); else clear();
+  st.detailId = null;
+  const d = $('#detail');
+  const done = () => { if (st.detailId) return; d.hidden = true; d.innerHTML = ''; d.classList.remove('out'); };
+  if (reduced()) return done();
+  d.classList.add('out');
+  setTimeout(done, 220);
 }
 function showAllAch() {
   const a = detailData && detailData.achievements; if (!a || !a.list) return;
