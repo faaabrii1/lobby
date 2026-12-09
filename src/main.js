@@ -421,7 +421,7 @@ async function steamAchievementsLive(appId) {
   return { status: 'ok', list, unlocked: list.filter(a => a.unlocked).length, total: list.length };
 }
 // ---- Duración: horas promedio que tarda la gente en cada juego, desde la API oficial de RAWG ----
-const RAWG_KEY = ''; // clave pública de RAWG para todos los usuarios de Lobby (rawg.io/apidocs)
+const RAWG_KEY = '600533ced8cb4baa90491f9d53d79ba4'; // clave pública de RAWG para todos los usuarios de Lobby (rawg.io/apidocs)
 const rawgKey = () => db.settings.rawgKey || RAWG_KEY;
 const durCache = readJSON('durations.json', {});
 async function duration(name) {

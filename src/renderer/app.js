@@ -313,7 +313,7 @@ let detailData = null;
 function renderDetailBody(g) {
   const body = $('#detail .d-body'); if (!body) return;
   const prev = [...body.querySelectorAll('.stat-v')].map(x => x.dataset.v);
-  body.innerHTML = `<div class="stats">${statsHTML(g, detailData)}</div><div class="d-cols">${aboutHTML(g, detailData)}${achHTML(g, detailData)}</div>`;
+  body.innerHTML = `<div class="stats">${statsHTML(g, detailData)}</div>${detailData && detailData.duration ? `<button class="credit" data-ext="${esc(detailData.duration.url)}">Duración: datos de RAWG</button>` : ''}<div class="d-cols">${aboutHTML(g, detailData)}${achHTML(g, detailData)}</div>`;
   // Las cifras que ya estaban no vuelven a rodar cuando llegan los logros
   startRolls(body, prev.length ? r => { const v = r.closest('.stat-v'); return prev.includes(v.dataset.v); } : null);
 }

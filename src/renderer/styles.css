@@ -611,3 +611,6 @@ body.no-titles .item.owned .item-meta { display: block; }
 .titlebar { grid-template-columns: auto minmax(180px, 1fr) auto; column-gap: 18px; }
 .titlebar .search { justify-self: center; width: min(420px, 100%); }
 @media (max-width: 1100px) { .wordmark { display: none; } .tabs button { padding: 0 9px; font-size: 13px; } }
+.credit { display: block; margin: -6px 0 18px auto; color: var(--faint); font-size: 12px; }
+.credit:hover { color: var(--text); text-decoration: underline; }
+.stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
