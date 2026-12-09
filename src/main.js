@@ -420,8 +420,18 @@ async function toSpanish(texts) {
     while (i < uniq.length && (batch.length === 0 || len + uniq[i].length < 1500)) { len += uniq[i].length + 1; batch.push(uniq[i++].replace(/\s*\n+\s*/g, ' ')); }
     try {
       const j = await getJSON('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t&q=' + encodeURIComponent(batch.join('\n')));
-      if (j[2] === 'es') { batch.forEach(t => { trCache[t] = t; }); continue; }
       const out = (j[0] || []).map(x => x[0]).join('').split('\n');
+      // Una tanda con idiomas mezclados se detecta como uno solo: en ese caso se traduce cada texto por separado
+      if (batch.length > 1 && (j[2] === 'es' || out.length !== batch.length)) {
+        for (const t of batch) {
+          try {
+            const one = await getJSON('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t&q=' + encodeURIComponent(t));
+            trCache[t] = one[2] === 'es' ? t : ((one[0] || []).map(x => x[0]).join('').trim() || t);
+          } catch {}
+        }
+        continue;
+      }
+      if (j[2] === 'es') { batch.forEach(t => { trCache[t] = t; }); continue; }
       if (out.length === batch.length) batch.forEach((t, k) => { trCache[t] = out[k].trim() || t; });
     } catch {}
   }

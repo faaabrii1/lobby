@@ -209,7 +209,7 @@ function renderGrid() {
   const list = filtered();
   $('#gridTitle').textContent = st.q ? `“${st.q}”` : { all: 'Tus juegos', fav: 'Favoritos', recent: 'Recientes' }[st.view];
   $('#gridCount').textContent = `${list.length} ${list.length === 1 ? 'juego' : 'juegos'}`;
-  grid.innerHTML = list.map(itemHTML).join('');
+  grid.innerHTML = list.map(itemHTML).join('') + (list.length && !st.q && st.view === 'all' && !st.col ? `<button class="item add-card" data-action="add" title="Agregar un juego que Nexo no encontró" style="--i:${list.length}"><div class="item-frame"><span class="add-plus">${I.plus}</span><b>¿Querés sumar un juego?</b><small>Elegí el .exe de cualquier juego que Nexo no encontró solo</small></div></button>` : '');
   grid.querySelectorAll('.item').forEach(c => { const img = c.querySelector('.item-frame > img'); if (img) wireImg(img, byId(c.dataset.id)); });
   empty.hidden = list.length > 0;
   if (!list.length) {
@@ -679,7 +679,7 @@ window.addEventListener('blur', closeMenu);
 
 /* ---------- Pestañas ---------- */
 st.tab = 'lib';
-const PLACEHOLDER = { lib: 'Buscar en tu biblioteca', owned: 'Buscar en tus juegos sin instalar', store: 'Buscar cualquier juego en Steam' };
+const PLACEHOLDER = { lib: 'Buscar juegos', owned: 'Buscar sin instalar', store: 'Buscar en Steam' };
 function moveTabInk() {
   const tabs = $('#tabs'); if (!tabs) return;
   let ink = tabs.querySelector('.tab-ink');
@@ -1011,8 +1011,8 @@ async function loadActivity() {
   const playing = a.playing.map(id => st.games.find(x => x.id === id)).filter(Boolean);
   let fr = '';
   if (f.status === 'ok') {
-    const row = x => `<button class="friend${x.game ? " in-game" : ""}${x.state === "offline" ? " off" : ""}" data-friend="${esc(JSON.stringify({ id: x.id, name: x.name, avatar: x.avatar, profile: x.profile }))}" title="Ver juegos en común"><img src="${esc(x.avatar)}" alt=""><div><b>${esc(x.name)}</b><span>${x.game ? 'Jugando ' + esc(x.game) : x.state === 'offline' ? 'Desconectado' : 'En línea'}</span></div></button>`;
-    fr = `<div class="friends">${[...f.inGame, ...f.online].map(row).join('') || '<p class="pane-note">Ninguno de tus amigos está conectado ahora.</p>'}</div>${(f.offlineList || []).length ? `<details class="off-friends"><summary>Ver los ${f.offline} desconectados</summary><div class="friends">${f.offlineList.map(row).join('')}</div></details>` : ''}<p class="pane-note">Tocá un amigo para ver los juegos que tienen en común · ${f.total} amigos en Steam</p>`;
+    const row = x => `<button class="friend${x.game ? " in-game" : ""}${x.state === "offline" ? " offline" : ""}" data-friend="${esc(JSON.stringify({ id: x.id, name: x.name, avatar: x.avatar, profile: x.profile }))}" title="Ver juegos en común"><img src="${esc(x.avatar)}" alt=""><div><b>${esc(x.name)}</b><span>${x.game ? 'Jugando ' + esc(x.game) : x.state === 'offline' ? 'Desconectado' : 'En línea'}</span></div></button>`;
+    fr = `<div class="friends">${[...f.inGame, ...f.online].map(row).join('') || '<p class="pane-note">Ninguno de tus amigos está conectado ahora.</p>'}</div>${(f.offlineList || []).length ? `<div class="off-friends${actOffOpen ? ' open' : ''}"><button class="off-toggle" data-offtoggle>${I.chevron || '›'}<span>${actOffOpen ? 'Ocultar' : 'Ver'} los ${f.offline} desconectados</span></button><div class="friends off-list"${actOffOpen ? '' : ' hidden'}>${f.offlineList.map(row).join('')}</div></div>` : ''}<p class="pane-note">Tocá un amigo para ver los juegos que tienen en común · ${f.total} amigos en Steam</p>`;
   } else fr = `<p class="pane-note">${f.status === 'private' ? 'Tu lista de amigos de Steam es privada. Ponela pública en la privacidad de tu perfil para verla acá.' : f.status === 'nosteam' ? 'No encontramos tu cuenta de Steam en esta PC.' : 'Steam no respondió. Probá en un rato.'}</p>`;
   $('#activityView').innerHTML = `<div class="pane-head"><div><h2>Actividad</h2><p>Nexo mide el tiempo de todos tus juegos mientras está abierto, también los que no son de Steam. Cuenta desde el ${new Date(a.since).toLocaleDateString('es', { day: 'numeric', month: 'long' })}.</p></div>
       ${playing.length ? `<span class="count live-dot">Jugando: ${playing.map(x => esc(x.name)).join(', ')}</span>` : ''}</div>
@@ -1023,8 +1023,6 @@ async function loadActivity() {
     </div>
     <h3 class="sec-title">Amigos de Steam</h3>${fr}
     <h3 class="sec-title">Novedades de tus juegos<span>Parches y anuncios oficiales de los juegos de Steam que tenés instalados</span></h3><div id="actNews">${actNewsHTML()}</div>`;
-  const det = document.querySelector('#activityView .off-friends');
-  if (det) { det.open = actOffOpen; det.ontoggle = () => { actOffOpen = det.open; }; }
   loadActNews();
 }
 let actOffOpen = false, actNews = null, actNewsAt = 0;
@@ -1392,6 +1390,8 @@ async function setClockFmt(v) {
   const now = new Date(); const el = $('#clock'); if (el) el.textContent = fmtTime(now); const big = $('#bigClock'); if (big) big.innerHTML = bigTime(now);
 }
 document.addEventListener('click', e => {
+  const ot = e.target.closest('[data-offtoggle]');
+  if (ot) { actOffOpen = !actOffOpen; const box = ot.parentElement, list = box.querySelector('.off-list'); list.hidden = !actOffOpen; box.classList.toggle('open', actOffOpen); ot.querySelector('span').textContent = ot.querySelector('span').textContent.replace(/^(Ver|Ocultar)/, actOffOpen ? 'Ocultar' : 'Ver'); return; }
   if (e.target.closest('#wx')) return openWx();
   if (e.target.closest('#clockBtn')) return openClock();
   const cf = e.target.closest('[data-clockfmt]'); if (cf) return setClockFmt(cf.dataset.clockfmt);
@@ -1399,3 +1399,44 @@ document.addEventListener('click', e => {
 tickClock();
 loadWx();
 setInterval(loadWx, 10 * 60e3);
+I.chevron = '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';
+
+/* ---------- Abrir plataformas ---------- */
+const PF_ORDER = ['steam', 'epic', 'xbox', 'ea', 'ubisoft', 'rockstar', 'roblox'];
+let pfState = null;
+async function togglePlatforms() {
+  const old = $('#pfPop'); if (old) return closePlatforms();
+  const btn = $('#pfBtn'), r = btn.getBoundingClientRect();
+  const pop = document.createElement('div');
+  pop.id = 'pfPop'; pop.className = 'pf-pop';
+  pop.style.top = (r.bottom + 8) + 'px';
+  pop.style.right = Math.max(12, innerWidth - r.right - 60) + 'px';
+  const tiles = () => PF_ORDER.map((k, i) => {
+    const inst = pfState ? pfState[k] : null;
+    return `<button class="pf-tile${inst === false ? ' missing' : ''}" data-pf="${k}" style="animation-delay:${i * 35}ms">
+      <span class="pf-logo"><img src="${STORES[k].logo}" alt=""></span><b>${STORES[k].name}</b>
+      <small>${inst === null ? '…' : inst ? 'Abrir' : 'Descargar'}</small></button>`;
+  }).join('');
+  pop.innerHTML = `<div class="pf-head">Abrir una plataforma</div><div class="pf-grid">${tiles()}</div>`;
+  document.body.appendChild(pop);
+  btn.classList.add('on');
+  if (!pfState) { pfState = await api.platforms().catch(() => ({})); const g = pop.querySelector('.pf-grid'); if (g && document.body.contains(pop)) g.innerHTML = tiles(); }
+}
+function closePlatforms() {
+  const p = $('#pfPop'); if (!p) return;
+  $('#pfBtn').classList.remove('on');
+  p.classList.add('out'); setTimeout(() => p.remove(), 180);
+}
+document.addEventListener('click', async e => {
+  if (e.target.closest('#pfBtn')) return togglePlatforms();
+  const t = e.target.closest('[data-pf]');
+  if (t) {
+    const k = t.dataset.pf; closePlatforms();
+    const r = await api.openPlatform(k);
+    toast(r && r.site ? `${STORES[k].name} no está instalado: te abrimos la página para descargarlo` : `Abriendo ${STORES[k].name}…`, I.play);
+    return;
+  }
+  if ($('#pfPop') && !e.target.closest('#pfPop')) closePlatforms();
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') closePlatforms(); });
+addEventListener('resize', closePlatforms);

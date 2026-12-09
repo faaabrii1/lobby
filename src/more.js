@@ -96,7 +96,7 @@ module.exports = function more(ctx) {
   ipcMain.handle('discord-status', () => ({ configured: !!discordId(), connected: rpcReady, playing: rpcGame }));
 
   /* ================= Novedades de tus juegos (noticias oficiales de Steam) ================= */
-  const newsCache = readJSON('news.json', {});
+  const newsCache = readJSON('news2.json', {});
   const strip = s => String(s || '')
     .replace(/\[img\][\s\S]*?\[\/img\]/gi, ' ').replace(/\{STEAM_CLAN_IMAGE\}[^\s]*/g, ' ')
     .replace(/\[\/?[a-z0-9*]+(=[^\]]*)?\]/gi, ' ').replace(/<[^>]+>/g, ' ')
@@ -114,7 +114,7 @@ module.exports = function more(ctx) {
         const t = await toSpanish(items.flatMap(n => [n.title, n.text]));
         items.forEach(n => { n.title = t(n.title); n.text = t(n.text); });
       } catch {}
-      newsCache[appId] = { at: Date.now(), items }; writeJSON('news.json', newsCache);
+      newsCache[appId] = { at: Date.now(), items }; writeJSON('news2.json', newsCache);
       return items;
     } catch { return (c && c.items) || []; }
   }
@@ -225,6 +225,46 @@ module.exports = function more(ctx) {
         days: d.time.map((t, i) => ({ date: t, code: d.weather_code[i], max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], pop: d.precipitation_probability_max[i] })) };
       return wx;
     } catch { return wx; }
+  });
+
+  /* ================= Abrir cada plataforma ================= */
+  const { execFile, spawn } = require('child_process');
+  const PF = process.env['ProgramFiles'] || 'C:/Program Files', PF86 = process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)';
+  const LOCAL = process.env.LOCALAPPDATA || '';
+  const firstFile = list => list.find(p => { try { return fs.statSync(p).isFile(); } catch { return false; } }) || null;
+  const hasProto = proto => new Promise(r => execFile('reg', ['query', 'HKCR\\' + proto, '/ve'], { windowsHide: true }, err => r(!err)));
+  const PLATFORMS = {
+    steam: { exe: () => steamInfo.exe, proto: 'steam', url: 'steam://open/main', site: 'https://store.steampowered.com/about/' },
+    epic: { exe: () => firstFile([path.join(PF86, 'Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe'), path.join(PF, 'Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe'), path.join(PF86, 'Epic Games/Launcher/Portal/Binaries/Win32/EpicGamesLauncher.exe')]),
+      proto: 'com.epicgames.launcher', url: 'com.epicgames.launcher://store', site: 'https://store.epicgames.com/download' },
+    xbox: { proto: 'msxbox', aumid: 'Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App', site: 'https://www.xbox.com/apps/xbox-app-for-pc' },
+    ea: { exe: () => firstFile([path.join(PF, 'Electronic Arts/EA Desktop/EA Desktop/EALauncher.exe'), path.join(PF, 'Electronic Arts/EA Desktop/EA Desktop/EADesktop.exe')]), site: 'https://www.ea.com/ea-app' },
+    ubisoft: { exe: () => firstFile([path.join(PF86, 'Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe'), path.join(PF86, 'Ubisoft/Ubisoft Game Launcher/upc.exe'), path.join(PF, 'Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe')]),
+      proto: 'uplay', url: 'uplay://', site: 'https://www.ubisoft.com/es-es/ubisoft-connect/download' },
+    rockstar: { exe: () => firstFile([path.join(PF, 'Rockstar Games/Launcher/LauncherPatcher.exe'), path.join(PF, 'Rockstar Games/Launcher/Launcher.exe')]), site: 'https://socialclub.rockstargames.com/rockstar-games-launcher' },
+    roblox: { exe: () => { try { return require('./detect').robloxPlayer(); } catch { return null; } }, url: 'https://www.roblox.com/home', site: 'https://www.roblox.com/download' },
+  };
+  async function xboxInstalled() {
+    try { return fs.readdirSync(path.join(LOCAL, 'Packages')).some(d => d.startsWith('Microsoft.GamingApp_')); } catch { return false; }
+  }
+  ipcMain.handle('platforms', async () => {
+    const out = {};
+    for (const [k, p] of Object.entries(PLATFORMS)) {
+      out[k] = k === 'xbox' ? await xboxInstalled() : !!((p.exe && p.exe()) || (p.proto && await hasProto(p.proto)));
+    }
+    return out;
+  });
+  ipcMain.handle('open-platform', async (_e, k) => {
+    const p = PLATFORMS[k]; if (!p) return { ok: false };
+    if (k === 'xbox') {
+      if (!(await xboxInstalled())) { shell.openExternal(p.site); return { ok: true, site: true }; }
+      spawn('explorer.exe', ['shell:AppsFolder\\' + p.aumid], { detached: true, stdio: 'ignore' }).unref();
+      return { ok: true };
+    }
+    const exe = p.exe && p.exe();
+    if (exe) { spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).unref(); return { ok: true }; }
+    if (p.url && (!p.proto || await hasProto(p.proto))) { shell.openExternal(p.url); return { ok: true }; }
+    shell.openExternal(p.site); return { ok: true, site: true };
   });
 
   return { setupTray, updateTray };
