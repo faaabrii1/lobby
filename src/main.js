@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, session, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -14,7 +14,7 @@ const file = n => path.join(dataDir(), n);
 const readJSON = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
 const writeJSON = (n, v) => { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(file(n), JSON.stringify(v, null, 1)); };
 
-const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ffc21a', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true };
+const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ffc21a', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true };
 let db = readJSON('library.json', {});
 db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...db, settings: { ...DEFAULT_SETTINGS, ...(db.settings || {}) } };
 if (db.settings.accent === '#8b5cf6') db.settings.accent = '#ffc21a'; // migra el violeta del diseño viejo
@@ -141,7 +141,9 @@ async function build() {
   return out;
 }
 
-const state = async () => ({ games: await build(), settings: db.settings, scannedAt: readJSON('detected-meta.json', {}).at || 0, steamUser: steamInfo.user || readJSON('detected-meta.json', {}).steamUser || null });
+// Horas: las de Steam cuando hay; si no, las que midió Lobby
+const withHours = list => list.map(g => (g.playtimeMin == null && db.tracked && db.tracked[g.id] ? { ...g, playtimeMin: db.tracked[g.id], hoursBy: 'lobby' } : g));
+const state = async () => ({ games: withHours(await build()), settings: db.settings, scannedAt: readJSON('detected-meta.json', {}).at || 0, steamUser: steamInfo.user || readJSON('detected-meta.json', {}).steamUser || null });
 
 async function rescan() {
   const found = await detectAll();
@@ -657,6 +659,11 @@ ipcMain.handle('xbox-install', (_e, productId, pfn) => {
   if (/^[A-Z0-9]{12}$/i.test(String(productId))) return shell.openExternal('msxbox://game/?productId=' + productId);
   if (/^[\w.-]+_[a-z0-9]+$/i.test(String(pfn))) return shell.openExternal('ms-windows-store://pdp/?PFN=' + pfn);
 });
+
+// ================= Extras: Mi PC, horas, espacio, deseados, avisos, amigos =================
+if (process.platform === 'win32') app.setAppUserModelId('com.lobby.launcher');
+require('./extras')({ ipcMain, shell, Notification, readJSON, writeJSON, getGames: () => games, getDb: () => db, save, steamInfo, getWin: () => win,
+  arsRate: () => arsRate().catch(() => null), getJSON, epicFree: () => epicFree() });
 
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
 let rateCache = null;

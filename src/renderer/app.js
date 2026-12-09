@@ -255,7 +255,7 @@ function statsHTML(g, d) {
   const cells = [];
   if (g.playtimeMin != null) {
     const h = g.playtimeMin / 60;
-    cells.push([h >= 10 ? Math.round(h).toLocaleString('es') : hours(g.playtimeMin), 'h', 'Horas jugadas en Steam']);
+    cells.push([h >= 10 ? Math.round(h).toLocaleString('es') : hours(g.playtimeMin), 'h', g.hoursBy === 'lobby' ? 'Horas jugadas (medidas por Lobby)' : 'Horas jugadas en Steam']);
     cells.push([g.lastPlayedStore ? ago(g.lastPlayedStore) : 'Nunca', '', 'Última vez que jugaste']);
   } else {
     cells.push([String(g.playCount || 0), '', 'Veces que lo abriste desde Lobby']);
@@ -491,6 +491,7 @@ function openSettings() {
     ${tg('showTitles', 'Nombres en las tarjetas', 'El nombre del juego sobre cada portada.')}
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
+    ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Lobby está abierto, aunque esté minimizado.')}
     <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
     <div class="row" id="xboxRow" hidden><label>Cuenta de Xbox<small>Para ver tus juegos de Xbox sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row" id="epicRow"><label>Cuenta de Epic Games<small>Para ver tus juegos de Epic sin instalar.</small></label><span class="pane-note">…</span></div>
@@ -549,6 +550,11 @@ document.addEventListener('click', e => {
   if (t.closest('[data-close]') || t.id === 'modal') return closeModal();
   if (t.closest('[data-action="install-update"]')) return api.installUpdate();
   if (t.closest('#checkUpd')) { upd.status = 'checking'; renderUpdate(); return api.checkUpdate(); }
+  const wsh = t.closest('[data-wish]'); if (wsh) { e.stopPropagation(); return toggleWish(wsh.dataset.wish); }
+  const tr = t.closest('.top-row[data-open]'); if (tr) { setTab('lib'); return openDetail(tr.dataset.open, document.querySelector(`.item[data-id="${CSS.escape(tr.dataset.open)}"]`)); }
+  const gf = t.closest('[data-gfolder]'); if (gf) return api.openFolder(gf.dataset.gfolder);
+  const un = t.closest('[data-uninst]'); if (un) { const g = st.games.find(x => x.id === un.dataset.uninst); api.uninstall(un.dataset.uninst); return toast(/^steam-|^ubisoft-/.test(un.dataset.uninst) ? `Se abre la desinstalación de ${g ? g.name : 'el juego'}` : 'Se abre Aplicaciones instaladas de Windows: buscá el juego ahí', I.trash); }
+  if (t.closest('#sizesRefresh')) { pc.sizes = null; return loadSizes(true); }
   const tb = t.closest('[data-tab]'); if (tb) return setTab(tb.dataset.tab);
   const ins = t.closest('[data-install]'); if (ins) { api.steamOpen('install', ins.dataset.install); return toast('Steam va a abrir la ventana de instalación', I.download); }
   const ei = t.closest('[data-einstall]'); if (ei) { api.epicInstall(ei.dataset.einstall); return toast('Epic Games va a abrir la instalación', I.download); }
@@ -593,6 +599,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.activeElement.classList.contains('item')) openDetail(document.activeElement.dataset.id, document.activeElement);
 });
 $('#q').addEventListener('input', e => {
+  if (st.tab === 'pc' || st.tab === 'activity') { const v = e.target.value; setTab('lib'); $('#q').value = v; }
   if (st.tab === 'store') return searchStore(e.target.value);
   if (st.tab === 'owned') { own.q = e.target.value; return renderOwned(); }
   st.q = e.target.value;
@@ -614,14 +621,14 @@ function setTab(tab) {
   if (st.detailId) closeDetail();
   st.tab = tab;
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  $('#libView').hidden = tab !== 'lib';
-  $('#ownedView').hidden = tab !== 'owned';
-  $('#storeView').hidden = tab !== 'store';
-  $('#q').placeholder = PLACEHOLDER[tab];
-  $('#q').value = tab === 'lib' ? st.q : tab === 'owned' ? own.q : shop.q;
+  for (const [k, v] of Object.entries({ lib: 'libView', owned: 'ownedView', store: 'storeView', activity: 'activityView', pc: 'pcView' })) $('#' + v).hidden = tab !== k;
+  $('#q').placeholder = PLACEHOLDER[tab] || PLACEHOLDER.lib;
+  $('#q').value = tab === 'owned' ? own.q : tab === 'store' ? shop.q : tab === 'lib' ? st.q : '';
   $('#main').scrollTop = 0;
   if (tab === 'owned') loadOwned();
   if (tab === 'store') loadStore();
+  if (tab === 'pc') loadPC();
+  if (tab === 'activity') loadActivity();
 }
 
 /* ---------- Sin instalar ---------- */
@@ -709,6 +716,7 @@ async function loadStore(force, quiet) {
   if ((shop.data && !force) || shop.loading) return renderStore();
   shop.loading = true; if (!shop.data) renderStore();
   shop.data = await api.store(!!force);
+  loadWish();
   shop.loading = false;
   renderStore();
   if (force && !quiet) toast('Precios actualizados');
@@ -742,7 +750,7 @@ function sitemHTML(x, i) {
   const sub = x.kind === 'epic' ? (x.free ? untilTxt(x.until, 'Termina') : untilTxt(x.from, 'Empieza'))
     : [x.final && x.currency === 'USD' ? 'US$ ' + x.final.toFixed(2).replace('.', ',') : '', x.discount ? untilTxt(x.until, 'Termina') : ''].filter(Boolean).join(' · ');
   return `<button class="sitem" ${open} style="animation-delay:${Math.min(i, 24) * 22}ms">
-    <div class="sitem-img"><img src="${esc(x.img)}" data-img2="${esc(x.img2 || '')}" alt="" loading="lazy">${x.discount ? `<span class="off">-${x.discount}%</span>` : ''}${x.kind === 'epic' ? `<span class="src">${storeLogo('epic')}</span>` : ''}</div>
+    <div class="sitem-img"><img src="${esc(x.img)}" data-img2="${esc(x.img2 || '')}" alt="" loading="lazy">${x.discount ? `<span class="off">-${x.discount}%</span>` : ''}${x.kind === 'epic' ? `<span class="src">${storeLogo('epic')}</span>` : `<span class="wish ${shop.wished.has(x.id) ? 'on' : ''}" data-wish="${esc(x.id)}" role="button" title="Avisarme cuando baje de precio">${I.heart}</span>`}</div>
     <div class="sitem-body"><div class="sitem-name">${esc(x.name)}</div>${priceHTML(x)}${sub ? `<div class="sitem-sub">${esc(sub)}</div>` : ''}</div>
   </button>`;
 }
@@ -751,7 +759,8 @@ function renderStore() {
   if (!shop.data) { box.innerHTML = '<div class="pane-head"><div><h2>Tienda</h2><p>Cargando precios…</p></div></div><div class="sgrid">' + Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') + '</div>'; return; }
   const d = shop.data, r = d.rate, iibb = Number(st.settings.iibb) || 0;
   const taxLine = r ? `Precios finales en pesos, con IVA ${r.iva || 21}%${iibb ? ` e Ingresos Brutos ${String(iibb).replace('.', ',')}%` : ''}. Dólar ${ars(r.rate)} (ya con IVA) según ${esc(r.source)}, actualizado ${ago(r.updated).toLowerCase()}.` : 'No se pudo obtener la cotización del dólar: los precios se muestran en dólares.';
-  const secs = [['specials', 'Ofertas', d.specials], ['top', 'Más vendidos', d.top], ['news', 'Novedades', d.news], ['epic', 'Gratis en Epic', d.epic]];
+  const secs = [['specials', 'Ofertas', d.specials], ['top', 'Más vendidos', d.top], ['news', 'Novedades', d.news], ['epic', 'Gratis en Epic', d.epic], ['wish', 'Deseados', shop.wish || []]];
+  for (const l of [d.specials, d.top, d.news, shop.wish || [], (shop.results && shop.results.items) || []]) for (const x of l) if (x.kind === 'steam') shop.byId.set(x.id, x);
   const searching = !!shop.q.trim();
   const items = searching ? (shop.results ? shop.results.items : []) : (secs.find(x => x[0] === shop.sec) || secs[0])[2];
   box.innerHTML = `<div class="pane-head"><div><h2>Tienda</h2><p>${taxLine} <button class="link" id="storeTaxes">Configurar provincia</button></p></div>
@@ -759,10 +768,163 @@ function renderStore() {
     ${searching ? `<h3 class="pane-sub">Resultados para “${esc(shop.q.trim())}”</h3>` : `<div class="seg store-seg">${secs.map(([k, n, l]) => `<button class="${shop.sec === k ? 'on' : ''}" data-ssec="${k}">${n}<span class="n">${l.length}</span></button>`).join('')}</div>`}
     ${shop.searching ? '<p class="pane-note">Buscando…</p>' : (!d.ok && !searching && shop.sec !== 'epic') ? `<div class="notice">${I.info}<div>No se pudo conectar con la tienda de Steam. Probá de nuevo en un rato.</div></div>` : ''}
     <div class="sgrid">${items.map(sitemHTML).join('')}</div>
-    ${!shop.searching && !items.length && (searching || d.ok) ? `<div class="empty">${I.ghost}<h3>${searching ? 'Sin resultados' : 'Nada por ahora'}</h3><p>${searching ? 'Probá con otro nombre.' : 'Volvé a mirar más tarde.'}</p></div>` : ''}`;
+    ${!searching && shop.sec === 'wish' && !items.length ? `<div class="empty">${I.heart}<h3>Todavía no tenés deseados</h3><p>Tocá el corazón de cualquier juego y Lobby te avisa cuando baje de precio.</p></div>` : ''}
+    ${!shop.searching && !items.length && shop.sec !== 'wish' && (searching || d.ok) ? `<div class="empty">${I.ghost}<h3>${searching ? 'Sin resultados' : 'Nada por ahora'}</h3><p>${searching ? 'Probá con otro nombre.' : 'Volvé a mirar más tarde.'}</p></div>` : ''}`;
   box.querySelectorAll('.sitem-img img').forEach(img => img.addEventListener('error', () => { if (img.dataset.img2) { img.src = img.dataset.img2; img.dataset.img2 = ''; } else img.remove(); }));
 }
 setInterval(() => { if (st.tab === 'store') loadStore(true, true).catch(() => {}); }, 15 * 60e3);
+
+/* ---------- Lista de deseos ---------- */
+I.heart = '<svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.6 3.6 4 7.2 4c2 0 3.6 1.1 4.8 2.8C13.2 5.1 14.8 4 16.8 4c3.6 0 5.8 3.6 4.5 7.1-1.8 4.8-9.3 9.4-9.3 9.4z"/></svg>';
+I.cpu = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>';
+shop.wish = null; shop.wished = new Set(); shop.byId = new Map();
+async function loadWish() {
+  shop.wish = await api.wishlist();
+  shop.wished = new Set(shop.wish.map(w => w.id));
+  if (st.tab === 'store') renderStore();
+}
+async function toggleWish(id) {
+  const x = shop.byId.get(id) || (shop.wish || []).find(w => w.id === id);
+  if (!x) return;
+  const on = await api.wishToggle({ id, name: x.name, img: x.img, final: x.final, discount: x.discount });
+  on ? shop.wished.add(id) : shop.wished.delete(id);
+  toast(on ? `${x.name} está en tus deseados: te avisamos si baja de precio` : `Sacaste ${x.name} de tus deseados`, I.heart);
+  document.querySelectorAll(`[data-wish="${CSS.escape(id)}"]`).forEach(b => b.classList.toggle('on', on));
+  loadWish();
+}
+
+/* ---------- Mi PC ---------- */
+const pc = { st: null, live: null, hist: { cpu: [], gpu: [] }, timer: null, sizes: null };
+const gb = b => (b / 2 ** 30);
+const fmtGB = b => { const g = gb(b); return g >= 1000 ? (g / 1024).toFixed(2).replace('.', ',') + ' TB' : g >= 100 ? Math.round(g) + ' GB' : g.toFixed(1).replace('.', ',') + ' GB'; };
+const pctCls = p => p >= 90 ? 'hot' : p >= 70 ? 'warm' : '';
+function spark(arr) {
+  if (arr.length < 2) return '';
+  const w = 200, h = 44, n = 60;
+  const pts = arr.slice(-n).map((v, i, a) => `${(i / (n - 1)) * w + (n - a.length) / (n - 1) * w},${h - (v / 100) * (h - 4) - 2}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}"/></svg>`;
+}
+const bar = (p, extra = '') => `<div class="meter ${pctCls(p)} ${extra}"><i style="width:${Math.max(0, Math.min(100, p))}%"></i></div>`;
+async function loadPC() {
+  if (!pc.st) { $('#pcView').innerHTML = '<div class="pane-head"><div><h2>Mi PC</h2><p>Leyendo tu hardware…</p></div></div>'; pc.st = await api.pcStatic(); }
+  clearInterval(pc.timer);
+  const step = async () => {
+    if (st.tab !== 'pc') return clearInterval(pc.timer);
+    pc.live = await api.pcLive();
+    if (pc.live.cpu.total != null) pc.hist.cpu.push(pc.live.cpu.total);
+    if (pc.live.gpu && pc.live.gpu.util != null) pc.hist.gpu.push(pc.live.gpu.util);
+    for (const k of ['cpu', 'gpu']) if (pc.hist[k].length > 60) pc.hist[k].shift();
+    renderPC();
+  };
+  await step();
+  pc.timer = setInterval(step, 2000);
+  loadSizes();
+}
+async function loadSizes(force) {
+  const r = await api.gameSizes(force);
+  pc.sizes = r;
+  if (st.tab === 'pc') renderPC();
+  if (r.busy) setTimeout(() => st.tab === 'pc' && loadSizes(), 3000);
+}
+function renderPC() {
+  const s = pc.st, l = pc.live; if (!s || !l) return;
+  const box = $('#pcView');
+  const keepScroll = $('#main').scrollTop;
+  const ramUsed = l.ram.total - l.ram.free, ramPct = Math.round(ramUsed / l.ram.total * 100);
+  const mods = s.ram.modules;
+  const ramDesc = mods.length ? `${mods.length} × ${mods[0].gb} GB${mods[0].mhz ? ` · ${mods[0].mhz} MHz` : ''}${mods[0].brand ? ` · ${esc(mods[0].brand)}` : ''}` : '';
+  const g = l.gpu;
+  const otherGpus = s.gpus.filter(x => !g || x.name !== g.name);
+  const up = Math.floor(l.uptime / 3600), upM = Math.floor(l.uptime % 3600 / 60);
+  const cores = l.cpu.cores.map(c => `<i style="height:${Math.max(4, c)}%" class="${pctCls(c)}"></i>`).join('');
+  const playing = l.playing.map(id => st.games.find(x => x.id === id)).filter(Boolean);
+  const gpuCard = g ? `<div class="hw">
+      <div class="hw-head"><span class="hw-kind">Placa de video</span><span class="hw-temp ${g.temp >= 83 ? 'hot' : g.temp >= 75 ? 'warm' : ''}">${g.temp != null ? g.temp + ' °C' : ''}</span></div>
+      <div class="hw-name">${esc(g.name)}</div>
+      <div class="hw-big"><b>${g.util ?? '–'}</b><span>% de uso</span></div>
+      ${spark(pc.hist.gpu)}
+      <div class="hw-rows">
+        <div><span>Memoria de video</span><b>${(g.memUsed / 1024).toFixed(1).replace('.', ',')} / ${Math.round(g.memTotal / 1024)} GB</b></div>${bar(g.memUsed / g.memTotal * 100)}
+        ${g.power != null ? `<div><span>Consumo</span><b>${Math.round(g.power)} W${g.powerLimit ? ` de ${Math.round(g.powerLimit)} W` : ''}</b></div>` : ''}
+        ${g.fan != null ? `<div><span>Ventilador</span><b>${g.fan ? g.fan + ' %' : 'Apagado (está fría)'}</b></div>` : ''}
+        ${g.clock != null ? `<div><span>Frecuencia</span><b>${g.clock.toLocaleString('es')} MHz</b></div>` : ''}
+      </div>
+    </div>` : `<div class="hw"><div class="hw-head"><span class="hw-kind">Placa de video</span></div><div class="hw-name">${esc((s.gpus[0] || {}).name || 'Sin datos')}</div><p class="pane-note">Windows no informa el uso ni la temperatura de esta placa sin el programa del fabricante.</p></div>`;
+  const disks = l.disks.filter(d => d.total > 0 && !/google drive|onedrive|dropbox/i.test(d.label)).map(d => {
+    const used = d.total - d.free, p = Math.round(used / d.total * 100);
+    return `<div class="disk">
+      <div class="disk-top"><b>${esc(d.letter)}</b><span>${esc(d.label || (d.letter === 'C:' ? 'Windows' : 'Disco local'))}</span><em>${fmtGB(d.free)} libres de ${fmtGB(d.total)}</em></div>
+      ${bar(p, 'thick')}<div class="disk-pct">${p}% usado</div></div>`;
+  }).join('');
+  const sz = pc.sizes ? Object.entries(pc.sizes.sizes).map(([id, b]) => ({ g: st.games.find(x => x.id === id), b })).filter(x => x.g && x.b > 0).sort((a, b) => b.b - a.b) : [];
+  const max = sz.length ? sz[0].b : 1;
+  const sizeList = sz.map(({ g, b }) => {
+    const lp = recency(g);
+    return `<div class="gsize">
+      <div class="gs-name">${storeLogo(g.source)}<b>${esc(g.name)}</b><span>${lp ? 'Jugado ' + ago(lp).toLowerCase() : 'Sin datos de uso'}</span></div>
+      <div class="gs-bar">${bar(b / max * 100, 'flat')}</div>
+      <div class="gs-size">${fmtGB(b)}</div>
+      <div class="gs-act"><button class="gs-btn" data-gfolder="${esc(g.id)}" title="Abrir carpeta">${I.folder}</button><button class="gs-btn" data-uninst="${esc(g.id)}" title="Desinstalar">${I.trash}</button></div>
+    </div>`;
+  }).join('');
+  box.innerHTML = `<div class="pane-head"><div><h2>Mi PC</h2><p>${esc(s.os)}${s.board ? ' · ' + esc(s.board) : ''} · encendida hace ${up ? up + ' h ' : ''}${upM} min</p></div>
+      ${playing.length ? `<span class="count live-dot">Jugando: ${playing.map(x => esc(x.name)).join(', ')}</span>` : ''}</div>
+    <div class="hw-grid">
+      <div class="hw">
+        <div class="hw-head"><span class="hw-kind">Procesador</span><span class="hw-temp muted" title="Windows no informa la temperatura del procesador sin un programa con permisos de administrador">sin sensor</span></div>
+        <div class="hw-name">${esc(s.cpu.name)}</div>
+        <div class="hw-big"><b>${l.cpu.total ?? '–'}</b><span>% de uso</span></div>
+        ${spark(pc.hist.cpu)}
+        <div class="cores" title="Uso de cada uno de los ${l.cpu.cores.length} hilos">${cores}</div>
+        <div class="hw-rows"><div><span>Núcleos / hilos</span><b>${s.cpu.cores} / ${s.cpu.threads}</b></div>${s.cpu.mhz ? `<div><span>Frecuencia base</span><b>${(s.cpu.mhz / 1000).toFixed(1).replace('.', ',')} GHz</b></div>` : ''}</div>
+      </div>
+      ${gpuCard}
+      <div class="hw">
+        <div class="hw-head"><span class="hw-kind">Memoria RAM</span></div>
+        <div class="hw-name">${mods.length ? mods.reduce((a, m) => a + m.gb, 0) : Math.round(gb(l.ram.total))} GB${ramDesc ? ` <small>${ramDesc}</small>` : ''}</div>
+        <div class="hw-big"><b>${(gb(ramUsed)).toFixed(1).replace('.', ',')}</b><span>GB en uso · ${ramPct}%</span></div>
+        ${bar(ramPct, 'thick')}
+        <div class="hw-rows"><div><span>Libre</span><b>${fmtGB(l.ram.free)}</b></div></div>
+        ${otherGpus.length ? `<div class="hw-rows"><div><span>Otra gráfica</span><b>${esc(otherGpus.map(x => x.name).join(', '))}</b></div></div>` : ''}
+      </div>
+    </div>
+    <h3 class="sec-title">Almacenamiento${s.drives.length ? `<span>${esc(s.drives.map(d => `${d.model} (${d.gb >= 1000 ? (d.gb / 1000).toLocaleString('es') + ' TB' : d.gb + ' GB'})`).join(' · '))}</span>` : ''}</h3>
+    <div class="disks">${disks}</div>
+    <h3 class="sec-title">Espacio por juego<span>${pc.sizes && pc.sizes.busy ? 'Midiendo carpetas…' : sz.length ? `${sz.length} juegos · ${fmtGB(sz.reduce((a, x) => a + x.b, 0))} en total` : ''}</span><button class="link" id="sizesRefresh">Medir de nuevo</button></h3>
+    <div class="gsizes">${sizeList || '<p class="pane-note">Midiendo cuánto ocupa cada juego…</p>'}</div>`;
+  $('#main').scrollTop = keepScroll;
+}
+
+/* ---------- Actividad ---------- */
+async function loadActivity() {
+  const box = $('#activityView');
+  if (!box.innerHTML) box.innerHTML = '<div class="pane-head"><div><h2>Actividad</h2><p>Cargando…</p></div></div>';
+  const [a, f] = await Promise.all([api.activity(), api.friends()]);
+  if (st.tab !== 'activity') return;
+  const DAY = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const totals = a.days.map(d => Object.values(d.games).reduce((x, y) => x + y, 0));
+  const week = totals.reduce((x, y) => x + y, 0), maxD = Math.max(60, ...totals);
+  const per = {};
+  for (const d of a.days) for (const [id, m] of Object.entries(d.games)) per[id] = (per[id] || 0) + m;
+  const top = Object.entries(per).map(([id, m]) => ({ g: st.games.find(x => x.id === id), m })).filter(x => x.g).sort((x, y) => y.m - x.m).slice(0, 6);
+  const hm = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`;
+  const bars = a.days.map((d, i) => { const dt = new Date(d.day + 'T12:00'); return `<div class="dbar" title="${hm(totals[i])}"><i style="height:${totals[i] / maxD * 100}%"></i><span>${i === 6 ? 'hoy' : DAY[dt.getDay()]}</span></div>`; }).join('');
+  const playing = a.playing.map(id => st.games.find(x => x.id === id)).filter(Boolean);
+  let fr = '';
+  if (f.status === 'ok') {
+    const row = x => `<button class="friend" data-ext="${esc(x.profile)}"><img src="${esc(x.avatar)}" alt=""><div><b>${esc(x.name)}</b><span>${x.game ? 'Jugando ' + esc(x.game) : 'En línea'}</span></div></button>`;
+    fr = `<div class="friends">${[...f.inGame, ...f.online].map(row).join('') || '<p class="pane-note">Ninguno de tus amigos está conectado ahora.</p>'}</div><p class="pane-note">${f.offline} desconectados · ${f.total} amigos en Steam</p>`;
+  } else fr = `<p class="pane-note">${f.status === 'private' ? 'Tu lista de amigos de Steam es privada. Ponela pública en la privacidad de tu perfil para verla acá.' : f.status === 'nosteam' ? 'No encontramos tu cuenta de Steam en esta PC.' : 'Steam no respondió. Probá en un rato.'}</p>`;
+  $('#activityView').innerHTML = `<div class="pane-head"><div><h2>Actividad</h2><p>Lobby mide el tiempo de todos tus juegos mientras está abierto, también los que no son de Steam. Cuenta desde el ${new Date(a.since).toLocaleDateString('es', { day: 'numeric', month: 'long' })}.</p></div>
+      ${playing.length ? `<span class="count live-dot">Jugando: ${playing.map(x => esc(x.name)).join(', ')}</span>` : ''}</div>
+    <div class="act-grid">
+      <div class="hw"><div class="hw-head"><span class="hw-kind">Últimos 7 días</span></div><div class="hw-big"><b>${week >= 60 ? hours(week) : week}</b><span>${week >= 60 ? 'horas jugadas' : 'minutos jugados'}</span></div><div class="dbars">${bars}</div></div>
+      <div class="hw"><div class="hw-head"><span class="hw-kind">Lo que más jugaste</span></div>
+        ${top.length ? `<div class="toplist">${top.map(({ g, m }) => `<button class="top-row" data-open="${esc(g.id)}"><span class="top-name">${storeLogo(g.source)}${esc(g.name)}</span>${bar(m / top[0].m * 100, 'flat')}<b>${hm(m)}</b></button>`).join('')}</div>` : '<p class="pane-note">Todavía no hay datos de esta semana. Jugá algo con Lobby abierto y aparece acá.</p>'}</div>
+    </div>
+    <h3 class="sec-title">Amigos de Steam</h3>${fr}`;
+}
+setInterval(() => { if (st.tab === 'activity') loadActivity(); }, 60e3);
 
 /* ---------- Inicio ---------- */
 (async () => {
