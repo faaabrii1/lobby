@@ -315,7 +315,7 @@ async function openCoverPicker(id) {
 }
 function openKeyHelp(invalid, after) {
   modal(`<h3>Conectar SteamGridDB</h3>
-    <p class="lead">${invalid ? '<b>Esa clave no funcionó.</b> ' : ''}SteamGridDB tiene portadas, fondos y logos de casi todos los juegos. Es gratis, solo necesitás una clave:</p>
+    <p class="lead">${invalid ? '<b>Esa clave no funcionó.</b> ' : ''}Lobby ya trae una clave para buscar portadas. Es opcional: si querés usar la tuya (gratis), seguí estos pasos. Dejalo vacío para volver a la incluida.</p>
     <ol class="steps"><li>Entrá a <a href="#" id="sgLink">steamgriddb.com</a> e iniciá sesión (podés usar tu cuenta de Steam).</li><li>En tu perfil, andá a <b>Preferencias → API</b> y copiá la clave.</li><li>Pegala acá abajo.</li></ol>
     <input class="field" id="sgKey" placeholder="Pegá tu clave acá" spellcheck="false" value="${esc(st.settings.sgdbKey || '')}">
     <div class="actions"><button class="btn btn-plain" data-close>Cancelar</button><button class="btn btn-primary" id="sgSave">Guardar</button></div>`, box => {
@@ -326,7 +326,7 @@ function openKeyHelp(invalid, after) {
       const r = await api.setSgdbKey(inp.value);
       if (!r.ok) return openKeyHelp(true, after);
       closeModal(); await update(r.state);
-      toast(inp.value.trim() ? 'SteamGridDB conectado: buscando portadas y logos' : 'SteamGridDB desconectado');
+      toast(inp.value.trim() ? 'Clave guardada: buscando portadas y logos' : 'Usando la clave incluida');
       if (after && inp.value.trim()) after();
     };
     box.querySelector('#sgSave').onclick = go;
@@ -351,7 +351,7 @@ function openSettings() {
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Lobby se esconde cuando abrís un juego.')}
     <div class="row" style="flex-direction:column;align-items:stretch"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la biblioteca.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
       ${hidden.length ? `<div class="hidden-list">${hidden.map(g => `<div><span>${esc(g.name)}</span><button data-unhide="${esc(g.id)}">Mostrar</button></div>`).join('')}</div>` : ''}</div>
-    <div class="row"><label>Portadas y logos de internet<small>${s.sgdbKey ? 'SteamGridDB conectado: los juegos sin portada la buscan solos.' : 'Conectá SteamGridDB (gratis) para tener arte de todos tus juegos.'}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Conectar'}</button></div>
+    <div class="row"><label>Portadas y logos de internet<small>Activado: los juegos sin portada, fondo o logo los buscan solos en SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
     <div class="row"><label>Copia de seguridad<small>Guardá favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar copia</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
     <div class="row" style="flex-direction:column;align-items:stretch"><label>¿Cómo se actualizan los juegos?</label>
       <div class="info-box">${I.info}<div>Lobby abre cada juego a través de su tienda (Steam, Epic, EA, Rockstar, Ubisoft, Xbox o Roblox). La tienda revisa si hay una actualización y la descarga <b>antes</b> de iniciar la partida. Si tenés las tiendas cerradas, los juegos se actualizan cuando los abrís desde acá.</div></div></div>

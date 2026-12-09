@@ -40,10 +40,12 @@ async function findCover(name) {
 }
 
 // ---- SteamGridDB (opcional, con la clave gratis de cada usuario) ----
+// Clave incluida para que todos tengan portadas automÃ¡ticas. Cada usuario puede usar la suya en Ajustes.
+const BUILTIN_SGDB_KEY = 'af1b262c27b08fbf521a0b685dd3cd66';
+const sgdbKey = () => db.settings.sgdbKey || BUILTIN_SGDB_KEY;
 let sgdbCache = readJSON('sgdb.json', {});
 async function sgdb(apiPath) {
-  const key = db.settings.sgdbKey;
-  if (!key) return null;
+  const key = sgdbKey();
   const r = await fetch('https://www.steamgriddb.com/api/v2' + apiPath, { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(8000) });
   if (r.status === 401) throw new Error('clave');
   const j = await r.json();
@@ -77,6 +79,27 @@ async function sgdbArt(g) {
   } catch { return null; }
 }
 
+async function steamHeader(appId) {
+  const key = 'app:' + appId;
+  if (key in coverCache) return coverCache[key];
+  try {
+    const r = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appId}&filters=basic`, { signal: AbortSignal.timeout(7000) });
+    const j = await r.json();
+    coverCache[key] = (j[appId] && j[appId].success && j[appId].data.header_image) || null;
+    writeJSON('covers.json', coverCache);
+    return coverCache[key];
+  } catch { return null; }
+}
+let urlCache = readJSON('urls.json', {});
+async function urlOk(url) {
+  if (url in urlCache) return urlCache[url];
+  try {
+    const r = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(6000) });
+    urlCache[url] = r.ok; writeJSON('urls.json', urlCache);
+    return r.ok;
+  } catch { return true; }
+}
+
 async function exeIcon(p) {
   try { return p && fs.existsSync(p) ? (await app.getFileIcon(p, { size: 'large' })).toDataURL() : null; } catch { return null; }
 }
@@ -92,9 +115,17 @@ async function build() {
     if (!res.cover) Object.assign(res, (await findCover(g.name)) || {});
     const sid = /steam\/apps\/(\d+)\//.exec(res.cover || '');
     if (sid && !res.logoImg) res.logoImg = `https://cdn.cloudflare.steamstatic.com/steam/apps/${sid[1]}/logo.png`;
-    if (db.settings.sgdbKey && (!res.cover || !res.logoImg || !res.hero)) {
+    // Si Steam no tiene portada vertical para el juego (ej. demos), se busca en SteamGridDB
+    if (res.cover && /library_600x900/.test(res.cover) && !(await urlOk(res.cover))) delete res.cover;
+    if (!res.cover || !res.logoImg || !res.hero) {
       const art = await sgdbArt(res);
       if (art) for (const k of ['cover', 'hero', 'logoImg']) if (!res[k] && art[k]) res[k] = art[k];
+    }
+    // Ãšltimo recurso para juegos de Steam muy nuevos: la imagen de la pÃ¡gina de la tienda
+    const appId = g.source === 'steam' ? g.id.replace('steam-', '') : (sid && sid[1]);
+    if (!res.cover && appId) {
+      const header = await steamHeader(appId);
+      if (header) { res.cover = header; res.coverAlt = null; res.hero = res.hero || header; }
     }
     if (g.logo && fs.existsSync(g.logo)) res.icon = pathToFileURL(g.logo).href;
     else if (g.launch.type === 'exe' || g.exe) res.icon = await exeIcon(g.launch.path || g.exe);
@@ -148,7 +179,7 @@ function createWindow() {
 const shotIdx = process.argv.indexOf('--shot');
 const shotMode = shotIdx > -1;
 
-// ---- Actualización automática de Lobby (desde GitHub Releases) ----
+// ---- ActualizaciÃ³n automÃ¡tica de Lobby (desde GitHub Releases) ----
 let updateState = { status: 'idle' };
 const sendUpdate = patch => { updateState = { ...updateState, ...patch }; if (win) win.webContents.send('updater', updateState); };
 function setupUpdater() {
@@ -174,6 +205,7 @@ app.whenReady().then(() => {
   setupUpdater();
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
+      if (process.argv.includes('--bottom')) { await win.webContents.executeJavaScript("document.querySelector('#main').style.scrollBehavior='auto';document.querySelector('#main').scrollTop=1e5"); await new Promise(r => setTimeout(r, 1500)); }
       const img = await win.webContents.capturePage();
       fs.writeFileSync(process.argv[shotIdx + 1], img.toPNG());
       app.quit();
@@ -205,7 +237,7 @@ ipcMain.handle('override', (_e, id, patch) => {
 });
 ipcMain.handle('settings', (_e, patch) => { db.settings = { ...db.settings, ...patch }; save(); return db.settings; });
 ipcMain.handle('add-manual', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Elegí el juego (.exe)', filters: [{ name: 'Juegos', extensions: ['exe', 'lnk', 'bat', 'url'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'ElegÃ­ el juego (.exe)', filters: [{ name: 'Juegos', extensions: ['exe', 'lnk', 'bat', 'url'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   let exe = r.filePaths[0];
   if (/\.lnk$/i.test(exe)) { try { exe = shell.readShortcutLink(exe).target || exe; } catch {} }
@@ -219,7 +251,7 @@ ipcMain.handle('add-manual', async () => {
 ipcMain.handle('remove-manual', (_e, id) => { db.manual = db.manual.filter(m => m.id !== id); delete db.overrides[id]; save(); return state(); });
 ipcMain.handle('set-args', (_e, id, args) => { const m = db.manual.find(x => x.id === id); if (m) { m.args = args; save(); } return state(); });
 ipcMain.handle('pick-cover', async (_e, id) => {
-  const r = await dialog.showOpenDialog(win, { title: 'Elegí una portada', filters: [{ name: 'Imágenes', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'ElegÃ­ una portada', filters: [{ name: 'ImÃ¡genes', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const dir = file('covers'); fs.mkdirSync(dir, { recursive: true });
   const dest = path.join(dir, id.replace(/[^\w.-]/g, '_') + '-' + Date.now() + path.extname(r.filePaths[0]));
@@ -231,7 +263,6 @@ ipcMain.handle('pick-cover', async (_e, id) => {
 ipcMain.handle('web-covers', async (_e, id) => {
   const g = games.get(id);
   if (!g) return { error: 'nojuego' };
-  if (!db.settings.sgdbKey) return { error: 'sinclave' };
   try {
     const gid = await sgdbGameId(g);
     if (!gid) return { items: [] };
@@ -249,9 +280,7 @@ ipcMain.handle('set-web-cover', (_e, id, url) => {
 ipcMain.handle('set-sgdb-key', async (_e, key) => {
   db.settings.sgdbKey = String(key || '').trim();
   sgdbCache = {}; writeJSON('sgdb.json', sgdbCache);
-  if (db.settings.sgdbKey) {
-    try { await sgdb('/search/autocomplete/minecraft'); } catch { db.settings.sgdbKey = ''; save(); return { ok: false }; }
-  }
+  try { await sgdb('/search/autocomplete/minecraft'); } catch { db.settings.sgdbKey = ''; save(); return { ok: false }; }
   save();
   return { ok: true, state: await state() };
 });
@@ -268,7 +297,7 @@ ipcMain.handle('backup-save', async () => {
   return r.filePath;
 });
 ipcMain.handle('backup-restore', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Elegí una copia de Lobby', filters: [{ name: 'Copia de Lobby', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'ElegÃ­ una copia de Lobby', filters: [{ name: 'Copia de Lobby', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   let b; try { b = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { error: true }; }
   if (!b || b.app !== 'lobby' || !b.data) return { error: true };
