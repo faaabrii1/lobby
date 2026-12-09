@@ -1,0 +1,4 @@
+QUESTION URL: http://127.0.0.1:51108/
+QUESTION KEY: a7801b43
+Open the URL for the user now: in-app browser when the harness has one, otherwise the system opener (macOS `open`, Linux `xdg-open`), otherwise show the URL.
+Then collect the answer with: C:\Users\fabri\.claude\skills\impeccable\scripts\impeccable.cmd serve-question --wait --key a7801b43

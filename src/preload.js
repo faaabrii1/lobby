@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('lobby', {
   pickCover: id => call('pick-cover', id),
   openFolder: id => call('open-folder', id),
   win: a => call('win', a),
+  details: id => call('details', id),
   webCovers: id => call('web-covers', id),
   setWebCover: (id, url) => call('set-web-cover', id, url),
   setSgdbKey: key => call('set-sgdb-key', key),

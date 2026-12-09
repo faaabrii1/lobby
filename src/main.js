@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
-const { detectAll, norm } = require('./detect');
+const { detectAll, norm, steamInfo } = require('./detect');
 const { autoUpdater } = require('electron-updater');
 
 if (!process.argv.includes('--shot') && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -14,9 +14,10 @@ const file = n => path.join(dataDir(), n);
 const readJSON = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
 const writeJSON = (n, v) => { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(file(n), JSON.stringify(v, null, 1)); };
 
-const DEFAULT_SETTINGS = { theme: 'dark', accent: '#8b5cf6', cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true };
+const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ffc21a', cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true };
 let db = readJSON('library.json', {});
 db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...db, settings: { ...DEFAULT_SETTINGS, ...(db.settings || {}) } };
+if (db.settings.accent === '#8b5cf6') db.settings.accent = '#ffc21a'; // migra el violeta del diseño viejo
 const save = () => writeJSON('library.json', db);
 
 let detected = readJSON('detected-cache.json', []);
@@ -40,7 +41,7 @@ async function findCover(name) {
 }
 
 // ---- SteamGridDB (opcional, con la clave gratis de cada usuario) ----
-// Clave incluida para que todos tengan portadas automÃƒÂ¡ticas. Cada usuario puede usar la suya en Ajustes.
+// Clave incluida para que todos tengan portadas automáticas. Cada usuario puede usar la suya en Ajustes.
 const BUILTIN_SGDB_KEY = 'af1b262c27b08fbf521a0b685dd3cd66';
 const sgdbKey = () => db.settings.sgdbKey || BUILTIN_SGDB_KEY;
 let sgdbCache = readJSON('sgdb.json', {});
@@ -121,7 +122,7 @@ async function build() {
       const art = await sgdbArt(res);
       if (art) for (const k of ['cover', 'hero', 'logoImg']) if (!res[k] && art[k]) res[k] = art[k];
     }
-    // ÃƒÅ¡ltimo recurso para juegos de Steam muy nuevos: la imagen de la pÃƒÂ¡gina de la tienda
+    // Último recurso para juegos de Steam muy nuevos: la imagen de la página de la tienda
     const appId = g.source === 'steam' ? g.id.replace('steam-', '') : (sid && sid[1]);
     if (!res.cover && appId) {
       const header = await steamHeader(appId);
@@ -140,13 +141,13 @@ async function build() {
   return out;
 }
 
-const state = async () => ({ games: await build(), settings: db.settings, scannedAt: readJSON('detected-meta.json', {}).at || 0 });
+const state = async () => ({ games: await build(), settings: db.settings, scannedAt: readJSON('detected-meta.json', {}).at || 0, steamUser: steamInfo.user || readJSON('detected-meta.json', {}).steamUser || null });
 
 async function rescan() {
   const found = await detectAll();
   detected = found;
   writeJSON('detected-cache.json', found);
-  writeJSON('detected-meta.json', { at: Date.now() });
+  writeJSON('detected-meta.json', { at: Date.now(), steamUser: steamInfo.user });
   return state();
 }
 
@@ -165,7 +166,7 @@ function launch(g) {
 function createWindow() {
   win = new BrowserWindow({
     width: 1320, height: 820, minWidth: 940, minHeight: 600, frame: false, show: false,
-    backgroundColor: '#0b0b10', title: 'Lobby', icon: path.join(__dirname, 'assets', 'icon.png'),
+    backgroundColor: '#070914', title: 'Lobby', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -179,7 +180,7 @@ function createWindow() {
 const shotIdx = process.argv.indexOf('--shot');
 const shotMode = shotIdx > -1;
 
-// ---- ActualizaciÃƒÂ³n automÃƒÂ¡tica de Lobby (desde GitHub Releases) ----
+// ---- Actualización automática de Lobby (desde GitHub Releases) ----
 let updateState = { status: 'idle' };
 const sendUpdate = patch => { updateState = { ...updateState, ...patch }; if (win) win.webContents.send('updater', updateState); };
 function setupUpdater() {
@@ -205,6 +206,8 @@ app.whenReady().then(() => {
   setupUpdater();
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
+      const di = process.argv.indexOf('--detail');
+      if (di > -1) { await win.webContents.executeJavaScript(`(()=>{const el=document.querySelector('.item[data-id="'+${JSON.stringify(process.argv[di + 1] || '')}+'"]')||document.querySelector('.item[data-id]');el&&el.click();})()`); await new Promise(r => setTimeout(r, 9000)); if (process.argv.includes('--scrolldetail')) { await win.webContents.executeJavaScript("document.querySelector('#detail').scrollTop=560"); await new Promise(r => setTimeout(r, 2500)); } }
       if (process.argv.includes('--bottom')) { await win.webContents.executeJavaScript("document.querySelector('#main').style.scrollBehavior='auto';document.querySelector('#main').scrollTop=1e5"); await new Promise(r => setTimeout(r, 1500)); }
       const img = await win.webContents.capturePage();
       fs.writeFileSync(process.argv[shotIdx + 1], img.toPNG());
@@ -237,7 +240,7 @@ ipcMain.handle('override', (_e, id, patch) => {
 });
 ipcMain.handle('settings', (_e, patch) => { db.settings = { ...db.settings, ...patch }; save(); return db.settings; });
 ipcMain.handle('add-manual', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'ElegÃƒÂ­ el juego (.exe)', filters: [{ name: 'Juegos', extensions: ['exe', 'lnk', 'bat', 'url'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Elegí el juego (.exe)', filters: [{ name: 'Juegos', extensions: ['exe', 'lnk', 'bat', 'url'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   let exe = r.filePaths[0];
   if (/\.lnk$/i.test(exe)) { try { exe = shell.readShortcutLink(exe).target || exe; } catch {} }
@@ -251,7 +254,7 @@ ipcMain.handle('add-manual', async () => {
 ipcMain.handle('remove-manual', (_e, id) => { db.manual = db.manual.filter(m => m.id !== id); delete db.overrides[id]; save(); return state(); });
 ipcMain.handle('set-args', (_e, id, args) => { const m = db.manual.find(x => x.id === id); if (m) { m.args = args; save(); } return state(); });
 ipcMain.handle('pick-cover', async (_e, id) => {
-  const r = await dialog.showOpenDialog(win, { title: 'ElegÃƒÂ­ una portada', filters: [{ name: 'ImÃƒÂ¡genes', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Elegí una portada', filters: [{ name: 'Imágenes', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const dir = file('covers'); fs.mkdirSync(dir, { recursive: true });
   const dest = path.join(dir, id.replace(/[^\w.-]/g, '_') + '-' + Date.now() + path.extname(r.filePaths[0]));
@@ -297,7 +300,7 @@ ipcMain.handle('backup-save', async () => {
   return r.filePath;
 });
 ipcMain.handle('backup-restore', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'ElegÃƒÂ­ una copia de Lobby', filters: [{ name: 'Copia de Lobby', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Elegí una copia de Lobby', filters: [{ name: 'Copia de Lobby', extensions: ['lobby', 'json'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   let b; try { b = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { error: true }; }
   if (!b || b.app !== 'lobby' || !b.data) return { error: true };
@@ -308,6 +311,71 @@ ipcMain.handle('backup-restore', async () => {
   db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...d, settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}), sgdbKey: db.settings.sgdbKey || '' } };
   save();
   return state();
+});
+
+// ---- Detalle del juego: info de la tienda + logros reales ----
+const detailCache = new Map();
+const xmlTag = (x, t) => { const m = new RegExp('<' + t + String.raw`>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?</` + t + '>').exec(x); return m ? m[1].trim() : ''; };
+const stripHtml = h => String(h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+async function getJSON(url) { const r = await fetch(url, { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw new Error(r.status); return r.json(); }
+
+async function steamStore(appId) {
+  const j = await getJSON(`https://store.steampowered.com/api/appdetails?appids=${appId}&l=spanish&cc=AR`);
+  const d = j[appId] && j[appId].success && j[appId].data;
+  if (!d) return null;
+  return {
+    description: stripHtml(d.short_description),
+    genres: (d.genres || []).map(x => x.description).slice(0, 4),
+    developers: d.developers || [], publishers: d.publishers || [],
+    release: d.release_date && d.release_date.date || '',
+    metacritic: d.metacritic && d.metacritic.score || null,
+    screenshots: (d.screenshots || []).slice(0, 6).map(x => x.path_full),
+    totalAchievements: d.achievements && d.achievements.total || 0,
+    url: `https://store.steampowered.com/app/${appId}`,
+  };
+}
+async function steamAchievements(appId) {
+  const user = steamInfo.user || readJSON('detected-meta.json', {}).steamUser;
+  if (!user) return { status: 'nouser' };
+  let xml;
+  try {
+    const r = await fetch(`https://steamcommunity.com/profiles/${user.id64}/stats/${appId}/achievements/?xml=1&l=spanish`, { signal: AbortSignal.timeout(9000) });
+    xml = await r.text();
+  } catch { return { status: 'error' }; }
+  if (/<privacyState>\s*(private|friendsonly)/i.test(xml) || /<error>.*(private|privad)/i.test(xml)) return { status: 'private' };
+  const blocks = xml.match(/<achievement[\s>][\s\S]*?<\/achievement>/g);
+  if (!blocks) return { status: /<error>/.test(xml) ? 'none' : 'none' };
+  let pct = {};
+  try {
+    const g = await getJSON(`https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appId}`);
+    for (const a of (g.achievementpercentages && g.achievementpercentages.achievements) || []) pct[String(a.name).toLowerCase()] = Number(a.percent);
+  } catch {}
+  const list = blocks.map(b => {
+    const api = xmlTag(b, 'apiname').toLowerCase();
+    return {
+      name: xmlTag(b, 'name'), desc: xmlTag(b, 'description'),
+      icon: xmlTag(b, 'iconClosed'), iconLocked: xmlTag(b, 'iconOpen'),
+      unlocked: /closed="1"/.test(b), unlockTime: Number(xmlTag(b, 'unlockTimestamp')) * 1000 || 0,
+      percent: api in pct ? pct[api] : null,
+    };
+  });
+  list.sort((a, b) => (b.unlocked - a.unlocked) || (b.unlockTime - a.unlockTime) || ((b.percent ?? 0) - (a.percent ?? 0)));
+  return { status: 'ok', list, unlocked: list.filter(a => a.unlocked).length, total: list.length };
+}
+ipcMain.handle('details', async (_e, id) => {
+  const g = games.get(id);
+  if (!g) return null;
+  if (detailCache.has(id)) return detailCache.get(id);
+  const sid = g.source === 'steam' ? g.id.replace('steam-', '') : (/steam\/apps\/(\d+)\//.exec([g.cover, g.coverAlt, g.hero].join(' ')) || [])[1];
+  const out = { appId: sid || null, info: null, achievements: { status: g.source === 'steam' ? 'loading' : 'unsupported' } };
+  const [info, ach] = await Promise.all([
+    sid ? steamStore(sid).catch(() => null) : null,
+    g.source === 'steam' ? steamAchievements(sid) : null,
+  ]);
+  out.info = info;
+  if (ach) out.achievements = ach;
+  if (info || ach) detailCache.set(id, out);
+  return out;
 });
 
 ipcMain.handle('open-folder', (_e, id) => { const g = games.get(id); if (g && g.dir) shell.openPath(g.dir); });

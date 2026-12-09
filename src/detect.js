@@ -68,6 +68,36 @@ function mainExe(dir, name, icon, prefer = []) {
 }
 const inside = (dir, re) => re.test(String(dir || '').replace(/\//g, '\\'));
 
+// ---------- VDF (formato de texto de Steam) ----------
+function parseVdf(t) {
+  const root = {}, stack = [root]; let key = null, m;
+  const re = /"((?:[^"\\]|\\.)*)"|([{}])/g;
+  while ((m = re.exec(t))) {
+    if (m[2] === '{') { const o = {}; stack[stack.length - 1][key] = o; stack.push(o); key = null; }
+    else if (m[2] === '}') { if (stack.length > 1) stack.pop(); }
+    else { const v = m[1].replace(/\\\\/g, '\\'); if (key === null) key = v; else { stack[stack.length - 1][key] = v; key = null; } }
+  }
+  return root;
+}
+const ci = (o, k) => { if (!o) return undefined; const f = Object.keys(o).find(x => x.toLowerCase() === k.toLowerCase()); return f && o[f]; };
+
+// Usuario de Steam con la sesión más reciente: horas jugadas y última vez (datos reales, locales)
+function steamUser(root) {
+  try {
+    const users = ci(parseVdf(fs.readFileSync(path.join(root, 'config', 'loginusers.vdf'), 'utf8')), 'users') || {};
+    const ids = Object.keys(users);
+    const id64 = ids.find(i => ci(users[i], 'MostRecent') === '1') || ids[0];
+    if (!id64) return null;
+    const acct = String(BigInt(id64) - 76561197960265728n);
+    let apps = {};
+    try {
+      const lc = parseVdf(fs.readFileSync(path.join(root, 'userdata', acct, 'config', 'localconfig.vdf'), 'utf8'));
+      apps = ci(ci(ci(ci(ci(lc, 'UserLocalConfigStore'), 'Software'), 'Valve'), 'Steam'), 'apps') || {};
+    } catch {}
+    return { id64, name: ci(users[id64], 'PersonaName') || '', apps };
+  } catch { return null; }
+}
+
 // ---------- Steam ----------
 const STEAM_SKIP = new Set(['228980', '431960', '1812620', '1070560', '1391110', '1628350', '250820', '1493710', '2180100', '1826330']);
 function steam(steamPath) {
@@ -81,6 +111,8 @@ function steam(steamPath) {
     } catch {}
   }
   const games = [], seen = new Set();
+  const user = [...roots].map(steamUser).find(Boolean);
+  if (user) steamInfo.user = { id64: user.id64, name: user.name };
   for (const lib of libs) {
     const dir = path.join(lib, 'steamapps');
     let files = []; try { files = fs.readdirSync(dir).filter(f => /^appmanifest_\d+\.acf$/i.test(f)); } catch { continue; }
@@ -99,6 +131,9 @@ function steam(steamPath) {
         cover: `${cdn}/library_600x900.jpg`, coverAlt: `${cdn}/header.jpg`, hero: `${cdn}/library_hero.jpg`, logoImg: `${cdn}/logo.png`,
         // Bits de StateFlags: 2 = actualización requerida, 512/1024 = actualizando
         needsUpdate: (flags & (2 | 512 | 1024 | 1048576)) !== 0,
+        sizeBytes: Number(g('SizeOnDisk')) || 0,
+        playtimeMin: user && user.apps[id] ? Number(ci(user.apps[id], 'Playtime')) || 0 : null,
+        lastPlayedStore: user && user.apps[id] ? (Number(ci(user.apps[id], 'LastPlayed')) || 0) * 1000 : 0,
       });
     }
   }
@@ -225,6 +260,7 @@ async function detectAll() {
   return games;
 }
 
-module.exports = { detectAll, norm };
+const steamInfo = { user: null };
+module.exports = { detectAll, norm, steamInfo };
 
 if (require.main === module) detectAll().then(g => console.log(g.map(x => `[${x.source}] ${x.name}${x.needsUpdate ? ' (update)' : ''}  -> ${x.launch.url || x.launch.path || x.launch.aumid}`).join('\n')));

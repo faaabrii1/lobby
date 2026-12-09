@@ -1,0 +1,110 @@
+{
+  "title": "Elegí el estilo nuevo de Lobby",
+  "question": "Esta es la dirección que salió para Lobby. Quedatela, elegí otra, o pedí otra tirada.",
+  "options": [
+    {
+      "id": "assigned",
+      "label": "Vitrina de rareza",
+      "kicker": "LA TIRADA",
+      "lineage": "Tienda de objetos de Fortnite y apertura de cajas de CS2",
+      "thesis": "Tu biblioteca como una tienda de objetos: cada juego tiene rareza según cuánto lo jugaste de verdad.",
+      "palette": ["#0a0d1c", "#ffb020", "#a25cff", "#3d8bff", "#e9ecf5"],
+      "materials": ["marcos de rareza con brillo", "destello holográfico", "franjas diagonales"],
+      "viewport": "Un destacado gigante con el arte del juego y su logo, a la derecha una columna simétrica de 'Seguí jugando', y abajo la vitrina ordenada por rareza.",
+      "risk": "Si se exagera, puede sentirse como una tienda que te quiere vender algo.",
+      "raised": [
+        {"from": "challenger-laban", "raise": "Ley de simetría: todo se alinea a una grilla central, nada queda torcido."},
+        {"from": "challenger-folio", "raise": "Mismo tamaño y fondo para cada portada, sin excepciones."},
+        {"from": "challenger-catalog", "raise": "Cada juego lleva su placa con nombre y un dato real (horas o última vez)."},
+        {"from": "challenger-flap", "raise": "Los números cambian con una cascada animada, sin mover el diseño."}
+      ]
+    },
+    {
+      "id": "model-pick",
+      "label": "Pantalla de consola",
+      "kicker": "IMPECCABLE’S PICK",
+      "lineage": "Inicio de PS5 y Xbox",
+      "thesis": "Una fila de juegos grandes y el arte del elegido llenando toda la pantalla.",
+      "palette": ["#05070d", "#ffffff", "#2f7bff"],
+      "materials": ["arte a pantalla completa", "vidrio esmerilado"],
+      "viewport": "Fila horizontal de portadas arriba, el juego elegido ocupa el fondo entero con su logo y botón Jugar.",
+      "risk": "Es lo que hacen casi todos los launchers: lindo pero conocido."
+    },
+    {
+      "id": "challenger-console",
+      "label": "Panel de control oscuro",
+      "verdict": "competitive",
+      "lineage": "Consolas de desarrollador",
+      "thesis": "Grafito, paneles fijos y líneas finas: todo ordenado y preciso.",
+      "palette": ["#16181d", "#2a2e36", "#7dd3fc"],
+      "materials": ["líneas de un píxel", "paneles fijos"],
+      "viewport": "Paneles: lista de juegos, detalle y estadísticas siempre visibles.",
+      "case": "Muy claro para usar, pero se siente más herramienta de trabajo que de juegos.",
+      "risk": "Frío y serio para un grupo de amigos gamers."
+    },
+    {
+      "id": "challenger-flap",
+      "label": "Cartel de estación",
+      "verdict": "declined",
+      "lineage": "Carteles de paletas de trenes",
+      "thesis": "Los juegos como salidas en un cartel que cambia letra por letra.",
+      "palette": ["#111111", "#f5f5f5", "#ffb000"],
+      "materials": ["paletas negras", "letras blancas"],
+      "viewport": "Filas de juegos como horarios de salida.",
+      "case": "No conecta con gamers y las portadas pierden protagonismo.",
+      "kept": "La cascada animada cuando cambia un número.",
+      "risk": "Se ve como un cartel, no como una biblioteca."
+    },
+    {
+      "id": "challenger-catalog",
+      "label": "Catálogo de personajes",
+      "verdict": "declined",
+      "lineage": "Catálogos de mascotas ranqueadas",
+      "thesis": "Cada juego como un personaje con placa, ranking y frase.",
+      "palette": ["#ffe3ef", "#c8f0ff", "#ff5c8a"],
+      "materials": ["pasteles", "bordes blancos"],
+      "viewport": "Grilla de personajes ordenados por popularidad.",
+      "case": "Demasiado tierno para CS2 o Phasmophobia.",
+      "kept": "La placa con nombre y un dato real debajo de cada juego.",
+      "risk": "Infantil."
+    },
+    {
+      "id": "challenger-laban",
+      "label": "Partitura de danza",
+      "verdict": "declined",
+      "lineage": "Labanotación",
+      "thesis": "Un eje central y todo simétrico a los dos lados.",
+      "palette": ["#ffffff", "#000000", "#cccccc"],
+      "materials": ["papel", "bloques negros"],
+      "viewport": "Columnas espejadas alrededor de un eje.",
+      "case": "Nadie lo reconocería, pero su orden arregla lo asimétrico.",
+      "kept": "La ley de simetría.",
+      "risk": "Abstracto."
+    },
+    {
+      "id": "challenger-folio",
+      "label": "Láminas botánicas",
+      "verdict": "declined",
+      "lineage": "Folios de botánica",
+      "thesis": "Láminas iguales en escala y fondo.",
+      "palette": ["#f3ead8", "#2f5d3a", "#b3261e"],
+      "materials": ["papel crema", "grabado"],
+      "viewport": "Láminas alineadas en una sola línea.",
+      "case": "Nada que ver con juegos.",
+      "kept": "Mismo tamaño y fondo para todas las portadas.",
+      "risk": "Fuera de lugar."
+    }
+  ],
+  "reroll": {"registers": ["safer", "bolder"]},
+  "buildPath": {"value": "code", "toggle": false},
+  "canon": true,
+  "canonCard": {
+    "label": "Lo estándar",
+    "thesis": "Como Steam o Playnite: grilla oscura de portadas, bien hecha.",
+    "palette": ["#171a21", "#2a475e", "#66c0f4"],
+    "materials": ["grilla limpia", "portadas"],
+    "viewport": "Barra lateral, grilla de portadas y un banner.",
+    "risk": "Igual a los demás launchers, a propósito."
+  },
+  "steer": true
+}
