@@ -494,7 +494,6 @@ function openSettings() {
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Nexo se esconde cuando abrís un juego.')}
     ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Nexo está abierto, aunque esté minimizado.')}
     <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
-    <div class="row"><label>Duración de los juegos<small>Clave gratuita de rawg.io para ver cuánto dura cada juego. Si Nexo ya trae una, no hace falta.</small></label><div class="iibb"><input type="text" id="rawgKey" placeholder="Clave de RAWG" value="${esc(s.rawgKey || '')}" style="width:200px"></div></div>
     <div class="row" id="xboxRow" hidden><label>Cuenta de Xbox<small>Para ver tus juegos de Xbox sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row" id="epicRow"><label>Cuenta de Epic Games<small>Para ver tus juegos de Epic sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row"><label>Portadas y logos de internet<small>Automático con SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
@@ -525,7 +524,6 @@ function openSettings() {
     box.querySelector('#accentPick').onchange = e => setSetting({ accent: e.target.value });
     api.xboxStatus().then(e => { const r = box.querySelector('#xboxRow'); if (!r || (!e.connected && !e.configured)) return; r.hidden = false; r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="xboxOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="xboxConnect">Conectar</button>'; });
     api.epicStatus().then(e => { const r = box.querySelector('#epicRow'); if (r) r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="epicOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="epicConnect">Conectar</button>'; });
-    box.querySelector('#rawgKey').onchange = async e => { const k = e.target.value.trim(); if (k && !(await api.rawgTest(k))) return toast('Esa clave de RAWG no funciona. Revisala.', I.info); await setSetting({ rawgKey: k }); toast(k ? 'Clave de RAWG guardada: la duración aparece al abrir un juego' : 'Clave de RAWG borrada'); };
     box.querySelector('#iibb').onchange = e => setSetting({ iibb: Math.max(0, Math.min(10, Number(e.target.value) || 0)) }).then(() => { if (shop.data) renderStore(); });
   });
 }
@@ -844,6 +842,24 @@ async function loadSizes(force) {
   if (st.tab === 'pc') renderPC();
   if (r.busy) setTimeout(() => st.tab === 'pc' && loadSizes(), 3000);
 }
+// Mi PC se redibuja cada 2 s: los números cuentan y las barras se deslizan desde el valor anterior
+function snapLive(box) {
+  return { nums: [...box.querySelectorAll('.hw-big b, .meter-num')].map(b => parseFloat((b.textContent || '').replace(',', '.'))),
+    w: [...box.querySelectorAll('.meter i')].map(i => i.style.width), h: [...box.querySelectorAll('.cores i')].map(i => i.style.height) };
+}
+function tweenLive(box, prev) {
+  if (!prev || reduced()) return;
+  box.querySelectorAll('.meter i').forEach((i, n) => { const to = i.style.width; if (prev.w[n] == null || prev.w[n] === to) return; i.style.transition = 'none'; i.style.width = prev.w[n]; i.offsetWidth; i.style.transition = ''; i.style.width = to; });
+  box.querySelectorAll('.cores i').forEach((i, n) => { const to = i.style.height; if (prev.h[n] == null || prev.h[n] === to) return; i.style.transition = 'none'; i.style.height = prev.h[n]; i.offsetHeight; i.style.transition = ''; i.style.height = to; });
+  box.querySelectorAll('.hw-big b').forEach((b, n) => {
+    const txt = b.textContent, to = parseFloat(txt.replace(',', '.')), from = prev.nums[n];
+    if (!isFinite(to) || !isFinite(from) || from === to) return;
+    const dec = (txt.split(/[.,]/)[1] || '').length, t0 = performance.now();
+    const step = now => { const k = Math.min(1, (now - t0) / 700), e = 1 - Math.pow(1 - k, 3);
+      b.textContent = (from + (to - from) * e).toFixed(dec).replace('.', ','); if (k < 1) requestAnimationFrame(step); else b.textContent = txt; };
+    requestAnimationFrame(step);
+  });
+}
 function renderPC() {
   const s = pc.st, l = pc.live; if (!s || !l) return;
   const box = $('#pcView');
@@ -885,6 +901,7 @@ function renderPC() {
       <div class="gs-act"><button class="gs-btn" data-gfolder="${esc(g.id)}" title="Abrir carpeta">${I.folder}</button><button class="gs-btn" data-uninst="${esc(g.id)}" title="Desinstalar">${I.trash}</button></div>
     </div>`;
   }).join('');
+  const prevLive = snapLive(box);
   box.innerHTML = `<div class="pane-head"><div><h2>Mi PC</h2><p>${esc(s.os)}${s.board ? ' · ' + esc(s.board) : ''} · encendida hace ${up ? up + ' h ' : ''}${upM} min</p></div>
       ${playing.length ? `<span class="count live-dot">Jugando: ${playing.map(x => esc(x.name)).join(', ')}</span>` : ''}</div>
     <div class="hw-grid">
@@ -910,6 +927,7 @@ function renderPC() {
     <div class="disks">${disks}</div>
     <h3 class="sec-title">Espacio por juego<span>${pc.sizes && pc.sizes.busy ? 'Midiendo carpetas…' : sz.length ? `${sz.length} juegos · ${fmtGB(sz.reduce((a, x) => a + x.b, 0))} en total` : ''}</span><button class="link" id="sizesRefresh">Medir de nuevo</button></h3>
     <div class="gsizes">${sizeList || '<p class="pane-note">Midiendo cuánto ocupa cada juego…</p>'}</div>`;
+  tweenLive(box, prevLive);
   $('#main').scrollTop = keepScroll;
 }
 
@@ -930,7 +948,7 @@ async function loadActivity() {
   const playing = a.playing.map(id => st.games.find(x => x.id === id)).filter(Boolean);
   let fr = '';
   if (f.status === 'ok') {
-    const row = x => `<button class="friend" data-ext="${esc(x.profile)}"><img src="${esc(x.avatar)}" alt=""><div><b>${esc(x.name)}</b><span>${x.game ? 'Jugando ' + esc(x.game) : 'En línea'}</span></div></button>`;
+    const row = x => `<button class="friend${x.game ? " in-game" : ""}" data-ext="${esc(x.profile)}"><img src="${esc(x.avatar)}" alt=""><div><b>${esc(x.name)}</b><span>${x.game ? 'Jugando ' + esc(x.game) : 'En línea'}</span></div></button>`;
     fr = `<div class="friends">${[...f.inGame, ...f.online].map(row).join('') || '<p class="pane-note">Ninguno de tus amigos está conectado ahora.</p>'}</div><p class="pane-note">${f.offline} desconectados · ${f.total} amigos en Steam</p>`;
   } else fr = `<p class="pane-note">${f.status === 'private' ? 'Tu lista de amigos de Steam es privada. Ponela pública en la privacidad de tu perfil para verla acá.' : f.status === 'nosteam' ? 'No encontramos tu cuenta de Steam en esta PC.' : 'Steam no respondió. Probá en un rato.'}</p>`;
   $('#activityView').innerHTML = `<div class="pane-head"><div><h2>Actividad</h2><p>Nexo mide el tiempo de todos tus juegos mientras está abierto, también los que no son de Steam. Cuenta desde el ${new Date(a.since).toLocaleDateString('es', { day: 'numeric', month: 'long' })}.</p></div>
