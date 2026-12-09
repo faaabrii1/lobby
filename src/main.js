@@ -6,8 +6,10 @@ const { pathToFileURL } = require('url');
 const { detectAll, norm, steamInfo } = require('./detect');
 const { autoUpdater } = require('electron-updater');
 
-// Nexo ahora se llama Nexo: los datos siguen en la carpeta de siempre
-app.setPath('userData', path.join(app.getPath('appData'), 'Lobby'));
+// Lobby ahora se llama Nexo: los datos siguen en la carpeta de siempre.
+// En modo captura, --data <carpeta> simula una PC nueva (para pruebas).
+const dataArg = process.argv.includes('--shot') ? process.argv.indexOf('--data') : -1;
+app.setPath('userData', dataArg > -1 ? process.argv[dataArg + 1] : path.join(app.getPath('appData'), 'Lobby'));
 if (!process.argv.includes('--shot') && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 let win;
