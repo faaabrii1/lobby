@@ -1,0 +1,52 @@
+{
+  "name": "lobby-launcher",
+  "productName": "Lobby",
+  "version": "1.0.1",
+  "description": "Todos tus juegos en un solo lugar.",
+  "main": "src/main.js",
+  "author": "Lobby",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.lobby.launcher",
+    "productName": "Lobby",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "src/assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lobby",
+      "artifactName": "Lobby-Setup-${version}.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "faaabrii1",
+        "repo": "lobby",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/faaabrii1/lobby.git"
+  }
+}
