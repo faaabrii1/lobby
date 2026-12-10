@@ -830,6 +830,7 @@ ipcMain.handle('emoji-own', () => {
 });
 const n111 = require('./nexo111')({ ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken(), steamAchievements, getAchDisk: () => achDisk, shotMode });
 require('./nexo110')({ ipcMain, getGames: () => games, getDb: () => db, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken() });
+ipcMain.handle('playing-now', () => { try { return ex.playing().map(id => { const g = games.find(x => x.id === id); return g ? { id, name: g.name, source: g.source } : null; }).filter(Boolean); } catch { return []; } });
 // Descargas en vivo (con --dllib <carpeta> se suma una biblioteca de prueba)
 const dlLibArg = shotMode ? process.argv.indexOf('--dllib') : -1;
 require('./nexo115')({ ipcMain, shell, getWin: () => win, steamInfo, extraLibs: dlLibArg > -1 ? [process.argv[dlLibArg + 1]] : [] });
