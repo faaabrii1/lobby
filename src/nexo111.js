@@ -245,12 +245,14 @@ module.exports = function nexo111(ctx) {
         const yStart = new Date(year, 0, 1).getTime() / 1000;
         const thisYear = list.filter(g => g.rtime_last_played >= yStart);
         const fav = list.slice().sort((a, b) => b.playtime_forever - a.playtime_forever)[0];
-        steam = { owned: list.length, playedThisYear: thisYear.length, foreverMin: list.reduce((a, g) => a + (g.playtime_forever || 0), 0), fav: fav ? { name: fav.name, min: fav.playtime_forever, appId: String(fav.appid) } : null };
+        const yearTop = thisYear.slice().sort((a, b) => b.playtime_forever - a.playtime_forever).slice(0, 10).map(g => ({ name: g.name, appId: String(g.appid), min: g.playtime_forever, recent: g.playtime_2weeks || 0, last: g.rtime_last_played * 1000 }));
+        steam = { yearTop, yearMin: thisYear.reduce((a, g) => a + (g.playtime_forever || 0), 0), recentMin: list.reduce((a, g) => a + (g.playtime_2weeks || 0), 0), owned: list.length, playedThisYear: thisYear.length, foreverMin: list.reduce((a, g) => a + (g.playtime_forever || 0), 0), fav: fav ? { name: fav.name, min: fav.playtime_forever, appId: String(fav.appid) } : null };
       }
     } catch {}
     let ach = null;
     try { const h = await hunter(false); if (h.status === 'ok') ach = { thisYear: h.thisYear, rarest: h.rare[0] || null, perfect: h.perfect.length }; } catch {}
-    return { year, since: db.trackSince || null, total, daysPlayed: played.length, bestStreak: best, bigDay, top, byMonth, byWeekday, gamesCount: Object.keys(byGame).length, steam, ach };
+    const dayList = played.map(k => [k, Object.values(db.days[k]).reduce((a, b) => a + b, 0)]);
+    return { dayList, year, since: db.trackSince || null, total, daysPlayed: played.length, bestStreak: best, bigDay, top, byMonth, byWeekday, gamesCount: Object.keys(byGame).length, steam, ach };
   });
   // Guardar la pantalla del resumen como imagen
   ipcMain.handle('save-shot', async (_e, name) => {

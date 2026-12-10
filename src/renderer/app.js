@@ -2457,7 +2457,7 @@ loadActivity = async function () {
   if (st.tab !== 'activity') return;
   const v = $('#activityView');
   const head = v.querySelector('.pane-head');
-  if (head && !$('#wrapBtn')) head.insertAdjacentHTML('beforeend', `<button class="btn btn-primary wrap-btn" id="wrapBtn">${I.spark}Tu ${new Date().getFullYear()}</button>`);
+  if (head && !$('#wrapBtn')) head.insertAdjacentHTML('beforeend', `<button class="btn btn-primary wrap-btn" id="wrapBtn">${I.replay}Replay ${new Date().getFullYear()}</button>`);
   const news = [...v.querySelectorAll('.sec-title')].find(h => /Novedades/.test(h.textContent));
   if (!$('#huntBox')) {
     const html = `<h3 class="sec-title">Cazador de logros<span>Lo que tenés más cerca de completar en Steam</span><button class="link" id="huntRefresh">Actualizar</button></h3><div id="huntBox"></div>`;
@@ -2573,7 +2573,7 @@ padPress = function (btn) {
   return _padPress111(btn);
 };
 // En diciembre, la primera vez que abrís Actividad te ofrece el resumen
-setTimeout(() => { if (new Date().getMonth() === 11 && !localStorage.getItem('wrap-' + new Date().getFullYear())) { localStorage.setItem('wrap-' + new Date().getFullYear(), '1'); toast(`Ya está tu resumen de ${new Date().getFullYear()}: Actividad → Tu ${new Date().getFullYear()}`, I.spark); } }, 8000);
+setTimeout(() => { if (new Date().getMonth() === 11 && !localStorage.getItem('wrap-' + new Date().getFullYear())) { localStorage.setItem('wrap-' + new Date().getFullYear(), '1'); toast(`Ya está tu Replay ${new Date().getFullYear()}: entrá a Actividad para verlo`, I.spark); } }, 8000);
 
 /* ---------- Interruptor "Game Pass": si lo tenés, la tienda te muestra lo que ya está incluido ---------- */
 function xitemHTML_gp(x, i) {
@@ -3336,3 +3336,469 @@ renderStore = function () {
   _renderStore1134();
   if (calm) $('#main').scrollTop = y;
 };
+
+
+/* ================= Nexo 1.14: "Replay", el resumen del año ================= */
+I.flame = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/></svg>';
+I.replay = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+I.arrowR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+const rec = { open: false, i: 0, slides: [], d: null, raf: 0, parts: [], quizDone: false };
+const RNAME = 'Replay';
+const hh = m => Math.round(m / 60);
+const fmtHours = m => m < 60 ? `${m} min` : `${hh(m).toLocaleString('es-AR')} h`;
+
+/* ---------- Los datos: lo que midió Nexo + lo que sabe Steam ---------- */
+function recData(y) {
+  const year = y.year, y0 = new Date(year, 0, 1).getTime();
+  const map = new Map();
+  const add = (id, name, min, cover) => {
+    if (!min || !name || /^dsx$/i.test(name)) return;
+    const k = normName(name) || id, cur = map.get(k);
+    if (!cur || min > cur.min) map.set(k, { id, name, min, cover: cover || (cur && cur.cover) });
+  };
+  for (const t of y.top || []) add(t.id, t.name, t.min, t.cover);
+  for (const t of (y.steam && y.steam.yearTop) || []) { const g = byId('steam-' + t.appId); add('steam-' + t.appId, t.name, t.min, g && g.cover); }
+  for (const g of st.games) if ((g.lastPlayed || 0) >= y0 && g.playtimeMin) add(g.id, g.name, g.playtimeMin, g.cover);
+  const top = [...map.values()].sort((a, b) => b.min - a.min).slice(0, 5);
+  for (const t of top) { const g = byId(t.id); t.cover = t.cover || (g && g.cover) || ''; t.hero = (g && (g.hero || g.cover)) || t.cover; }
+  const minutes = top.reduce((a, t) => a + t.min, 0) || y.total || 0;
+  const plats = {};
+  for (const g of st.games) plats[g.source] = (plats[g.source] || 0) + 1;
+  return { ...y, topGames: top, minutes, plats, libCount: st.games.length };
+}
+function archetype(d, genres) {
+  const share = d.topGames[0] && d.minutes ? d.topGames[0].min / d.minutes : 0;
+  const g = genres.join(' ');
+  const A = [
+    ['El Cazador de Trofeos', 'Un logro no se deja pasar. Si hay un trofeo escondido, vos lo encontrás.', d.ach && (d.ach.thisYear >= 40 || d.ach.perfect > 0)],
+    ['El Fiel', `${d.topGames[0] ? d.topGames[0].name : 'Tu juego'} es tu casa. Para qué cambiar si ya encontraste el tuyo.`, share > 0.5],
+    ['El Imparable', 'Días seguidos dándole sin parar. La palabra descanso no está en tu diccionario.', d.bestStreak >= 7],
+    ['Pura Acción', 'Tiros, explosiones y reflejos. Lo tuyo es la adrenalina.', /Acción|Disparos/.test(g)],
+    ['El Estratega', 'Pensás tres jugadas adelante. Cada partida es un plan.', /Estrategia/.test(g)],
+    ['El Aventurero', 'Mundos enormes, historias largas, y vos en el medio de todo.', /Rol|Aventura/.test(g)],
+    ['El Constructor', 'Si se puede construir, lo construís. Y si se puede romper, también.', /Simulación/.test(g)],
+    ['El Explorador', 'Probaste de todo un poco. Tu biblioteca es un mapa sin terminar.', d.libCount >= 15],
+  ];
+  const hit = A.find(a => a[2]) || A[A.length - 1];
+  return { pool: A.map(a => a[0]), name: hit[0], text: hit[1] };
+}
+
+/* ---------- Papelitos y chispas (en blanco y negro, como el resto) ---------- */
+function recFX() {
+  const cv = $('#recFx'); if (!cv) return;
+  const ctx = cv.getContext('2d'), dpr = devicePixelRatio;
+  const size = () => { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; };
+  size();
+  let last = performance.now();
+  const loop = now => {
+    if (!rec.open) return;
+    if (cv.width !== innerWidth * dpr) size();
+    const dt = Math.min(48, now - last) / 16.7; last = now;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const floor = cv.height - 30 * dpr;
+    rec.parts = rec.parts.filter(p => p.life > 0);
+    for (const p of rec.parts) {
+      p.vy += (p.g ?? 0.25) * dt; p.vx *= 0.99; p.x += p.vx * dt * dpr; p.y += p.vy * dt * dpr; p.rot += p.vr * dt; p.life -= dt;
+      if (p.bounce && p.y > floor) { p.y = floor; p.vy *= -0.4; p.vx *= 0.8; p.vr *= 0.6; }
+      ctx.save(); ctx.globalAlpha = Math.min(1, p.life / 30); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c;
+      const s = p.s * dpr;
+      if (p.shape === 'rect') ctx.fillRect(-s / 2, -s / 5, s, s / 2.5);
+      else if (p.shape === 'trophy') { ctx.font = `${s * 2}px "Segoe UI Emoji"`; ctx.textAlign = 'center'; ctx.fillText('🏆', 0, 0); }
+      else if (p.shape === 'star') { ctx.beginPath(); for (let k = 0; k < 8; k++) { const r = k % 2 ? s / 5 : s; ctx.lineTo(Math.cos(k * Math.PI / 4) * r, Math.sin(k * Math.PI / 4) * r); } ctx.fill(); }
+      else { ctx.beginPath(); ctx.arc(0, 0, s / 2.4, 0, 7); ctx.fill(); }
+      ctx.restore();
+    }
+    rec.raf = requestAnimationFrame(loop);
+  };
+  cancelAnimationFrame(rec.raf); rec.raf = requestAnimationFrame(loop);
+}
+const BW = ['#0b0b0b', '#ffffff', '#0b0b0b', '#ffffff', '#0b0b0b'];
+function burst(x, y, n = 120, opt = {}) {
+  if (reduced()) n = Math.min(n, 16);
+  const cols = opt.colors || BW;
+  for (let i = 0; i < n; i++) {
+    const a = opt.up ? -Math.PI / 2 + (Math.random() - .5) * 1.7 : Math.random() * Math.PI * 2, v = (opt.v || 10) * (0.35 + Math.random());
+    rec.parts.push({ x: x * devicePixelRatio, y: y * devicePixelRatio, vx: Math.cos(a) * v, vy: Math.sin(a) * v - (opt.lift || 3), rot: Math.random() * 6, vr: (Math.random() - .5) * .35,
+      s: opt.s || 7 + Math.random() * 9, c: cols[i % cols.length], life: 90 + Math.random() * 80, shape: opt.shape || (i % 4 ? 'rect' : 'circle'), g: opt.g });
+  }
+}
+const center = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+// Texto que entra de a una línea, con demora según --d
+const rv = (d, html, tag = 'div', cls = '') => `<${tag} class="rv ${cls}" style="--d:${d}">${html}</${tag}>`;
+
+/* ---------- Las pantallas ---------- */
+function recSlides(d, arch) {
+  const t1 = d.topGames[0], year = d.year, S = [];
+  // 0 · Portada: el logo gigante
+  S.push({ html: `<div class="rs-intro">
+      <h1 class="r-logo" aria-label="${year} ${RNAME}"><span class="r-mark">${I.replay}</span>${String(year).split('').map((c, i) => `<span class="ch" style="--i:${i}">${c}</span>`).join('')}${RNAME.toUpperCase().split('').map((c, i) => `<span class="ch w" style="--i:${i + 4}">${c}</span>`).join('')}</h1>
+      ${rv(9, 'Tu año en Nexo, jugada por jugada.', 'p', 'r-lede')}
+      <div class="r-load"><i></i></div>
+      <button class="r-pill r-start" data-rgo="1">Empezar${I.arrowR}</button></div>`,
+    enter: el => { el.classList.remove('loaded'); setTimeout(() => el.classList.add('loaded'), reduced() ? 0 : 1700); } });
+
+  // 1 · Horas, con números que giran como un rodillo
+  const useH = d.minutes >= 60, big = useH ? hh(d.minutes) : d.minutes;
+  const CMP = [
+    [Math.round(d.minutes / 120), 'películas enteras'], [Math.round(d.minutes / 95), 'partidos de fútbol'], [Math.round(d.minutes / 3), 'canciones al hilo'],
+    [Math.round(d.minutes / 25), 'capítulos de una serie'], [Math.round(d.minutes / 720), 'vuelos a Madrid'], [Math.round(d.minutes / 1440 * 10) / 10, 'días sin dormir']].filter(c => c[0] >= 1);
+  S.push({ html: `<div class="rs-hours">
+      ${rv(0, `Este año jugaste`, 'p', 'r-kick')}
+      <div class="r-num" aria-label="${big}">${String(big).split('').map(() => `<span class="r-reel"><span>${'01234567890123456789'.split('').map(n => `<b>${n}</b>`).join('')}</span></span>`).join('')}<em class="rv" style="--d:3">${useH ? 'horas' : 'minutos'}</em></div>
+      ${CMP.length ? `<div class="r-cmp rv" style="--d:5"><p>Eso es como ver</p><div class="r-cmp-v" id="rCmp"><b>${CMP[0][0].toLocaleString('es-AR')}</b> ${CMP[0][1]}</div>
+        ${CMP.length > 1 ? `<button class="r-link" id="rCmpNext">${I.replay}Otra comparación</button>` : ''}</div>` : ''}</div>`,
+    enter: el => {
+      el.querySelectorAll('.r-reel').forEach((r, k) => {
+        const n = Number(String(big)[k]), inner = r.firstElementChild;
+        inner.style.transition = 'none'; inner.style.transform = 'translateY(0)';
+        setTimeout(() => { inner.style.transition = reduced() ? 'none' : `transform ${1.5 + k * .4}s cubic-bezier(.15,.85,.2,1.04)`; inner.style.transform = `translateY(-${(10 + n) * 5}%)`; }, 60);
+      });
+      let ci = 0; const nx = el.querySelector('#rCmpNext');
+      if (nx) nx.onclick = e => {
+        ci = (ci + 1) % CMP.length; const v = el.querySelector('#rCmp');
+        v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
+        v.innerHTML = `<b>${CMP[ci][0].toLocaleString('es-AR')}</b> ${CMP[ci][1]}`;
+        burst(...center(e.currentTarget), 24, { v: 6, shape: 'star' });
+      };
+    } });
+
+  if (t1) {
+    // 2 · Adiviná tu número 1
+    const others = d.topGames.slice(1, 3).map(t => t.name);
+    for (const g of st.games) { if (others.length >= 2) break; if (g.name !== t1.name && !others.includes(g.name)) others.push(g.name); }
+    const opts = [t1.name, ...others].sort(() => Math.random() - .5);
+    S.push({ html: `<div class="rs-quiz">
+        ${rv(0, 'Antes de seguir', 'p', 'r-kick')}
+        ${rv(1, '¿Cuál fue tu juego más jugado?', 'h2', 'r-h')}
+        <div class="r-opts">${opts.map((n, i) => `<button class="r-opt rv" data-ropt="${esc(n)}" style="--d:${3 + i}"><span class="r-opt-l">${'ABC'[i]}</span><span class="r-opt-n">${esc(n)}</span>${I.arrowR}</button>`).join('')}</div>
+        <p class="r-msg" id="rQuizMsg"></p></div>`,
+      enter: el => {
+        el.querySelectorAll('[data-ropt]').forEach(b => b.onclick = () => {
+          if (rec.quizDone || b.disabled) return;
+          const msg = el.querySelector('#rQuizMsg');
+          if (b.dataset.ropt === t1.name) {
+            rec.quizDone = true; b.classList.add('right'); el.querySelectorAll('.r-opt:not(.right)').forEach(o => o.classList.add('dim'));
+            msg.textContent = '¡Exacto! Te conocés bien.'; burst(...center(b), 170);
+            setTimeout(() => rec.slideEl === el && recGo(rec.i + 1), 1500);
+          } else {
+            b.classList.remove('wrong'); void b.offsetWidth; b.classList.add('wrong'); b.disabled = true;
+            msg.textContent = ['Nop. Probá otra vez.', 'Tampoco… te queda una.'][el.querySelectorAll('.r-opt.wrong').length - 1] || 'Casi.';
+          }
+        });
+      } });
+
+    // 3 · Tu juego del año: carta que se inclina con el mouse
+    S.push({ html: `<div class="rs-reveal">
+        <div class="r-card" id="rCard"><div class="r-card-in">${t1.cover ? `<img src="${esc(t1.cover)}" alt="">` : `<div class="r-card-ph">${esc(t1.name[0])}</div>`}<div class="r-glare"></div></div></div>
+        <div class="r-reveal-t">
+          ${rv(1, 'Tu juego del año', 'p', 'r-kick')}
+          ${rv(2, esc(t1.name), 'h2', 'r-name')}
+          ${rv(4, `<b>${fmtHours(t1.min)}</b>${d.minutes ? ` · el ${Math.round(t1.min / d.minutes * 100)}% de todo lo que jugaste` : ''}`, 'p', 'r-sub')}
+          ${rv(6, 'Mové el mouse sobre la carta, o tocala', 'p', 'r-hint')}
+        </div></div>`,
+      enter: el => {
+        const card = el.querySelector('#rCard');
+        el.onmousemove = e => { const r = card.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, yy = (e.clientY - r.top) / r.height - .5; card.style.setProperty('--rx', `${-yy * 18}deg`); card.style.setProperty('--ry', `${x * 22}deg`); card.style.setProperty('--gx', `${(x + .5) * 100}%`); card.style.setProperty('--gy', `${(yy + .5) * 100}%`); };
+        el.onmouseleave = () => { card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); };
+        card.onclick = () => { card.classList.remove('spin'); void card.offsetWidth; card.classList.add('spin'); burst(...center(card), 90, { shape: 'star' }); };
+        setTimeout(() => { if (rec.slideEl === el) burst(...center(card), 150); }, reduced() ? 0 : 1000);
+      } });
+  }
+
+  // 4 · El ranking: tus 5 más jugados corren una carrera
+  if (d.topGames.length > 1) {
+    const max = d.topGames[0].min;
+    S.push({ html: `<div class="rs-race">
+        <div class="r-race-h">${rv(0, 'Tu top del año', 'p', 'r-kick')}${rv(1, 'Los que más jugaste', 'h2', 'r-h')}</div>
+        <ol class="r-rank">${d.topGames.map((t, i) => `<li class="rv" style="--d:${2 + i}"><span class="r-rank-n">${i + 1}</span>
+          ${t.cover ? `<img src="${esc(t.cover)}" alt="">` : '<span class="r-rank-ph"></span>'}
+          <div class="r-rank-m"><b>${esc(t.name)}</b><span class="r-track"><i data-w="${Math.max(6, t.min / max * 100)}"></i></span></div>
+          <em data-rc="${t.min}">0 min</em></li>`).join('')}</ol>
+        <button class="r-link rv" style="--d:8" id="rRace">${I.replay}Correr de nuevo</button></div>`,
+      enter: el => {
+        const run = () => {
+          el.querySelectorAll('.r-track i').forEach(b => { b.style.transition = 'none'; b.style.width = '0%'; });
+          el.querySelectorAll('.r-rank li').forEach(l => l.classList.remove('win'));
+          el.querySelectorAll('[data-rc]').forEach(c => { c.textContent = '0 min'; });
+          setTimeout(() => {
+            el.querySelectorAll('.r-track i').forEach((b, i) => { b.style.transition = `width ${1.5 + i * .25}s cubic-bezier(.3,.8,.2,1)`; b.style.width = b.dataset.w + '%'; });
+            el.querySelectorAll('[data-rc]').forEach((c, i) => countTo(c, Number(c.dataset.rc), 1500 + i * 250, fmtHours));
+            setTimeout(() => { const w = el.querySelector('.r-rank li'); if (w && rec.slideEl === el) { w.classList.add('win'); burst(...center(w.querySelector('em')), 70, { up: true }); } }, reduced() ? 0 : 1600);
+          }, 450);
+        };
+        el.querySelector('#rRace').onclick = run; run();
+      } });
+  }
+
+  // 5 · Tu biblioteca como un sistema solar
+  const plats = Object.entries(d.plats).sort((a, b) => b[1] - a[1]);
+  S.push({ html: `<div class="rs-orbit">
+      <div class="r-orbit-t">
+        ${rv(0, 'Tu galaxia', 'p', 'r-kick')}
+        ${rv(1, `${d.libCount} juegos`, 'h2', 'r-h r-h-xl')}
+        ${rv(2, `repartidos en ${plats.length} ${plats.length === 1 ? 'plataforma' : 'plataformas'}`, 'p', 'r-sub')}
+        <p class="r-sub r-planet-info rv" style="--d:4" id="rPlanet">Tocá un planeta</p>
+      </div>
+      <div class="r-sys"><div class="r-sun">${d.libCount}</div>
+        ${plats.map(([k, n], i) => `<div class="r-ring" style="--r:${88 + i * 46}px;--t:${16 + i * 8}s;--d:${-i * 3.3}s"><button class="r-planet" data-rplanet="${esc(STORES[k] ? STORES[k].name : k)}|${n}" style="--s:${36 + Math.min(26, n * 2.5)}px" aria-label="${esc(STORES[k] ? STORES[k].name : k)}">${STORES[k] && STORES[k].logo ? storeLogo(k) : I.plus}</button></div>`).join('')}
+      </div></div>`,
+    enter: el => {
+      el.querySelectorAll('[data-rplanet]').forEach(p => p.onclick = () => {
+        const [n, c] = p.dataset.rplanet.split('|');
+        const info = el.querySelector('#rPlanet'); info.classList.remove('pop'); void info.offsetWidth; info.classList.add('pop');
+        info.innerHTML = `<b>${esc(n)}</b>: ${c} ${c === '1' ? 'juego' : 'juegos'}`;
+        burst(...center(p), 26, { v: 5, shape: 'star', g: 0.02 });
+      });
+    } });
+
+  // 6 · Calendario: los días que jugaste
+  if (d.dayList && d.dayList.length) {
+    const played = new Map(d.dayList), start = new Date(year, 0, 1), cells = [];
+    // Un solo SVG: una columna por semana, una fila por día
+    let cols = 0;
+    for (let t = start.getTime(), k = start.getDay(); new Date(t).getFullYear() === year; t += 864e5, k++) {
+      const dt = new Date(t), key = `${year}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`, m = played.get(key) || 0;
+      const x = Math.floor(k / 7) * 15, y = (k % 7) * 15; cols = Math.floor(k / 7) + 1;
+      cells.push(`<rect x="${x}" y="${y}" width="12" height="12" rx="3" class="${m ? 'p' + Math.min(4, Math.ceil(m / 60)) : ''}"><title>${dt.getDate()} de ${MONTHS[dt.getMonth()]}${m ? ': ' + fmtHours(m) : ''}</title></rect>`);
+    }
+    const wd = d.byWeekday.indexOf(Math.max(...d.byWeekday)), bd = d.bigDay && new Date(d.bigDay.day + 'T12:00');
+    S.push({ html: `<div class="rs-cal">
+        ${rv(0, 'Tu año, día por día', 'p', 'r-kick')}
+        ${rv(1, `${d.daysPlayed} ${d.daysPlayed === 1 ? 'día jugado' : 'días jugados'}`, 'h2', 'r-h r-h-xl')}
+        <svg class="r-heat" viewBox="0 0 ${cols * 15 - 3} 102" style="width:${cols * 15 - 3}px;height:auto;aspect-ratio:${cols * 15 - 3}/102">${cells.join('')}</svg>
+        <div class="r-facts">
+          ${bd ? rv(5, `<small>Tu día más largo</small><b>${bd.getDate()} de ${MONTHS[bd.getMonth()]}</b><span>${fmtHours(d.bigDay.min)} seguidas</span>`) : ''}
+          ${Math.max(...d.byWeekday) ? rv(6, `<small>Tu día favorito</small><b>Los ${WEEKDAYS[wd]}</b><span>ahí jugás más</span>`) : ''}
+          ${d.since ? rv(7, `<small>Nexo cuenta desde</small><b>${new Date(d.since).getDate()} de ${MONTHS[new Date(d.since).getMonth()]}</b><span>el año que viene, lleno</span>`) : ''}
+        </div></div>`,
+      enter: el => { el.querySelectorAll('.r-heat rect[class^="p"]').forEach(c => { c.onclick = () => burst(...center(c), 22, { v: 4 }); }); } });
+  }
+
+  // 7 · Racha: tocá la llama para avivarla
+  S.push({ html: `<div class="rs-streak">
+      ${rv(0, 'Tu mejor racha', 'p', 'r-kick')}
+      <button class="r-flame" id="rFire" aria-label="Avivar la llama">${I.flame}</button>
+      <div class="r-streak-n"><b data-count="${d.bestStreak}">0</b><span class="rv" style="--d:3">${d.bestStreak === 1 ? 'día' : 'días'}<br>seguidos</span></div>
+      ${rv(5, d.bestStreak >= 7 ? 'Una semana entera sin soltar el joystick.' : d.bestStreak >= 3 ? 'Ritmo constante. Bien ahí.' : 'Arrancaste tranqui. El 2027 es tuyo.', 'p', 'r-sub')}
+      ${rv(6, 'Tocá la llama para avivarla', 'p', 'r-hint')}</div>`,
+    enter: el => {
+      countTo(el.querySelector('[data-count]'), d.bestStreak, 1200);
+      const f = el.querySelector('#rFire'); let heat = 0;
+      f.onclick = () => { heat = Math.min(6, heat + 1); f.style.setProperty('--heat', heat); burst(...center(f), 36, { up: true, v: 9, s: 5, g: -0.04, shape: 'circle' }); clearTimeout(f._t); f._t = setTimeout(() => { heat = 0; f.style.setProperty('--heat', 0); }, 1800); };
+    } });
+
+  // 8 · Logros
+  if (d.ach) {
+    const r = d.ach.rarest;
+    S.push({ html: `<div class="rs-ach">
+        <div class="r-ach-l">${rv(0, 'Vitrina de logros', 'p', 'r-kick')}
+          <div class="r-ach-n"><b data-count="${d.ach.thisYear}">0</b></div>
+          ${rv(2, `logros este año${d.ach.perfect ? `, y ${d.ach.perfect === 1 ? 'un juego' : d.ach.perfect + ' juegos'} al 100%` : ''}`, 'p', 'r-sub')}
+          <button class="r-link rv" style="--d:6" id="rRain">🏆 Que lluevan trofeos</button></div>
+        ${r ? `<div class="r-rare rv" style="--d:3"><div class="r-rare-i"><img src="${esc(r.icon)}" alt=""><i class="r-shine"></i></div><small>Tu logro más raro</small><b>${esc(r.name)}</b><span>${esc(r.game)}</span><em>Solo el ${String(r.percent).replace('.', ',')}% lo tiene</em></div>` : ''}</div>`,
+      enter: el => {
+        countTo(el.querySelector('[data-count]'), d.ach.thisYear, 1500);
+        const rain = () => { const n = Math.min(40, Math.max(8, d.ach.thisYear)); for (let k = 0; k < n; k++) setTimeout(() => rec.open && rec.slideEl === el && rec.parts.push({ x: Math.random() * innerWidth * devicePixelRatio, y: -40, vx: (Math.random() - .5) * 2, vy: 2 + Math.random() * 3, rot: Math.random(), vr: (Math.random() - .5) * .1, s: 14 + Math.random() * 10, c: '#fff', life: 260, shape: 'trophy', g: .3, bounce: true }), k * 70); };
+        el.querySelector('#rRain').onclick = rain; setTimeout(() => rec.slideEl === el && rain(), reduced() ? 0 : 700);
+      } });
+  }
+
+  // 9 · Tu clase de gamer: una ruleta de nombres
+  S.push({ html: `<div class="rs-arch">
+      ${rv(0, 'Según cómo jugaste', 'p', 'r-kick')}
+      ${rv(1, 'Tu clase de gamer es', 'h2', 'r-h')}
+      <div class="r-roll rv" style="--d:2"><div class="r-roll-list" id="rArchList">${[...arch.pool, ...arch.pool, ...arch.pool].map(n => `<b>${esc(n)}</b>`).join('')}</div></div>
+      <p class="r-sub r-arch-t" id="rArchT"></p>
+      <button class="r-pill rv" style="--d:3" id="rSpin">Girar la ruleta${I.arrowR}</button></div>`,
+    enter: el => {
+      const list = el.querySelector('#rArchList'), txt = el.querySelector('#rArchT'), btn = el.querySelector('#rSpin');
+      const idx = arch.pool.indexOf(arch.name) + arch.pool.length * 2;
+      list.style.transition = 'none'; list.style.transform = 'translateY(0)'; txt.textContent = ''; el.classList.remove('landed');
+      btn.onclick = () => {
+        const H = list.firstElementChild.offsetHeight;
+        btn.disabled = true; el.classList.remove('landed'); list.style.transition = 'none'; list.style.transform = 'translateY(0)'; void list.offsetWidth;
+        list.style.transition = reduced() ? 'none' : 'transform 2.8s cubic-bezier(.12,.72,.12,1.02)'; list.style.transform = `translateY(-${idx * H}px)`;
+        setTimeout(() => { el.classList.add('landed'); txt.textContent = arch.text; burst(...center(list), 160); btn.disabled = false; btn.innerHTML = `Girar otra vez${I.replay}`; }, reduced() ? 50 : 2850);
+      };
+    } });
+
+  // 10 · La tarjeta final, para guardar
+  S.push({ html: `<div class="rs-final">
+      <div class="r-poster" id="rPoster">
+        <div class="r-poster-logo"><span class="r-mark">${I.replay}</span>${year}${RNAME.toUpperCase()}</div>
+        ${t1 && t1.hero ? `<div class="r-poster-hero"><img src="${esc(t1.hero)}" alt=""></div>` : ''}
+        <div class="r-poster-cols">
+          <div><small>Top juegos</small><ol>${d.topGames.slice(0, 5).map(t => `<li>${esc(t.name)}</li>`).join('')}</ol></div>
+          <div><small>Clase</small><p>${esc(arch.name)}</p></div>
+        </div>
+        <div class="r-poster-stats">
+          <div><small>Horas</small><b>${hh(d.minutes).toLocaleString('es-AR')}</b></div>
+          <div><small>Juegos</small><b>${d.libCount}</b></div>
+          <div><small>Logros</small><b>${d.ach ? d.ach.thisYear : 0}</b></div>
+          <div><small>Racha</small><b>${d.bestStreak}</b></div>
+        </div>
+        <div class="r-poster-foot">nexo · ${year}</div>
+      </div>
+      <div class="r-final-act">
+        ${rv(1, 'Eso fue tu año.', 'h2', 'r-h')}
+        ${rv(2, 'Guardá la tarjeta y mostrásela a tus amigos.', 'p', 'r-sub')}
+        <div class="r-final-btns rv" style="--d:3"><button class="r-pill" id="rSave">${I.download}Guardar imagen</button><button class="r-link" id="rAgain">${I.replay}Ver de nuevo</button><button class="r-link" id="rEnd">Cerrar</button></div>
+      </div></div>`,
+    enter: el => { setTimeout(() => { if (rec.slideEl !== el) return; burst(...center(el.querySelector('#rPoster')), 200, { up: true, v: 13 }); }, reduced() ? 0 : 800); } });
+  return S;
+}
+function countTo(el, n, ms = 1200, fmt = v => v.toLocaleString('es-AR')) {
+  if (!el) return; if (reduced()) { el.textContent = fmt(n); return; }
+  const t0 = performance.now();
+  const step = () => { const p = Math.min(1, (performance.now() - t0) / ms), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(Math.round(n * e)); if (p < 1 && rec.open) setTimeout(step, 16); };
+  setTimeout(step, 16);
+}
+
+/* ---------- Fondo: degradado holográfico que fluye (WebGL) ---------- */
+const hex3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+// Cuatro colores por pantalla; el fondo pasa suavemente de una mezcla a la otra
+const REC_PAL = [
+  ['#4dffa6', '#8ab8ff', '#d7c4ff', '#ff6a4d'],
+  ['#7fe3ff', '#b9a6ff', '#4dffa6', '#e6f7ff'],
+  ['#ffb36b', '#ff7aa8', '#ffe27a', '#c9a6ff'],
+  ['#ffe27a', '#ff9e5e', '#fff3c4', '#9effc8'],
+  ['#9effc8', '#d4ff6b', '#6bf0ff', '#b6c8ff'],
+  ['#b6a6ff', '#7fd8ff', '#ff9edb', '#e3dcff'],
+  ['#ff9edb', '#ffc4a6', '#ff6b9a', '#d7c4ff'],
+  ['#ff8a5c', '#ffd36b', '#ff5c8a', '#ffe8c4'],
+  ['#ffe27a', '#9effc8', '#fff3c4', '#ffb36b'],
+  ['#8ab8ff', '#4dffa6', '#d7c4ff', '#7fe3ff'],
+  ['#4dffa6', '#8ab8ff', '#d7c4ff', '#ff6a4d'],
+].map(p => p.map(hex3));
+const recGL = { cur: REC_PAL[0].map(c => c.slice()), target: REC_PAL[0], surge: 0, raf: 0 };
+function startRecGL() {
+  const cv = $('#recGL'); if (!cv) return;
+  const gl = cv.getContext('webgl', { antialias: false, preserveDrawingBuffer: true }); if (!gl) return;
+  const vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  const fs = `precision mediump float;uniform vec2 u_r;uniform float u_t;uniform vec3 u_c[4];
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<3;i++){v+=a*n(p);p=p*1.9+vec2(3.1,7.7);a*=.5;}return v;}
+vec3 pal(float x){x=fract(x)*4.;return x<1.?mix(u_c[0],u_c[1],smoothstep(0.,1.,x)):x<2.?mix(u_c[1],u_c[2],smoothstep(1.,2.,x)):x<3.?mix(u_c[2],u_c[3],smoothstep(2.,3.,x)):mix(u_c[3],u_c[0],smoothstep(3.,4.,x));}
+void main(){vec2 st=gl_FragCoord.xy/u_r;vec2 uv=st*vec2(u_r.x/u_r.y,1.)*.85;float t=u_t*.035;
+vec2 q=vec2(fbm(uv+vec2(0.,t)),fbm(uv+vec2(5.2,1.3)-t));
+vec2 r=vec2(fbm(uv+2.2*q+vec2(1.7,9.2)+t*.7),fbm(uv+2.2*q+vec2(8.3,2.8)-t*.6));
+float f=fbm(uv+2.4*r);
+vec3 col=pal(f*1.7+r.x*.8+t*.25);
+float band=sin((f+r.y)*9.+t*2.)*.5+.5;
+col+=pow(band,8.)*.22;
+float dark=smoothstep(.55,.85,q.y*.9+r.x*.5)*smoothstep(.15,.75,length(st-.5));
+col=mix(col,col*vec3(.22,.12,.14),dark*.8);
+col*=1.02-.18*length(st-.5);
+col+=(h(gl_FragCoord.xy+fract(u_t*.37)*91.)-.5)*.025;
+gl_FragColor=vec4(col,1.);}`;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { cv.remove(); return; }
+  gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const uR = gl.getUniformLocation(pr, 'u_r'), uT = gl.getUniformLocation(pr, 'u_t'), uC = gl.getUniformLocation(pr, 'u_c');
+  // Es un degradado suave: alcanza con dibujarlo a un tercio de la resolución y estirarlo
+  const size = () => { cv.width = Math.max(2, Math.round(innerWidth / 3)); cv.height = Math.max(2, Math.round(innerHeight / 3)); gl.viewport(0, 0, cv.width, cv.height); };
+  size();
+  let time = Math.random() * 60, last = performance.now();
+  const frame = now => {
+    if (!rec.open) return;
+    if (cv.width !== Math.max(2, Math.round(innerWidth / 3))) size();
+    const dt = Math.min(50, now - last) / 1000; last = now;
+    recGL.surge *= 0.95;
+    time += dt * (reduced() ? 0.15 : 1 + recGL.surge * 10);
+    for (let i = 0; i < 4; i++) for (let k = 0; k < 3; k++) recGL.cur[i][k] += (recGL.target[i][k] - recGL.cur[i][k]) * 0.04;
+    gl.uniform2f(uR, cv.width, cv.height); gl.uniform1f(uT, time); gl.uniform3fv(uC, new Float32Array(recGL.cur.flat()));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    recGL.raf = requestAnimationFrame(frame);
+  };
+  cancelAnimationFrame(recGL.raf); recGL.raf = requestAnimationFrame(frame);
+}
+
+/* ---------- Abrir, moverse y cerrar ---------- */
+async function openRec() {
+  if (rec.open) return;
+  rec.open = true; rec.i = 0; rec.quizDone = false; rec.parts = []; rec.slides = [];
+  const el = document.createElement('div'); el.id = 'rec'; el.className = 'rec';
+  el.innerHTML = `<canvas id="recGL"></canvas><canvas id="recFx"></canvas>
+    <div class="rec-stage"><div class="rec-wait"><span class="r-mark">${I.replay}</span><p>Rebobinando tu año…</p></div></div>
+    <button class="rec-close" id="rEndX" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+  document.body.appendChild(el);
+  recGL.cur = REC_PAL[0].map(c => c.slice()); recGL.target = REC_PAL[0];
+  startRecGL(); recFX();
+  setTimeout(() => el.classList.add('in'), 20);
+  const y = await api.yearSummary().catch(() => null);
+  if (!rec.open) return;
+  if (!y) { el.querySelector('.rec-stage').innerHTML = '<div class="rec-wait"><p>No pudimos cargar tu año. Probá de nuevo en un rato.</p><button class="r-pill" id="rEnd">Cerrar</button></div>'; return; }
+  const d = recData(y);
+  let genres = [];
+  try { const ids = d.topGames.map(t => /^steam-(\d+)$/.exec(t.id)).filter(Boolean).map(m => m[1]); if (ids.length) { const r = await api.steamGenres(ids); genres = Object.values(r).flatMap(v => normGenres(v.g)); } } catch {}
+  if (!rec.open) return;
+  rec.d = d; rec.slides = recSlides(d, archetype(d, genres));
+  el.querySelector('.rec-stage').innerHTML = `${rec.slides.map((s, i) => `<section class="rslide r${i}" data-ri="${i}">${s.html}</section>`).join('')}
+    <div class="rec-prog">${rec.slides.map((_, i) => `<i data-rjump="${i}" title="${i + 1}"><b></b></i>`).join('')}</div>
+    <button class="rec-nav prev" data-rgo="-1" aria-label="Anterior">${I.chevL}</button><button class="rec-nav next" data-rgo="1" aria-label="Siguiente">${I.chevR}</button>`;
+  recGo(0, true);
+}
+function recGo(i, first) {
+  const el = $('#rec'); if (!el || !rec.slides.length) return;
+  const n = Math.max(0, Math.min(rec.slides.length - 1, i)); if (n === rec.i && !first) return;
+  el.style.setProperty('--dir', n >= rec.i ? 1 : -1); rec.i = n;
+  el.querySelectorAll('.rslide').forEach((s, k) => { s.classList.toggle('on', k === n); s.classList.toggle('past', k < n); });
+  el.querySelectorAll('.rec-prog i').forEach((p, k) => { p.classList.toggle('done', k < n); p.classList.toggle('on', k === n); });
+  el.querySelector('.prev').disabled = n === 0; el.querySelector('.next').disabled = n === rec.slides.length - 1;
+  recGL.target = REC_PAL[n % REC_PAL.length];
+  if (!first) recGL.surge = 1; // el fondo acelera un instante en cada cambio
+  const s = el.querySelector(`.rslide[data-ri="${n}"]`); rec.slideEl = s; rec.parts = [];
+  s.querySelectorAll('[data-count]').forEach(c => { c.textContent = '0'; });
+  rec.slides[n].enter && rec.slides[n].enter(s);
+  if (pad.active) padFocus(s.querySelector('button:not([disabled])') || el.querySelector('.next:not([disabled])') || el.querySelector('#rEndX'));
+}
+function closeRec() {
+  const el = $('#rec'); if (!el) return;
+  rec.open = false; cancelAnimationFrame(rec.raf); cancelAnimationFrame(recGL.raf);
+  el.classList.remove('in'); el.classList.add('out'); setTimeout(() => el.remove(), 500);
+}
+async function saveRec() {
+  const el = $('#rec'); el.classList.add('shooting');
+  await new Promise(r => setTimeout(r, 150));
+  const f = await api.saveShot(`${RNAME} ${rec.d ? rec.d.year : ''}`);
+  el.classList.remove('shooting');
+  if (f) toast('Imagen guardada en Imágenes › Nexo', I.check);
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('#wrapBtn')) { e.stopImmediatePropagation(); return openRec(); }
+  if (!rec.open || !t.closest('#rec')) return;
+  // Solo se frenan los clics que maneja esto; los demás llegan a los botones de cada pantalla
+  const stop = fn => { e.stopImmediatePropagation(); fn(); };
+  if (t.closest('#rEnd, #rEndX')) return stop(closeRec);
+  if (t.closest('#rSave')) return stop(saveRec);
+  if (t.closest('#rAgain')) return stop(() => { rec.quizDone = false; recGo(0); });
+  const g = t.closest('[data-rgo]'); if (g) return stop(() => recGo(rec.i + Number(g.dataset.rgo)));
+  const j = t.closest('[data-rjump]'); if (j) return stop(() => recGo(Number(j.dataset.rjump)));
+}, true);
+addEventListener('keydown', e => {
+  if (!rec.open) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeRec(); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); recGo(rec.i + 1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); recGo(rec.i - 1); }
+}, true);
+addEventListener('wheel', e => { if (!rec.open || rec.wheelT > Date.now()) return; rec.wheelT = Date.now() + 700; recGo(rec.i + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
+// Mando
+const _padRoot114 = padRoot;
+padRoot = function () { return rec.open && $('#rec') ? $('#rec') : _padRoot114(); };
+const _padPress114 = padPress;
+padPress = function (btn) {
+  if (rec.open) {
+    if (btn === 1 || btn === 8) return closeRec();
+    if (btn === 5 || btn === 7) return recGo(rec.i + 1);
+    if (btn === 4 || btn === 6) return recGo(rec.i - 1);
+    if (btn === 0) { const el = document.activeElement; if (el && el.closest('#rec') && el.tagName === 'BUTTON') el.click(); else recGo(rec.i + 1); return; }
+    return _padPress114(btn); // la cruceta mueve entre los botones de la pantalla
+  }
+  return _padPress114(btn);
+};
+PAD_ATTRS.push('data-rgo', 'data-ropt', 'data-rplanet', 'data-rjump');
