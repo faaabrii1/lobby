@@ -162,20 +162,44 @@ module.exports = function more(ctx) {
   let webToken = null;
   async function steamToken() {
     if (webToken && Date.now() - webToken.at < 3600e3) return webToken.t;
+    const ses = steamSes();
+    let t = null;
+    // La consulta tiene que ir con la sesión de Steam guardada en Nexo (si no, Steam responde como si no hubieras entrado)
     try {
-      const r = await steamSes().fetch('https://store.steampowered.com/pointssummary/ajaxgetasyncconfig', { headers: { Accept: 'application/json' } });
-      const j = await r.json();
-      const t = j && j.data && j.data.webapi_token;
-      webToken = t ? { t, at: Date.now() } : null;
-      return t || null;
-    } catch { return null; }
+      const r = await ses.fetch('https://store.steampowered.com/pointssummary/ajaxgetasyncconfig', { headers: { Accept: 'application/json' }, credentials: 'include' });
+      const j = JSON.parse(await r.text());
+      t = j && j.data && j.data.webapi_token || null;
+    } catch {}
+    // Plan B: la página de puntos trae el mismo permiso escrito adentro
+    if (!t) {
+      try {
+        const html = await (await ses.fetch('https://store.steampowered.com/pointssummary/', { credentials: 'include' })).text();
+        t = tokenFromHtml(html);
+      } catch {}
+    }
+    webToken = t ? { t, at: Date.now() } : null;
+    return t;
+  }
+  function tokenFromHtml(html) {
+    const m = /data-loyalty_webapi_token="&quot;([A-Za-z0-9._-]+)&quot;"/.exec(html || '') || /webapi_token&quot;:&quot;([A-Za-z0-9._-]+)&quot;/.exec(html || '') || /"webapi_token":"([A-Za-z0-9._-]+)"/.exec(html || '');
+    return m ? m[1] : null;
+  }
+  // Lee el permiso desde la página que está abierta en la ventana de inicio de sesión
+  async function tokenFromWindow(w) {
+    try { return tokenFromHtml(await w.webContents.executeJavaScript('document.documentElement.outerHTML')); } catch { return null; }
   }
   ipcMain.handle('steam-session', async () => ({ connected: !!(await steamToken()) }));
   ipcMain.handle('steam-connect', () => new Promise(resolve => {
     const w = new BrowserWindow({ width: 520, height: 720, parent: getWin(), modal: true, title: 'Iniciá sesión en Steam', autoHideMenuBar: true,
       webPreferences: { partition: 'persist:steam', contextIsolation: true, sandbox: true } });
     let finished = false;
-    const check = async () => { if (finished) return; webToken = null; if (await steamToken()) { finished = true; w.close(); resolve({ ok: true }); } };
+    const check = async () => {
+      if (finished || w.isDestroyed()) return;
+      const fromPage = await tokenFromWindow(w);
+      if (fromPage) webToken = { t: fromPage, at: Date.now() }; else webToken = null;
+      if (finished || w.isDestroyed()) return;
+      if (fromPage || await steamToken()) { finished = true; steamSes().cookies.flushStore().catch(() => {}); w.close(); resolve({ ok: true }); }
+    };
     w.webContents.on('did-navigate', check);
     w.webContents.on('did-navigate-in-page', check);
     const iv = setInterval(check, 2500);
