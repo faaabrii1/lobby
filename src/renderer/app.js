@@ -3348,6 +3348,10 @@ const hh = m => Math.round(m / 60);
 const fmtHours = m => m < 60 ? `${m} min` : `${hh(m).toLocaleString('es-AR')} h`;
 
 /* ---------- Los datos: lo que midió Nexo + lo que sabe Steam ---------- */
+// Tapa de respaldo para juegos sin imagen: degradado holográfico con la inicial
+const phCover = (name = '') => { const h = [...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360; const L = esc((name.trim()[0] || '?').toUpperCase()); return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},90%,72%)"/><stop offset=".55" stop-color="hsl(${(h + 70) % 360},85%,70%)"/><stop offset="1" stop-color="hsl(${(h + 150) % 360},80%,66%)"/></linearGradient></defs><rect width="300" height="450" fill="url(#g)"/><text x="150" y="280" text-anchor="middle" font-family="Arial Black,Arial" font-weight="900" font-style="italic" font-size="200" fill="#0d0b0c">${L}</text></svg>`); };
+// Si una imagen del Replay no carga, se cambia por la tapa de respaldo
+document.addEventListener('error', e => { const im = e.target; if (im.tagName !== 'IMG' || !im.closest('#rec') || im.dataset.fb || im.classList.contains('r-emo')) return; im.dataset.fb = 1; const n = im.closest('li, button, .r-card, .r-tile'); im.src = phCover(n ? n.textContent.trim().replace(/^\d+\s*/, '') : ''); }, true);
 function recData(y) {
   const year = y.year, y0 = new Date(year, 0, 1).getTime();
   const map = new Map();
@@ -3360,7 +3364,9 @@ function recData(y) {
   for (const t of (y.steam && y.steam.yearTop) || []) { const g = byId('steam-' + t.appId); add('steam-' + t.appId, t.name, t.min, g && g.cover); }
   for (const g of st.games) if ((g.lastPlayed || 0) >= y0 && g.playtimeMin) add(g.id, g.name, g.playtimeMin, g.cover);
   const top = [...map.values()].sort((a, b) => b.min - a.min).slice(0, 5);
+  for (const t of top) { const sid = (/^steam-(\d+)$/.exec(t.id) || [])[1]; const g0 = byId(t.id); if (!t.cover && !(g0 && g0.cover) && sid) t.cover = `https://cdn.cloudflare.steamstatic.com/steam/apps/${sid}/library_600x900.jpg`; if (g0 && !g0.hero && sid) t.hero = `https://cdn.cloudflare.steamstatic.com/steam/apps/${sid}/library_hero.jpg`; }
   for (const t of top) { const g = byId(t.id); t.cover = t.cover || (g && g.cover) || ''; t.hero = (g && (g.hero || g.cover)) || t.cover; t.source = g ? g.source : (/^steam-/.test(t.id) ? 'steam' : ''); }
+  for (const t of top) { if (!t.cover) t.cover = phCover(t.name); if (!t.hero) t.hero = t.cover; }
   const minutes = top.reduce((a, t) => a + t.min, 0) || y.total || 0;
   const plats = {};
   for (const g of st.games) plats[g.source] = (plats[g.source] || 0) + 1;
@@ -3434,7 +3440,7 @@ const band = (items, o = {}) => {
 // spots: [izquierda %, arriba %, ancho en unidades, giro, profundidad para el paralaje]
 const floaters = (covers, spots) => `<div class="r-floats" aria-hidden="true">${covers.slice(0, spots.length).map((c, i) => { const [x, y, w, r, z] = spots[i]; return `<span class="r-float" style="left:${x}%;top:${y}%;--w:${w};--r:${r}deg;--z:${z};--fd:${(i * -1.7).toFixed(1)}s;--fi:${i}"><img src="${esc(c)}" alt=""></span>`; }).join('')}</div>`;
 const sticker = (html, cls = '', style = '') => `<span class="r-sticker ${cls}" style="${style}">${html}</span>`;
-const coverOf = name => { const t = rec.d && rec.d.topGames.find(x => x.name === name); if (t && t.cover) return t.cover; const g = st.games.find(x => x.name === name); return g ? g.cover || '' : ''; };
+const coverOf = name => { const t = rec.d && rec.d.topGames.find(x => x.name === name); if (t && t.cover) return t.cover; const g = st.games.find(x => x.name === name); return (g && g.cover) || phCover(name); };
 // Emojis 3D de Microsoft (Fluent Emoji, licencia MIT): se ven iguales en cualquier PC
 // Si pusiste tus propias imágenes en la carpeta de datos de Nexo (emoji/), se usan esas
 let REC_EMO = {};
@@ -3444,6 +3450,7 @@ const TROPHY_IMG = new Image(); TROPHY_IMG.src = 'emoji/trophy.png';
 const loadOwnEmoji = async () => { try { REC_EMO = (await api.emojiOwn()) || {}; TROPHY_IMG.src = emoSrc('trophy'); } catch { REC_EMO = {}; } };
 const CLASS_EMOJI = { 'El Cazador de Trofeos': 'trophy', 'El Fiel': 'heart', 'El Imparable': 'fire', 'Pura Acción': 'boom', 'El Estratega': 'brain', 'El Aventurero': 'dagger', 'El Constructor': 'brick', 'El Explorador': 'compass' };
 // Intervalos de cada pantalla: se limpian al cambiar de pantalla
+const tile = (icon, label, value, d) => `<div class="r-tile rv" style="--d:${d}">${icon}<small>${label}</small><b>${value}</b></div>`;
 const recEvery = (ms, fn) => { const id = setInterval(fn, ms); rec.timers.push(id); return id; };
 
 /* ---------- Las pantallas ---------- */
@@ -3474,7 +3481,6 @@ function recSlides(d, arch) {
       ${CMP.length ? `<div class="r-cmp rv" style="--d:5">
         <span class="r-cmp-ico" id="rCmpIco">${emo(CMP[0][0])}</span>
         <p>Eso es como ver</p><div class="r-cmp-v" id="rCmp"><b>${CMP[0][1].toLocaleString('es-AR')}</b> ${CMP[0][2]}</div>
-        <div class="r-icons" id="rIcons">${iconsHTML(CMP[0])}</div>
         ${CMP.length > 1 ? `<button class="r-pill r-pill-w" id="rCmpNext">${I.replay}Otra comparación</button>` : ''}</div>` : ''}</div>
       ${band(names.length ? names : ['Replay'], { light: true, rot: 2, b: '4%', sp: 45 })}`,
     enter: el => {
@@ -3488,9 +3494,9 @@ function recSlides(d, arch) {
       let ci = 0; const nx = el.querySelector('#rCmpNext');
       if (nx) nx.onclick = e => {
         ci = (ci + 1) % CMP.length; const c = CMP[ci];
-        const v = el.querySelector('#rCmp'), ico = el.querySelector('#rCmpIco'), ic = el.querySelector('#rIcons');
-        [v, ico, ic].forEach(x => { x.classList.remove('pop'); void x.offsetWidth; x.classList.add('pop'); });
-        v.innerHTML = `<b>${c[1].toLocaleString('es-AR')}</b> ${c[2]}`; ico.innerHTML = emo(c[0]); ic.innerHTML = iconsHTML(c);
+        const v = el.querySelector('#rCmp'), ico = el.querySelector('#rCmpIco');
+        [v, ico].forEach(x => { x.classList.remove('pop'); void x.offsetWidth; x.classList.add('pop'); });
+        v.innerHTML = `<b>${c[1].toLocaleString('es-AR')}</b> ${c[2]}`; ico.innerHTML = emo(c[0]);
         burst(...center(e.currentTarget), 24, { v: 6, shape: 'star' });
       };
     } });
@@ -3528,7 +3534,7 @@ function recSlides(d, arch) {
       } });
 
     // 3 · Tu juego del año: la imagen grande de fondo, la carta y datos en stickers
-    const share = d.minutes ? Math.round(t1.min / d.minutes * 100) : 0;
+    const share = d.minutes ? Math.min(100, Math.round(t1.min / d.minutes * 100)) : 0;
     S.push({ html: `${t1.hero ? `<div class="r-herobg" aria-hidden="true"><img src="${esc(t1.hero)}" alt=""></div>` : ''}<div class="rs-reveal">
         <div class="r-card" id="rCard"><div class="r-card-in">${t1.cover ? `<img src="${esc(t1.cover)}" alt="">` : `<div class="r-card-ph">${esc(t1.name[0])}</div>`}<div class="r-glare"></div></div>${sticker('#1', 'r-st-num')}</div>
         <div class="r-reveal-t">
@@ -3576,9 +3582,11 @@ function recSlides(d, arch) {
       } });
   }
 
-  // 5 · Galaxia: planetas blancos + lista de plataformas que se ilumina
+  // 5 · Galaxia: tus plataformas en un anillo y tus juegos girando afuera
   const plats = Object.entries(d.plats).sort((a, b) => b[1] - a[1]), pmax = plats.length ? plats[0][1] : 1;
   const pname = k => STORES[k] ? STORES[k].name : k;
+  const moons = st.games.filter(g => g.cover).sort((a, b) => (b.playtimeMin || 0) - (a.playtimeMin || 0)).slice(0, 10);
+  const arm = (i, n, html) => `<div class="r-arm" style="--a:${(360 / n * i).toFixed(1)}deg"><span class="r-up">${html}</span></div>`;
   S.push({ html: `<div class="rs-orbit">
       <div class="r-orbit-t">
         ${rv(0, 'Tu galaxia', 'p', 'r-kick')}
@@ -3586,7 +3594,8 @@ function recSlides(d, arch) {
         <ul class="r-legend">${plats.map(([k, n], i) => `<li class="rv" style="--d:${3 + i}" data-rplat="${esc(k)}"><span class="r-lg-i">${STORES[k] && STORES[k].logo ? storeLogo(k) : I.plus}</span><b>${esc(pname(k))}</b><span class="r-lg-bar"><i style="--w:${n / pmax * 100}%"></i></span><em>${n}</em></li>`).join('')}</ul>
       </div>
       <div class="r-sys"><div class="r-sun">${d.libCount}<small>juegos</small></div>
-        ${plats.map(([k, n], i) => `<div class="r-ring" style="--r:${(16 + i * Math.min(9.5, 31 / Math.max(1, plats.length - 1))).toFixed(1)}%;--t:${16 + i * 8}s;--d:${(-(16 + i * 8) * ((i * .618) % 1)).toFixed(2)}s"><button class="r-planet" data-rplanet="${esc(k)}" style="--s:${(5 + Math.min(3.5, n * .35)).toFixed(1)}" aria-label="${esc(pname(k))}">${STORES[k] && STORES[k].logo ? storeLogo(k) : I.plus}</button></div>`).join('')}
+        <div class="r-ring r-ring-in" style="--R:.27;--t:60s">${plats.map(([k], i) => arm(i, plats.length, `<button class="r-planet" data-rplanet="${esc(k)}" aria-label="${esc(pname(k))}">${STORES[k] && STORES[k].logo ? storeLogo(k) : I.plus}</button>`)).join('')}</div>
+        ${moons.length ? `<div class="r-ring r-ring-out" style="--R:.44;--t:110s">${moons.map((g, i) => arm(i, moons.length, `<img class="r-moon" src="${esc(g.cover)}" alt="" title="${esc(g.name)}">`)).join('')}</div>` : ''}
       </div></div>`,
     enter: el => {
       const pick = k => {
@@ -3634,7 +3643,9 @@ function recSlides(d, arch) {
       <div class="r-streak-n"><b data-count="${d.bestStreak}">0</b><span class="rv" style="--d:3">${d.bestStreak === 1 ? 'día' : 'días'}<br>seguidos</span></div>
       <div class="r-dots rv" style="--d:4">${Array.from({ length: dots }, (_, i) => `<i class="${i < d.bestStreak ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</div>
       ${rv(5, d.bestStreak >= 7 ? 'Una semana entera sin soltar el joystick.' : d.bestStreak >= 3 ? 'Ritmo constante. Bien ahí.' : 'Arrancaste tranqui. El 2027 es tuyo.', 'p', 'r-sub')}
-      ${rv(6, 'Mantené apretada la llama y soltala', 'p', 'r-hint')}</div>`,
+      ${rv(6, 'Mantené apretada la llama y soltala', 'p', 'r-hint')}
+      <div class="r-tiles">${tile(emo('fire'), 'Días jugados', d.daysPlayed || 0, 7)}${tile(emo('clapper'), 'Promedio por día', fmtHours(Math.round(d.minutes / Math.max(1, d.daysPlayed || 1))), 8)}${d.bigDay ? tile(emo('trophy'), 'Tu día más largo', fmtHours(d.bigDay.min), 9) : ''}</div></div>
+      ${band(['Racha de ' + d.bestStreak + (d.bestStreak === 1 ? ' día' : ' días'), 'Seguí prendido', 'Que no se apague'], { light: true, rot: -2, b: '3%', sp: 42 })}`,
     enter: el => {
       countTo(el.querySelector('[data-count]'), d.bestStreak, 1200);
       const f = el.querySelector('#rFire'); let heat = 0, hold = 0;
@@ -3673,7 +3684,9 @@ function recSlides(d, arch) {
       <div class="r-roll rv" style="--d:2"><div class="r-roll-list" id="rArchList">${[...arch.pool, ...arch.pool, ...arch.pool].map(n => `<b><i>${em(n)}</i>${esc(n)}</b>`).join('')}</div></div>
       <p class="r-sub r-arch-t" id="rArchT"></p>
       <button class="r-pill rv" style="--d:3" id="rSpin">Girar la ruleta${I.arrowR}</button>
-      <div class="r-badge" id="rBadge" aria-hidden="true">${em(arch.name)}</div></div>`,
+      <div class="r-badge" id="rBadge" aria-hidden="true">${em(arch.name)}</div>
+      <div class="r-tiles r-tiles-row">${t1 ? `<div class="r-tile r-tile-g rv" style="--d:4"><img src="${esc(t1.cover)}" alt=""><small>Tu juego insignia</small><b>${esc(t1.name)}</b></div>` : ''}${tile(emo('clapper'), 'Horas jugadas', hh(d.minutes).toLocaleString('es-AR'), 5)}${tile(emo('game'), 'Juegos en tu top', d.topGames.length, 6)}${d.ach ? tile(emo('trophy'), 'Logros', d.ach.thisYear, 7) : ''}</div></div>
+      ${band([arch.name, 'Clase ' + year, 'Replay'], { rot: 2, b: '3%', sp: 40 })}`,
     enter: el => {
       const list = el.querySelector('#rArchList'), txt = el.querySelector('#rArchT'), btn = el.querySelector('#rSpin');
       const idx = arch.pool.indexOf(arch.name) + arch.pool.length * 2;
