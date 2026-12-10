@@ -2816,7 +2816,6 @@ renderStore = function () {
     ${sec === 'gp' && plat === 'xbox' && !searching ? `<div class="xsub">${XSUBS.map(([k, n, fn]) => `<button class="chip ${shop.xsub === k ? 'on' : ''}" data-xsub="${k}">${n}${shop.xbox ? `<span class="n">${shop.xbox.items.filter(fn).length}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${sec === 'recs' && !searching && shop.recs && shop.recs.seeds ? `<p class="pane-note recs-lead">Juegos que no tenés y se parecen a los que más jugás: ${shop.recs.seeds.slice(0, 4).map(n => `<b>${esc(n)}</b>`).join(', ')}. <button class="link" id="recsRefresh">Buscar otros</button></p>` : ''}
     <div class="filters">
-      ${(mixed || searching) && pfs.length > 1 ? `<div class="fpf"><button class="chip ${f.pf === 'all' ? 'on' : ''}" data-fpf="all">Todas<span class="n">${all.length}</span></button>${pfs.map(([k, n]) => `<button class="chip ${f.pf === k ? 'on' : ''}" data-fpf="${k}">${STORES[k] && STORES[k].logo ? storeLogo(k) : ''}${esc(pfName(k))}<span class="n">${n}</span></button>`).join('')}</div>` : ''}
       <div class="frow">
         ${sel('fGenre', [['all', genreList.length ? 'Todos los géneros' : 'Géneros…'], ...genreList.map(g => [g, g])], f.genre)}
         ${sel('fSort', SORT_OPTS, f.sort)}
@@ -3127,10 +3126,10 @@ function groupsHTML(items) {
   const name = k => (PLATS.find(p => p[0] === k) || [k, (typeof GIFT_STORES !== 'undefined' && GIFT_STORES[k]) || (STORES[k] && STORES[k].name) || k])[1];
   const searching = !!shop.q.trim();
   return keys.map(k => {
-    const list = by.get(k), shown = list.slice(0, searching ? 12 : 8);
+    const list = by.get(k), shown = searching ? list : list.slice(0, 8);
     return `<section class="pgroup">
       <h3 class="pg-title"><span class="pg-logo pb-${k}">${STORES[k] && STORES[k].logo ? storeLogo(k) : esc(name(k)[0])}</span>${esc(name(k))}<span class="n">${list.length}</span>
-        ${list.length > shown.length ? `<button class="link" data-fpf="${k}">Ver ${list.length === 1 ? 'el juego' : `los ${list.length}`} ${I.chevR}</button>` : ''}</h3>
+        ${list.length > shown.length && PLATS.some(p => p[0] === k) ? `<button class="link" data-splat="${k}">Ver ${list.length === 1 ? 'el juego' : `los ${list.length}`} ${I.chevR}</button>` : ''}</h3>
       <div class="sgrid">${shown.map(cardHTML).join('')}</div></section>`;
   }).join('');
 }
@@ -3141,8 +3140,8 @@ document.addEventListener('click', e => {
 }, true);
 // "Ver los N" de un grupo sube al principio de la lista filtrada
 document.addEventListener('click', e => {
-  const b = e.target.closest('.pg-title [data-fpf]'); if (!b) return;
-  setTimeout(() => { const f = $('#storeView .filters'); if (f) f.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }); }, 30);
+  const b = e.target.closest('.pg-title [data-splat]'); if (!b) return;
+  setTimeout(() => { const f = $('#storeView .store-nav'); if (f) f.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }); }, 30);
 });
 PAD_ATTRS.push('data-fgroup');
 
@@ -3198,8 +3197,10 @@ document.addEventListener('click', e => {
   e.stopImmediatePropagation();
   if (p) { shop.plat = p.dataset.splat; if (!listsFor(shop.plat).some(x => x[0] === shop.list)) shop.list = 'specials'; }
   if (l) shop.list = l.dataset.slist;
+  const fromGroup = p && p.closest('.pg-title');
   shop.sec = shop.list; shop.f.pf = 'all';
   renderStore();
+  if (fromGroup) $('#main').scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
   if (pad.active) padFocus($(p ? `[data-splat="${shop.plat}"]` : `[data-slist="${shop.list}"]`));
 }, true);
 PAD_ATTRS.push('data-splat', 'data-slist');
