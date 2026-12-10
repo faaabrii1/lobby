@@ -86,6 +86,12 @@ module.exports = function nexo18(ctx) {
   // Abre la ventana de chat de Steam con ese amigo; el mensaje lo mandás vos
   ipcMain.handle('steam-chat', (_e, id) => { if (/^\d{17}$/.test(String(id))) shell.openExternal('steam://friends/message/' + id); });
 
+  // ¿Está abierto un programa? (para saber si DSX convierte el DualSense en un control de Xbox)
+  ipcMain.handle('proc-running', (_e, name) => new Promise(res => {
+    if (!/^[\w .-]+\.exe$/i.test(String(name))) return res(false);
+    require('child_process').execFile('tasklist', ['/FI', 'IMAGENAME eq ' + name, '/NH', '/FO', 'CSV'], { windowsHide: true }, (err, out) => res(!err && String(out).toLowerCase().includes('"' + name.toLowerCase() + '"')));
+  }));
+
   function setup() {
     if (shotMode) return;
     globalShortcut.register(KEYS.show, toggleMain);

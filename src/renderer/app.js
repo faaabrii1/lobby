@@ -551,6 +551,7 @@ function openSettings() {
       ${hidden.length ? `<div class="hidden-list">${hidden.map(g => `<div><span>${esc(g.name)}</span><button data-unhide="${esc(g.id)}">Mostrar</button></div>`).join('')}</div>` : ''}</div>
     <div class="row"><label>Iniciar con Windows<small>Nexo arranca escondido en el ícono al lado del reloj, listo para medir horas y avisarte de ofertas.</small></label><button class="toggle ${s.startWithWindows ? 'on' : ''}" id="swStart" title="Iniciar con Windows"></button></div>
     <div class="row"><label>Barra de rendimiento<small>CPU, placa de video, temperatura y RAM arriba del juego. Se ve con juegos en ventana o en pantalla completa sin bordes.</small></label><div class="row-btns"><div class="seg mini corner-seg" title="En qué esquina">${[['tl','↖'],['tr','↗'],['bl','↙'],['br','↘']].map(([k, a]) => `<button data-ovcorner="${k}" class="${(s.overlayCorner || 'tl') === k ? 'on' : ''}">${a}</button>`).join('')}</div><button class="toggle ${ovOn ? 'on' : ''}" data-ovtoggle title="Barra de rendimiento"></button></div></div>
+    <div class="row"><label>Botones del joystick<small>Cómo se dibujan los botones en la ayuda de abajo. En automático se ajusta al joystick que estés usando (si tenés DSX abierto, muestra los de PlayStation).</small></label><div class="seg mini">${[['auto', 'Automático'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['nin', 'Nintendo']].map(([k, n]) => `<button data-padstyle="${k}" class="${(s.padStyle || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
     <div class="row"><label>Atajos de teclado<small>Funcionan aunque estés en otra ventana.</small></label><div class="keys"><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd>Mostrar u ocultar Nexo</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>O</kbd>Barra de rendimiento</span></div></div>
     <div class="row"><label>Versión de Nexo<small><span>${esc(upd.current || '')}</span> · <span id="verStatus">${esc(updateText(upd))}</span></small></label>${upd.packaged ? '<button class="btn btn-plain" id="checkUpd">Buscar actualizaciones</button>' : ''}</div>
     <div class="row col"><label>¿Cómo se actualizan los juegos?</label>
@@ -1421,7 +1422,14 @@ function padPress(btn) {
     else openRoulette();
   }
 }
-const padGamepad = () => [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(g => g && g.connected);
+// El joystick que se está usando: el último que tocó algo (si hay varios conectados)
+function padGamepad() {
+  const all = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(g => g && g.connected);
+  if (!all.length) return null;
+  const live = all.find(g => g.buttons.some(b => b.pressed || b.value > 0.6) || g.axes.some(a => Math.abs(a) > 0.5));
+  if (live && live.index !== pad.lastIdx) { pad.lastIdx = live.index; pad.prev = {}; pad.stickDir = null; const k = padKindOf(live.id); if (k !== pad.kind) { pad.kind = k; setTimeout(padRefreshKind, 0); } }
+  return all.find(g => g.index === pad.lastIdx) || all[0];
+}
 function padMark(el) { document.querySelectorAll('.pad-focus').forEach(x => x !== el && x.classList.remove('pad-focus')); if (el) el.classList.add('pad-focus'); }
 function padSetActive(on) {
   if (pad.active === on) return;
@@ -1434,7 +1442,7 @@ function padHints() {
   if (!pad.active || big.open) { if (bar) bar.classList.remove('on'); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'padHints'; bar.className = 'pad-hints'; document.body.append(bar); }
   const el = document.activeElement, game = padGameId() && byId(padGameId());
-  const k = (b, t) => `<span><i class="pb pb-${b}">${{ a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', st: '☰', vw: '⧉', lt: 'LT', rt: 'RT' }[b]}</i>${t}</span>`;
+  const k = (b, t) => `<span>${padGlyph(b)}${t}</span>`;
   const parts = [];
   if (el && el.classList && el.classList.contains('item')) parts.push(k('a', 'Ver'), k('x', 'Jugar'), k('y', game && game.fav ? 'Quitar favorito' : 'Favorito'), k('st', 'Opciones'));
   else if (el && el.tagName === 'SELECT') parts.push(k('a', 'Cambiar'));
@@ -1484,7 +1492,8 @@ function padLoop(now) {
   requestAnimationFrame(padLoop);
 }
 function padStartLoop() { if (!pad.loop && padGamepad()) { pad.loop = true; requestAnimationFrame(padLoop); } }
-addEventListener('gamepadconnected', e => { toast(`Joystick conectado${/xbox|xinput/i.test(e.gamepad.id) ? '' : /054c|dualsense|dualshock|wireless controller/i.test(e.gamepad.id) ? ' (PlayStation)' : ''}: tocá cualquier botón para empezar`, I.play); padStartLoop(); });
+addEventListener('gamepadconnected', async e => { await padCheckDsx(); if (pad.lastIdx == null) { pad.lastIdx = e.gamepad.index; pad.kind = padKindOf(e.gamepad.id); } toast(`Joystick de ${PAD_NAMES[padKindOf(e.gamepad.id)]} conectado: tocá cualquier botón para empezar`, I.play); padStartLoop(); });
+setInterval(() => { if (pad.active) padCheckDsx(); }, 30e3);
 addEventListener('gamepaddisconnected', () => { if (!padGamepad()) { padSetActive(false); toast('Joystick desconectado', I.info); } });
 // Al volver a la ventana, retomar si ya había un joystick enchufado
 addEventListener('focus', padStartLoop);
@@ -1497,6 +1506,47 @@ new MutationObserver(() => {
   clearTimeout(pad.obsT);
   pad.obsT = setTimeout(() => { const list = padFocusables(); if (list.length && !list.includes(document.activeElement)) { const same = list.find(e => padSig(e) === pad.sig); if (same) { same.focus({ preventScroll: true }); padMark(same); padHints(); } else padFocus(padStart(list)); } else padHints(); }, 140);
 }).observe(document.body, { attributes: true, attributeFilter: ['hidden'], subtree: true, childList: true });
+
+/* ---------- Dibujo de los botones según el joystick que estás usando ---------- */
+const PAD_NAMES = { xbox: 'Xbox', ps: 'PlayStation', nin: 'Nintendo' };
+const PS_SHAPES = {
+  a: '<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="#8fb4ff" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>',
+  b: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2" stroke="#ff7b7b" stroke-width="2.4" fill="none"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><rect x="6.3" y="6.3" width="11.4" height="11.4" rx="1" stroke="#f29bd8" stroke-width="2.3" fill="none"/></svg>',
+  y: '<svg viewBox="0 0 24 24"><path d="M12 5.6l6.6 11.4H5.4z" stroke="#4fe0b6" stroke-width="2.3" stroke-linejoin="round" fill="none"/></svg>',
+};
+// Los índices son por posición: 0 abajo, 1 derecha, 2 izquierda, 3 arriba (en Nintendo abajo es B y a la derecha A)
+const PAD_GLYPHS = {
+  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', st: '☰', vw: '⧉' },
+  ps: { a: PS_SHAPES.a, b: PS_SHAPES.b, x: PS_SHAPES.x, y: PS_SHAPES.y, lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', st: 'Options', vw: 'Create' },
+  nin: { a: 'B', b: 'A', x: 'Y', y: 'X', lb: 'L', rb: 'R', lt: 'ZL', rt: 'ZR', st: '+', vw: '−' },
+};
+function padKindOf(id) {
+  const s = String(id || '').toLowerCase();
+  if (/054c|dualsense|dualshock|playstation|wireless controller|ps[345]\b/.test(s)) return 'ps';
+  if (/057e|nintendo|pro controller|joy-?con|switch/.test(s)) return 'nin';
+  // DSX convierte el DualSense en un control de Xbox 360 "virtual": si DSX está abierto, en tus manos hay un DualSense
+  if (pad.dsx && /xbox 360|xinput|045e.*028e/.test(s)) return 'ps';
+  return 'xbox';
+}
+function padKind() {
+  const pref = st.settings.padStyle;
+  if (pref && pref !== 'auto' && PAD_GLYPHS[pref]) return pref;
+  return pad.kind || 'xbox';
+}
+function padGlyph(key) { const k = padKind(); return `<i class="pb pb-${k} pb-${key}">${PAD_GLYPHS[k][key]}</i>`; }
+async function padCheckDsx() {
+  if (Date.now() - (pad.dsxAt || 0) < 20e3) return;
+  pad.dsxAt = Date.now();
+  const was = pad.dsx; pad.dsx = await api.procRunning('DSX.exe').catch(() => false);
+  if (was !== pad.dsx) padRefreshKind();
+}
+function padRefreshKind() {
+  const gp = padGamepad();
+  const k = gp ? padKindOf(gp.id) : pad.kind;
+  if (k !== pad.kind) { pad.kind = k; padHints(); const f = document.querySelector('.big-help'); if (f) f.innerHTML = bigHelpHTML(); }
+}
+const bigHelpHTML = () => `<span>${padGlyph('a')}<kbd>Enter</kbd>Jugar</span><span>${padGlyph('b')}<kbd>Esc</kbd>Salir</span><span>${padGlyph('y')}<kbd>F</kbd>Favorito</span><span>${padGlyph('lb')}${padGlyph('rb')}Saltar 5</span><span>${I.users}${big.list.length} juegos</span>`;
 
 /* ---------- Clima y hora ---------- */
 const WXI = {
@@ -1823,7 +1873,7 @@ function openBig() {
     <div class="big-info"><div class="big-title" id="bigTitle"></div><div class="big-meta" id="bigMeta"></div>
       <div class="big-btns"><button class="btn btn-play big-play" id="bigPlay">${I.play}Jugar</button><button class="icon-btn" id="bigFav" title="Favorito">${I.star}</button></div></div>
     <div class="big-row"><div class="big-track" id="bigTrack">${big.list.map((g, i) => `<button class="big-card" data-bi="${i}" style="--d:${Math.min(i, 12) * 40}ms">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy">` : `<span>${esc(g.name)}</span>`}${g.fav ? `<i class="big-fav">${I.star}</i>` : ''}</button>`).join('')}</div></div>
-    <footer class="big-help"><span><kbd>A</kbd><kbd>Enter</kbd>Jugar</span><span><kbd>B</kbd><kbd>Esc</kbd>Salir</span><span><kbd>Y</kbd><kbd>F</kbd>Favorito</span><span><kbd>LB</kbd><kbd>RB</kbd>Saltar 5</span><span>${I.users}${big.list.length} juegos</span></footer>`;
+    <footer class="big-help">${bigHelpHTML()}</footer>`;
   document.body.append(el);
   el.querySelector('#bigExit').onclick = closeBig;
   el.querySelector('#bigPlay').onclick = () => bigPlay();
@@ -1902,3 +1952,5 @@ document.addEventListener('click', e => {
   const sw = t.closest('#swStart'); if (sw) return api.loginItem(!st.settings.startWithWindows).then(v => { st.settings.startWithWindows = v; sw.classList.toggle('on', v); toast(v ? 'Nexo va a arrancar con Windows' : 'Nexo ya no arranca con Windows'); });
   if (t.closest('#bigBtn')) return openBig();
 });
+
+document.addEventListener('click', e => { const b = e.target.closest('[data-padstyle]'); if (!b) return; setSetting({ padStyle: b.dataset.padstyle }).then(() => { document.querySelectorAll('[data-padstyle]').forEach(x => x.classList.toggle('on', x === b)); padHints(); toast(b.dataset.padstyle === 'auto' ? 'Los botones se ajustan a tu joystick' : 'Botones de ' + PAD_NAMES[b.dataset.padstyle], I.check); }); });

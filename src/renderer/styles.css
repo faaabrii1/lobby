@@ -1343,7 +1343,17 @@ body.pad .item:focus:hover .item-frame { transform: translateY(-8px) scale(1.06)
 .pad-hints.on { opacity: 1; transform: translate(-50%, 0); }
 .pad-hints span { display: inline-flex; align-items: center; gap: 7px; }
 .pb { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 99px; font-style: normal; font-size: 11.5px; font-weight: 800; color: #111; background: #e9e6e6; }
-.pb-a { background: #3fd47a; } .pb-b { background: #ff4d57; color: #fff; } .pb-x { background: #3aa0ff; color: #fff; } .pb-y { background: #ffc21a; }
+.pb-xbox.pb-a { background: #3fd47a; } .pb-xbox.pb-b { background: #ff4d57; color: #fff; } .pb-xbox.pb-x { background: #3aa0ff; color: #fff; } .pb-xbox.pb-y { background: #ffc21a; }
 .pb-lb, .pb-rb, .pb-lt, .pb-rt { border-radius: 7px; min-width: 30px; background: #3a3a40; color: #fff; }
 .pb-st, .pb-vw { background: #3a3a40; color: #fff; font-size: 13px; }
 body.light .pad-hints { background: rgba(255,255,255,.9); }
+
+/* PlayStation: figuras de color sobre un círculo oscuro */
+.pb-ps:is(.pb-a, .pb-b, .pb-x, .pb-y) { width: 24px; min-width: 24px; padding: 0; background: #1b1b20; box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
+.pb-ps svg { width: 17px; height: 17px; }
+.pb-ps:is(.pb-st, .pb-vw) { font-size: 10px; font-weight: 700; padding: 0 7px; border-radius: 7px; letter-spacing: .02em; }
+/* Nintendo: letras blancas sobre gris oscuro, gatillos con la Z */
+.pb-nin:is(.pb-a, .pb-b, .pb-x, .pb-y) { background: #2c2c33; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
+.pb-nin:is(.pb-st, .pb-vw) { width: 24px; min-width: 24px; padding: 0; border-radius: 50%; font-size: 15px; }
+.big-help .pb { margin-right: 2px; }
+body.light .pb-ps:is(.pb-a, .pb-b, .pb-x, .pb-y) { background: #26262c; }
