@@ -3342,7 +3342,7 @@ renderStore = function () {
 I.flame = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/></svg>';
 I.replay = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
 I.arrowR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-const rec = { open: false, i: 0, slides: [], d: null, raf: 0, parts: [], quizDone: false };
+const rec = { open: false, i: 0, slides: [], d: null, raf: 0, parts: [], timers: [], quizDone: false };
 const RNAME = 'Replay';
 const hh = m => Math.round(m / 60);
 const fmtHours = m => m < 60 ? `${m} min` : `${hh(m).toLocaleString('es-AR')} h`;
@@ -3360,7 +3360,7 @@ function recData(y) {
   for (const t of (y.steam && y.steam.yearTop) || []) { const g = byId('steam-' + t.appId); add('steam-' + t.appId, t.name, t.min, g && g.cover); }
   for (const g of st.games) if ((g.lastPlayed || 0) >= y0 && g.playtimeMin) add(g.id, g.name, g.playtimeMin, g.cover);
   const top = [...map.values()].sort((a, b) => b.min - a.min).slice(0, 5);
-  for (const t of top) { const g = byId(t.id); t.cover = t.cover || (g && g.cover) || ''; t.hero = (g && (g.hero || g.cover)) || t.cover; }
+  for (const t of top) { const g = byId(t.id); t.cover = t.cover || (g && g.cover) || ''; t.hero = (g && (g.hero || g.cover)) || t.cover; t.source = g ? g.source : (/^steam-/.test(t.id) ? 'steam' : ''); }
   const minutes = top.reduce((a, t) => a + t.min, 0) || y.total || 0;
   const plats = {};
   for (const g of st.games) plats[g.source] = (plats[g.source] || 0) + 1;
@@ -3426,96 +3426,133 @@ const center = el => { const r = el.getBoundingClientRect(); return [r.left + r.
 // Texto que entra de a una línea, con demora según --d
 const rv = (d, html, tag = 'div', cls = '') => `<${tag} class="rv ${cls}" style="--d:${d}">${html}</${tag}>`;
 
+/* ---------- Piezas que se repiten: cintas, portadas flotando, stickers ---------- */
+const band = (items, o = {}) => {
+  const t = items.filter(Boolean).map(x => `<span>${esc(String(x))}</span><i>✦</i>`).join('');
+  return `<div class="r-band${o.light ? ' light' : ''}" style="--rot:${o.rot ?? -3}deg;--sp:${o.sp ?? 38}s;${o.top ? 'top:' + o.top : 'bottom:' + (o.b ?? '4%')}" aria-hidden="true"><div class="r-band-in">${t}${t}${t}${t}</div></div>`;
+};
+// spots: [izquierda %, arriba %, ancho en unidades, giro, profundidad para el paralaje]
+const floaters = (covers, spots) => `<div class="r-floats" aria-hidden="true">${covers.slice(0, spots.length).map((c, i) => { const [x, y, w, r, z] = spots[i]; return `<span class="r-float" style="left:${x}%;top:${y}%;--w:${w};--r:${r}deg;--z:${z};--fd:${(i * -1.7).toFixed(1)}s;--fi:${i}"><img src="${esc(c)}" alt=""></span>`; }).join('')}</div>`;
+const sticker = (html, cls = '', style = '') => `<span class="r-sticker ${cls}" style="${style}">${html}</span>`;
+const coverOf = name => { const t = rec.d && rec.d.topGames.find(x => x.name === name); if (t && t.cover) return t.cover; const g = st.games.find(x => x.name === name); return g ? g.cover || '' : ''; };
+const CLASS_EMOJI = { 'El Cazador de Trofeos': '🏆', 'El Fiel': '💛', 'El Imparable': '🔥', 'Pura Acción': '💥', 'El Estratega': '🧠', 'El Aventurero': '🗡️', 'El Constructor': '🧱', 'El Explorador': '🧭' };
+// Intervalos de cada pantalla: se limpian al cambiar de pantalla
+const recEvery = (ms, fn) => { const id = setInterval(fn, ms); rec.timers.push(id); return id; };
+
 /* ---------- Las pantallas ---------- */
 function recSlides(d, arch) {
   const t1 = d.topGames[0], year = d.year, S = [];
-  // 0 · Portada: el logo gigante
+  const covers = d.topGames.map(t => t.cover).filter(Boolean);
+  const names = d.topGames.map(t => t.name);
+
+  // 0 · Portada: logo gigante, portadas de tus juegos flotando y una cinta que corre
   S.push({ html: `<div class="rs-intro">
+      ${floaters(covers, [[52, 60, 8, 8, 1.2], [63, 56, 9, -9, .7], [75, 60, 10, 6, 1.5], [70, 10, 7, -14, .9], [82, 14, 6, 12, .5]])}
       <h1 class="r-logo" aria-label="${year} ${RNAME}"><span class="r-mark">${I.replay}</span>${String(year).split('').map((c, i) => `<span class="ch" style="--i:${i}">${c}</span>`).join('')}${RNAME.toUpperCase().split('').map((c, i) => `<span class="ch w" style="--i:${i + 4}">${c}</span>`).join('')}</h1>
-      ${rv(9, 'Tu año en Nexo, jugada por jugada.', 'p', 'r-lede')}
+      ${rv(9, `Tu año en Nexo, jugada por jugada.`, 'p', 'r-lede')}
       <div class="r-load"><i></i></div>
-      <button class="r-pill r-start" data-rgo="1">Empezar${I.arrowR}</button></div>`,
+      <button class="r-pill r-start" data-rgo="1">Empezar${I.arrowR}</button></div>
+      ${band(['Tu año en Nexo', `${year}`, 'Replay', ...names.slice(0, 3), 'Le diste play'], { b: '5%', rot: -2.5 })}`,
     enter: el => { el.classList.remove('loaded'); setTimeout(() => el.classList.add('loaded'), reduced() ? 0 : 1700); } });
 
-  // 1 · Horas, con números que giran como un rodillo
+  // 1 · Horas: rodillos + comparación con íconos que caen
   const useH = d.minutes >= 60, big = useH ? hh(d.minutes) : d.minutes;
   const CMP = [
-    [Math.round(d.minutes / 120), 'películas enteras'], [Math.round(d.minutes / 95), 'partidos de fútbol'], [Math.round(d.minutes / 3), 'canciones al hilo'],
-    [Math.round(d.minutes / 25), 'capítulos de una serie'], [Math.round(d.minutes / 720), 'vuelos a Madrid'], [Math.round(d.minutes / 1440 * 10) / 10, 'días sin dormir']].filter(c => c[0] >= 1);
+    ['🎬', Math.round(d.minutes / 120), 'películas enteras'], ['⚽', Math.round(d.minutes / 95), 'partidos de fútbol'], ['🎵', Math.round(d.minutes / 3), 'canciones al hilo'],
+    ['📺', Math.round(d.minutes / 25), 'capítulos de una serie'], ['✈️', Math.round(d.minutes / 720), 'vuelos a Madrid'], ['😴', Math.round(d.minutes / 1440 * 10) / 10, 'días sin dormir']].filter(c => c[1] >= 1);
+  const iconsHTML = c => { const n = Math.min(24, Math.floor(c[1])); return Array.from({ length: n }, (_, i) => `<span style="--i:${i}">${c[0]}</span>`).join('') + (c[1] > 24 ? `<em>+${Math.round(c[1] - 24).toLocaleString('es-AR')}</em>` : ''); };
   S.push({ html: `<div class="rs-hours">
-      ${rv(0, `Este año jugaste`, 'p', 'r-kick')}
-      <div class="r-num" aria-label="${big}">${String(big).split('').map(() => `<span class="r-reel"><span>${'01234567890123456789'.split('').map(n => `<b>${n}</b>`).join('')}</span></span>`).join('')}<em class="rv" style="--d:3">${useH ? 'horas' : 'minutos'}</em></div>
-      ${CMP.length ? `<div class="r-cmp rv" style="--d:5"><p>Eso es como ver</p><div class="r-cmp-v" id="rCmp"><b>${CMP[0][0].toLocaleString('es-AR')}</b> ${CMP[0][1]}</div>
-        ${CMP.length > 1 ? `<button class="r-link" id="rCmpNext">${I.replay}Otra comparación</button>` : ''}</div>` : ''}</div>`,
+      <div class="r-hours-l">${rv(0, `Este año jugaste`, 'p', 'r-kick')}
+        <div class="r-num" aria-label="${big}">${String(big).split('').map(() => `<span class="r-reel"><span>${'01234567890123456789'.split('').map(n => `<b>${n}</b>`).join('')}</span></span>`).join('')}<em class="rv" style="--d:3">${useH ? 'horas' : 'minutos'}</em></div></div>
+      ${CMP.length ? `<div class="r-cmp rv" style="--d:5">
+        <span class="r-cmp-ico" id="rCmpIco">${CMP[0][0]}</span>
+        <p>Eso es como ver</p><div class="r-cmp-v" id="rCmp"><b>${CMP[0][1].toLocaleString('es-AR')}</b> ${CMP[0][2]}</div>
+        <div class="r-icons" id="rIcons">${iconsHTML(CMP[0])}</div>
+        ${CMP.length > 1 ? `<button class="r-pill r-pill-w" id="rCmpNext">${I.replay}Otra comparación</button>` : ''}</div>` : ''}</div>
+      ${band(names.length ? names : ['Replay'], { light: true, rot: 2, b: '4%', sp: 45 })}`,
     enter: el => {
       el.querySelectorAll('.r-reel').forEach((r, k) => {
         const n = Number(String(big)[k]), inner = r.firstElementChild;
         inner.style.transition = 'none'; inner.style.transform = 'translateY(0)';
         setTimeout(() => { inner.style.transition = reduced() ? 'none' : `transform ${1.5 + k * .4}s cubic-bezier(.15,.85,.2,1.04)`; inner.style.transform = `translateY(-${(10 + n) * 5}%)`; }, 60);
       });
+      // Tocar el número lo vuelve a girar
+      const num = el.querySelector('.r-num'); num.onclick = () => { el.querySelectorAll('.r-reel > span').forEach((s, k) => { const n = Number(String(big)[k]); s.style.transition = 'none'; s.style.transform = 'translateY(0)'; void s.offsetWidth; s.style.transition = `transform ${1.1 + k * .3}s cubic-bezier(.15,.85,.2,1.04)`; s.style.transform = `translateY(-${(10 + n) * 5}%)`; }); burst(...center(num), 40, { shape: 'star' }); };
       let ci = 0; const nx = el.querySelector('#rCmpNext');
       if (nx) nx.onclick = e => {
-        ci = (ci + 1) % CMP.length; const v = el.querySelector('#rCmp');
-        v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
-        v.innerHTML = `<b>${CMP[ci][0].toLocaleString('es-AR')}</b> ${CMP[ci][1]}`;
+        ci = (ci + 1) % CMP.length; const c = CMP[ci];
+        const v = el.querySelector('#rCmp'), ico = el.querySelector('#rCmpIco'), ic = el.querySelector('#rIcons');
+        [v, ico, ic].forEach(x => { x.classList.remove('pop'); void x.offsetWidth; x.classList.add('pop'); });
+        v.innerHTML = `<b>${c[1].toLocaleString('es-AR')}</b> ${c[2]}`; ico.textContent = c[0]; ic.innerHTML = iconsHTML(c);
         burst(...center(e.currentTarget), 24, { v: 6, shape: 'star' });
       };
     } });
 
   if (t1) {
-    // 2 · Adiviná tu número 1
+    // 2 · Quiz con portadas y un signo de pregunta que gira
     const others = d.topGames.slice(1, 3).map(t => t.name);
     for (const g of st.games) { if (others.length >= 2) break; if (g.name !== t1.name && !others.includes(g.name)) others.push(g.name); }
     const opts = [t1.name, ...others].sort(() => Math.random() - .5);
     S.push({ html: `<div class="rs-quiz">
-        ${rv(0, 'Antes de seguir', 'p', 'r-kick')}
+        <div>${rv(0, 'Antes de seguir', 'p', 'r-kick')}
         ${rv(1, '¿Cuál fue tu juego más jugado?', 'h2', 'r-h')}
-        <div class="r-opts">${opts.map((n, i) => `<button class="r-opt rv" data-ropt="${esc(n)}" style="--d:${3 + i}"><span class="r-opt-l">${'ABC'[i]}</span><span class="r-opt-n">${esc(n)}</span>${I.arrowR}</button>`).join('')}</div>
-        <p class="r-msg" id="rQuizMsg"></p></div>`,
+        <div class="r-opts">${opts.map((n, i) => { const c = coverOf(n); return `<button class="r-opt rv" data-ropt="${esc(n)}" style="--d:${3 + i}"><span class="r-opt-l">${'ABC'[i]}</span>${c ? `<img src="${esc(c)}" alt="">` : '<span class="r-opt-ph"></span>'}<span class="r-opt-n">${esc(n)}</span>${I.arrowR}</button>`; }).join('')}</div>
+        <p class="r-msg" id="rQuizMsg"></p></div>
+        <div class="r-qmark" id="rQmark" aria-hidden="true"><span>?</span></div></div>`,
       enter: el => {
-        el.querySelectorAll('[data-ropt]').forEach(b => b.onclick = () => {
-          if (rec.quizDone || b.disabled) return;
-          const msg = el.querySelector('#rQuizMsg');
-          if (b.dataset.ropt === t1.name) {
-            rec.quizDone = true; b.classList.add('right'); el.querySelectorAll('.r-opt:not(.right)').forEach(o => o.classList.add('dim'));
-            msg.textContent = '¡Exacto! Te conocés bien.'; burst(...center(b), 170);
-            setTimeout(() => rec.slideEl === el && recGo(rec.i + 1), 1500);
-          } else {
-            b.classList.remove('wrong'); void b.offsetWidth; b.classList.add('wrong'); b.disabled = true;
-            msg.textContent = ['Nop. Probá otra vez.', 'Tampoco… te queda una.'][el.querySelectorAll('.r-opt.wrong').length - 1] || 'Casi.';
-          }
+        const q = el.querySelector('#rQmark');
+        el.querySelectorAll('[data-ropt]').forEach(b => {
+          b.onmouseenter = () => q.classList.add('peek'); b.onmouseleave = () => q.classList.remove('peek');
+          b.onclick = () => {
+            if (rec.quizDone || b.disabled) return;
+            const msg = el.querySelector('#rQuizMsg');
+            if (b.dataset.ropt === t1.name) {
+              rec.quizDone = true; b.classList.add('right'); el.querySelectorAll('.r-opt:not(.right)').forEach(o => o.classList.add('dim'));
+              q.classList.add('yes'); q.firstElementChild.textContent = '¡Sí!';
+              msg.textContent = '¡Exacto! Te conocés bien.'; burst(...center(b), 170);
+              setTimeout(() => rec.slideEl === el && recGo(rec.i + 1), 1700);
+            } else {
+              b.classList.remove('wrong'); void b.offsetWidth; b.classList.add('wrong'); b.disabled = true;
+              q.classList.remove('no'); void q.offsetWidth; q.classList.add('no');
+              msg.textContent = ['Nop. Probá otra vez.', 'Tampoco… te queda una.'][el.querySelectorAll('.r-opt.wrong').length - 1] || 'Casi.';
+            }
+          };
         });
       } });
 
-    // 3 · Tu juego del año: carta que se inclina con el mouse
-    S.push({ html: `<div class="rs-reveal">
-        <div class="r-card" id="rCard"><div class="r-card-in">${t1.cover ? `<img src="${esc(t1.cover)}" alt="">` : `<div class="r-card-ph">${esc(t1.name[0])}</div>`}<div class="r-glare"></div></div></div>
+    // 3 · Tu juego del año: la imagen grande de fondo, la carta y datos en stickers
+    const share = d.minutes ? Math.round(t1.min / d.minutes * 100) : 0;
+    S.push({ html: `${t1.hero ? `<div class="r-herobg" aria-hidden="true"><img src="${esc(t1.hero)}" alt=""></div>` : ''}<div class="rs-reveal">
+        <div class="r-card" id="rCard"><div class="r-card-in">${t1.cover ? `<img src="${esc(t1.cover)}" alt="">` : `<div class="r-card-ph">${esc(t1.name[0])}</div>`}<div class="r-glare"></div></div>${sticker('#1', 'r-st-num')}</div>
         <div class="r-reveal-t">
           ${rv(1, 'Tu juego del año', 'p', 'r-kick')}
           ${rv(2, esc(t1.name), 'h2', 'r-name')}
-          ${rv(4, `<b>${fmtHours(t1.min)}</b>${d.minutes ? ` · el ${Math.round(t1.min / d.minutes * 100)}% de todo lo que jugaste` : ''}`, 'p', 'r-sub')}
+          <div class="r-chips rv" style="--d:4"><span class="dark">${fmtHours(t1.min)}</span>${share ? `<span>${share}% de tu año</span>` : ''}${t1.source && STORES[t1.source] ? `<span>en ${esc(STORES[t1.source].name)}</span>` : ''}</div>
+          ${share ? `<div class="r-share rv" style="--d:5"><i style="--w:${share}%"></i></div>` : ''}
           ${rv(6, 'Mové el mouse sobre la carta, o tocala', 'p', 'r-hint')}
         </div></div>`,
       enter: el => {
         const card = el.querySelector('#rCard');
-        el.onmousemove = e => { const r = card.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, yy = (e.clientY - r.top) / r.height - .5; card.style.setProperty('--rx', `${-yy * 18}deg`); card.style.setProperty('--ry', `${x * 22}deg`); card.style.setProperty('--gx', `${(x + .5) * 100}%`); card.style.setProperty('--gy', `${(yy + .5) * 100}%`); };
+        el.onmousemove = e => { const r = card.getBoundingClientRect(); const x = Math.max(-.7, Math.min(.7, (e.clientX - r.left) / r.width - .5)), yy = Math.max(-.7, Math.min(.7, (e.clientY - r.top) / r.height - .5)); card.style.setProperty('--rx', `${-yy * 18}deg`); card.style.setProperty('--ry', `${x * 22}deg`); card.style.setProperty('--gx', `${(x + .5) * 100}%`); card.style.setProperty('--gy', `${(yy + .5) * 100}%`); };
         el.onmouseleave = () => { card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); };
         card.onclick = () => { card.classList.remove('spin'); void card.offsetWidth; card.classList.add('spin'); burst(...center(card), 90, { shape: 'star' }); };
         setTimeout(() => { if (rec.slideEl === el) burst(...center(card), 150); }, reduced() ? 0 : 1000);
       } });
   }
 
-  // 4 · El ranking: tus 5 más jugados corren una carrera
+  // 4 · Ranking: carrera con corona para el ganador
   if (d.topGames.length > 1) {
     const max = d.topGames[0].min;
     S.push({ html: `<div class="rs-race">
-        <div class="r-race-h">${rv(0, 'Tu top del año', 'p', 'r-kick')}${rv(1, 'Los que más jugaste', 'h2', 'r-h')}</div>
-        <ol class="r-rank">${d.topGames.map((t, i) => `<li class="rv" style="--d:${2 + i}"><span class="r-rank-n">${i + 1}</span>
+        <div class="r-race-h">${rv(0, 'Tu top del año', 'p', 'r-kick')}${rv(1, 'Los que más jugaste', 'h2', 'r-h')}
+          ${sticker(`TOP<b>${d.topGames.length}</b>`, 'r-st-top')}
+          <button class="r-pill r-pill-w rv" style="--d:7" id="rRace">${I.replay}Correr de nuevo</button></div>
+        <ol class="r-rank">${d.topGames.map((t, i) => `<li class="rv" style="--d:${2 + i}"><span class="r-rank-n">${i + 1}${i === 0 ? '<i class="r-crown">👑</i>' : ''}</span>
           ${t.cover ? `<img src="${esc(t.cover)}" alt="">` : '<span class="r-rank-ph"></span>'}
           <div class="r-rank-m"><b>${esc(t.name)}</b><span class="r-track"><i data-w="${Math.max(6, t.min / max * 100)}"></i></span></div>
-          <em data-rc="${t.min}">0 min</em></li>`).join('')}</ol>
-        <button class="r-link rv" style="--d:8" id="rRace">${I.replay}Correr de nuevo</button></div>`,
-      enter: el => {
+          <em data-rc="${t.min}">0 min</em></li>`).join('')}</ol></div>
+      ${band(['Tu podio', ...names], { b: '3%', rot: -1.5, sp: 50 })}`,
+    enter: el => {
         const run = () => {
           el.querySelectorAll('.r-track i').forEach(b => { b.style.transition = 'none'; b.style.width = '0%'; });
           el.querySelectorAll('.r-rank li').forEach(l => l.classList.remove('win'));
@@ -3523,113 +3560,133 @@ function recSlides(d, arch) {
           setTimeout(() => {
             el.querySelectorAll('.r-track i').forEach((b, i) => { b.style.transition = `width ${1.5 + i * .25}s cubic-bezier(.3,.8,.2,1)`; b.style.width = b.dataset.w + '%'; });
             el.querySelectorAll('[data-rc]').forEach((c, i) => countTo(c, Number(c.dataset.rc), 1500 + i * 250, fmtHours));
-            setTimeout(() => { const w = el.querySelector('.r-rank li'); if (w && rec.slideEl === el) { w.classList.add('win'); burst(...center(w.querySelector('em')), 70, { up: true }); } }, reduced() ? 0 : 1600);
+            setTimeout(() => { const w = el.querySelector('.r-rank li'); if (w && rec.slideEl === el) { w.classList.add('win'); burst(...center(w.querySelector('.r-rank-n')), 70, { up: true }); } }, reduced() ? 0 : 1600);
           }, 450);
         };
         el.querySelector('#rRace').onclick = run; run();
+        // Pasar el mouse por una fila la levanta y suelta chispas
+        el.querySelectorAll('.r-rank li').forEach(li => li.onclick = () => burst(...center(li.querySelector('img') || li), 30, { v: 6, shape: 'star' }));
       } });
   }
 
-  // 5 · Tu biblioteca como un sistema solar
-  const plats = Object.entries(d.plats).sort((a, b) => b[1] - a[1]);
+  // 5 · Galaxia: planetas blancos + lista de plataformas que se ilumina
+  const plats = Object.entries(d.plats).sort((a, b) => b[1] - a[1]), pmax = plats.length ? plats[0][1] : 1;
+  const pname = k => STORES[k] ? STORES[k].name : k;
   S.push({ html: `<div class="rs-orbit">
       <div class="r-orbit-t">
         ${rv(0, 'Tu galaxia', 'p', 'r-kick')}
         ${rv(1, `${d.libCount} juegos`, 'h2', 'r-h r-h-xl')}
-        ${rv(2, `repartidos en ${plats.length} ${plats.length === 1 ? 'plataforma' : 'plataformas'}`, 'p', 'r-sub')}
-        <p class="r-sub r-planet-info rv" style="--d:4" id="rPlanet">Tocá un planeta</p>
+        <ul class="r-legend">${plats.map(([k, n], i) => `<li class="rv" style="--d:${3 + i}" data-rplat="${esc(k)}"><span class="r-lg-i">${STORES[k] && STORES[k].logo ? storeLogo(k) : I.plus}</span><b>${esc(pname(k))}</b><span class="r-lg-bar"><i style="--w:${n / pmax * 100}%"></i></span><em>${n}</em></li>`).join('')}</ul>
       </div>
-      <div class="r-sys"><div class="r-sun">${d.libCount}</div>
-        ${plats.map(([k, n], i) => `<div class="r-ring" style="--r:${88 + i * 46}px;--t:${16 + i * 8}s;--d:${-i * 3.3}s"><button class="r-planet" data-rplanet="${esc(STORES[k] ? STORES[k].name : k)}|${n}" style="--s:${36 + Math.min(26, n * 2.5)}px" aria-label="${esc(STORES[k] ? STORES[k].name : k)}">${STORES[k] && STORES[k].logo ? storeLogo(k) : I.plus}</button></div>`).join('')}
+      <div class="r-sys"><div class="r-sun">${d.libCount}<small>juegos</small></div>
+        ${plats.map(([k, n], i) => `<div class="r-ring" style="--r:${(16 + i * Math.min(9.5, 31 / Math.max(1, plats.length - 1))).toFixed(1)}%;--t:${16 + i * 8}s;--d:${(-(16 + i * 8) * ((i * .618) % 1)).toFixed(2)}s"><button class="r-planet" data-rplanet="${esc(k)}" style="--s:${(5 + Math.min(3.5, n * .35)).toFixed(1)}" aria-label="${esc(pname(k))}">${STORES[k] && STORES[k].logo ? storeLogo(k) : I.plus}</button></div>`).join('')}
       </div></div>`,
     enter: el => {
-      el.querySelectorAll('[data-rplanet]').forEach(p => p.onclick = () => {
-        const [n, c] = p.dataset.rplanet.split('|');
-        const info = el.querySelector('#rPlanet'); info.classList.remove('pop'); void info.offsetWidth; info.classList.add('pop');
-        info.innerHTML = `<b>${esc(n)}</b>: ${c} ${c === '1' ? 'juego' : 'juegos'}`;
-        burst(...center(p), 26, { v: 5, shape: 'star', g: 0.02 });
-      });
+      const pick = k => {
+        el.querySelectorAll('[data-rplat]').forEach(r => r.classList.toggle('on', r.dataset.rplat === k));
+        el.querySelectorAll('[data-rplanet]').forEach(p => p.classList.toggle('on', p.dataset.rplanet === k));
+        const p = el.querySelector(`[data-rplanet="${CSS.escape(k)}"]`); if (p) burst(...center(p), 26, { v: 5, shape: 'star', g: 0.02 });
+      };
+      el.querySelectorAll('[data-rplanet]').forEach(p => p.onclick = () => pick(p.dataset.rplanet));
+      el.querySelectorAll('[data-rplat]').forEach(r => r.onclick = () => pick(r.dataset.rplat));
     } });
 
-  // 6 · Calendario: los días que jugaste
+  // 6 · Calendario + barras por mes
   if (d.dayList && d.dayList.length) {
     const played = new Map(d.dayList), start = new Date(year, 0, 1), cells = [];
-    // Un solo SVG: una columna por semana, una fila por día
     let cols = 0;
     for (let t = start.getTime(), k = start.getDay(); new Date(t).getFullYear() === year; t += 864e5, k++) {
       const dt = new Date(t), key = `${year}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`, m = played.get(key) || 0;
       const x = Math.floor(k / 7) * 15, y = (k % 7) * 15; cols = Math.floor(k / 7) + 1;
       cells.push(`<rect x="${x}" y="${y}" width="12" height="12" rx="3" class="${m ? 'p' + Math.min(4, Math.ceil(m / 60)) : ''}"><title>${dt.getDate()} de ${MONTHS[dt.getMonth()]}${m ? ': ' + fmtHours(m) : ''}</title></rect>`);
     }
+    const bm = d.byMonth || [], mmax = Math.max(1, ...bm), cm = new Date().getMonth();
     const wd = d.byWeekday.indexOf(Math.max(...d.byWeekday)), bd = d.bigDay && new Date(d.bigDay.day + 'T12:00');
     S.push({ html: `<div class="rs-cal">
-        ${rv(0, 'Tu año, día por día', 'p', 'r-kick')}
-        ${rv(1, `${d.daysPlayed} ${d.daysPlayed === 1 ? 'día jugado' : 'días jugados'}`, 'h2', 'r-h r-h-xl')}
-        <svg class="r-heat" viewBox="0 0 ${cols * 15 - 3} 102" style="width:${cols * 15 - 3}px;height:auto;aspect-ratio:${cols * 15 - 3}/102">${cells.join('')}</svg>
+        <div class="r-cal-top">
+          <div>${rv(0, 'Tu año, día por día', 'p', 'r-kick')}${rv(1, `${d.daysPlayed} ${d.daysPlayed === 1 ? 'día jugado' : 'días jugados'}`, 'h2', 'r-h r-h-xl')}</div>
+          <div class="r-months rv" style="--d:2">${'EFMAMJJASOND'.split('').map((l, i) => `<div class="${i === cm ? 'now' : ''}" title="${MONTHS[i]}: ${fmtHours(bm[i] || 0)}"><i style="--h:${bm[i] ? Math.max(8, bm[i] / mmax * 100) : 3}%;--i:${i}"></i><span>${l}</span></div>`).join('')}</div>
+        </div>
+        <svg class="r-heat" viewBox="0 0 ${cols * 15 - 3} 102" style="width:${cols * 15 - 3}px;aspect-ratio:${cols * 15 - 3}/102">${cells.join('')}</svg>
         <div class="r-facts">
           ${bd ? rv(5, `<small>Tu día más largo</small><b>${bd.getDate()} de ${MONTHS[bd.getMonth()]}</b><span>${fmtHours(d.bigDay.min)} seguidas</span>`) : ''}
           ${Math.max(...d.byWeekday) ? rv(6, `<small>Tu día favorito</small><b>Los ${WEEKDAYS[wd]}</b><span>ahí jugás más</span>`) : ''}
           ${d.since ? rv(7, `<small>Nexo cuenta desde</small><b>${new Date(d.since).getDate()} de ${MONTHS[new Date(d.since).getMonth()]}</b><span>el año que viene, lleno</span>`) : ''}
         </div></div>`,
-      enter: el => { el.querySelectorAll('.r-heat rect[class^="p"]').forEach(c => { c.onclick = () => burst(...center(c), 22, { v: 4 }); }); } });
+      enter: el => {
+        el.querySelectorAll('.r-heat rect[class^="p"]').forEach(c => { c.onclick = () => burst(...center(c), 22, { v: 4 }); });
+        el.querySelectorAll('.r-months > div').forEach(m => m.onclick = () => { m.classList.remove('pop'); void m.offsetWidth; m.classList.add('pop'); burst(...center(m.querySelector('i')), 16, { v: 4, shape: 'star' }); });
+      } });
   }
 
-  // 7 · Racha: tocá la llama para avivarla
+  // 7 · Racha: mantené apretada la llama para cargarla y soltala
+  const dots = Math.min(14, Math.max(7, d.bestStreak));
   S.push({ html: `<div class="rs-streak">
       ${rv(0, 'Tu mejor racha', 'p', 'r-kick')}
-      <button class="r-flame" id="rFire" aria-label="Avivar la llama">${I.flame}</button>
+      <button class="r-flame" id="rFire" aria-label="Mantené apretado para cargar la llama">${I.flame}<span class="r-flame-ring"></span></button>
       <div class="r-streak-n"><b data-count="${d.bestStreak}">0</b><span class="rv" style="--d:3">${d.bestStreak === 1 ? 'día' : 'días'}<br>seguidos</span></div>
+      <div class="r-dots rv" style="--d:4">${Array.from({ length: dots }, (_, i) => `<i class="${i < d.bestStreak ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</div>
       ${rv(5, d.bestStreak >= 7 ? 'Una semana entera sin soltar el joystick.' : d.bestStreak >= 3 ? 'Ritmo constante. Bien ahí.' : 'Arrancaste tranqui. El 2027 es tuyo.', 'p', 'r-sub')}
-      ${rv(6, 'Tocá la llama para avivarla', 'p', 'r-hint')}</div>`,
+      ${rv(6, 'Mantené apretada la llama y soltala', 'p', 'r-hint')}</div>`,
     enter: el => {
       countTo(el.querySelector('[data-count]'), d.bestStreak, 1200);
-      const f = el.querySelector('#rFire'); let heat = 0;
-      f.onclick = () => { heat = Math.min(6, heat + 1); f.style.setProperty('--heat', heat); burst(...center(f), 36, { up: true, v: 9, s: 5, g: -0.04, shape: 'circle' }); clearTimeout(f._t); f._t = setTimeout(() => { heat = 0; f.style.setProperty('--heat', 0); }, 1800); };
+      const f = el.querySelector('#rFire'); let heat = 0, hold = 0;
+      // Brasas que suben todo el tiempo
+      recEvery(140, () => { if (rec.slideEl !== el || reduced()) return; const [x, y] = center(f); rec.parts.push({ x: (x + (Math.random() - .5) * 60) * devicePixelRatio, y: (y + 20) * devicePixelRatio, vx: (Math.random() - .5) * 1.2, vy: -2 - Math.random() * 2 - heat * .5, rot: 0, vr: 0, s: 3 + Math.random() * 4 + heat * .6, c: Math.random() < .5 ? '#0b0b0b' : '#ffffff', life: 60 + Math.random() * 40, shape: 'circle', g: -0.02 }); });
+      const set = () => { f.style.setProperty('--heat', heat); f.classList.toggle('hot', heat > 6); };
+      const down = e => { e.preventDefault(); clearInterval(hold); f.classList.add('charging'); hold = setInterval(() => { heat = Math.min(10, heat + .5); set(); }, 70); };
+      const up = () => { if (!f.classList.contains('charging')) return; clearInterval(hold); f.classList.remove('charging'); burst(...center(f), 20 + Math.round(heat * 14), { up: true, v: 6 + heat, s: 5, g: 0.12, shape: 'circle' }); f.classList.remove('boom'); void f.offsetWidth; f.classList.add('boom'); heat = 0; set(); };
+      f.onpointerdown = down; f.onpointerup = up; f.onpointerleave = up;
+      f.onclick = e => { if (e.detail === 0) { heat = 6; set(); setTimeout(() => { f.classList.add('charging'); up(); }, 250); } }; // teclado y mando
     } });
 
-  // 8 · Logros
+  // 8 · Logros + medidor de rareza
   if (d.ach) {
     const r = d.ach.rarest;
     S.push({ html: `<div class="rs-ach">
         <div class="r-ach-l">${rv(0, 'Vitrina de logros', 'p', 'r-kick')}
-          <div class="r-ach-n"><b data-count="${d.ach.thisYear}">0</b></div>
+          <button class="r-ach-n" id="rAchN" aria-label="${d.ach.thisYear} logros"><b data-count="${d.ach.thisYear}">0</b></button>
           ${rv(2, `logros este año${d.ach.perfect ? `, y ${d.ach.perfect === 1 ? 'un juego' : d.ach.perfect + ' juegos'} al 100%` : ''}`, 'p', 'r-sub')}
-          <button class="r-link rv" style="--d:6" id="rRain">🏆 Que lluevan trofeos</button></div>
-        ${r ? `<div class="r-rare rv" style="--d:3"><div class="r-rare-i"><img src="${esc(r.icon)}" alt=""><i class="r-shine"></i></div><small>Tu logro más raro</small><b>${esc(r.name)}</b><span>${esc(r.game)}</span><em>Solo el ${String(r.percent).replace('.', ',')}% lo tiene</em></div>` : ''}</div>`,
+          <button class="r-pill r-pill-w rv" style="--d:6" id="rRain">🏆 Que lluevan trofeos</button></div>
+        ${r ? `<div class="r-rare rv" style="--d:3"><div class="r-rare-i"><img src="${esc(r.icon)}" alt=""><i class="r-shine"></i>${sticker('RARO', 'r-st-rare')}</div><small>Tu logro más raro</small><b>${esc(r.name)}</b><span>${esc(r.game)}</span>
+          <div class="r-meter"><i style="--p:${Math.max(2, Math.min(100, r.percent))}%"></i><span>Solo el <b>${String(r.percent).replace('.', ',')}%</b> lo tiene</span></div></div>` : ''}</div>`,
       enter: el => {
         countTo(el.querySelector('[data-count]'), d.ach.thisYear, 1500);
-        const rain = () => { const n = Math.min(40, Math.max(8, d.ach.thisYear)); for (let k = 0; k < n; k++) setTimeout(() => rec.open && rec.slideEl === el && rec.parts.push({ x: Math.random() * innerWidth * devicePixelRatio, y: -40, vx: (Math.random() - .5) * 2, vy: 2 + Math.random() * 3, rot: Math.random(), vr: (Math.random() - .5) * .1, s: 14 + Math.random() * 10, c: '#fff', life: 260, shape: 'trophy', g: .3, bounce: true }), k * 70); };
-        el.querySelector('#rRain').onclick = rain; setTimeout(() => rec.slideEl === el && rain(), reduced() ? 0 : 700);
+        const rain = (n = Math.min(40, Math.max(8, d.ach.thisYear))) => { for (let k = 0; k < n; k++) setTimeout(() => rec.open && rec.slideEl === el && rec.parts.push({ x: Math.random() * innerWidth * devicePixelRatio, y: -40, vx: (Math.random() - .5) * 2, vy: 2 + Math.random() * 3, rot: (Math.random() - .5) * .6, vr: (Math.random() - .5) * .06, s: 14 + Math.random() * 10, c: '#fff', life: 260, shape: 'trophy', g: .3, bounce: true }), k * 70); };
+        el.querySelector('#rRain').onclick = () => rain(); setTimeout(() => rec.slideEl === el && rain(), reduced() ? 0 : 700);
+        const nb = el.querySelector('#rAchN'); nb.onclick = () => { nb.classList.remove('pop'); void nb.offsetWidth; nb.classList.add('pop'); rain(6); burst(...center(nb), 40, { shape: 'star' }); };
       } });
   }
 
-  // 9 · Tu clase de gamer: una ruleta de nombres
+  // 9 · Tu clase de gamer: ruleta con emoji que cae como sticker
+  const em = n => CLASS_EMOJI[n] || '🎮';
   S.push({ html: `<div class="rs-arch">
       ${rv(0, 'Según cómo jugaste', 'p', 'r-kick')}
       ${rv(1, 'Tu clase de gamer es', 'h2', 'r-h')}
-      <div class="r-roll rv" style="--d:2"><div class="r-roll-list" id="rArchList">${[...arch.pool, ...arch.pool, ...arch.pool].map(n => `<b>${esc(n)}</b>`).join('')}</div></div>
+      <div class="r-roll rv" style="--d:2"><div class="r-roll-list" id="rArchList">${[...arch.pool, ...arch.pool, ...arch.pool].map(n => `<b><i>${em(n)}</i>${esc(n)}</b>`).join('')}</div></div>
       <p class="r-sub r-arch-t" id="rArchT"></p>
-      <button class="r-pill rv" style="--d:3" id="rSpin">Girar la ruleta${I.arrowR}</button></div>`,
+      <button class="r-pill rv" style="--d:3" id="rSpin">Girar la ruleta${I.arrowR}</button>
+      <div class="r-badge" id="rBadge" aria-hidden="true">${em(arch.name)}</div></div>`,
     enter: el => {
       const list = el.querySelector('#rArchList'), txt = el.querySelector('#rArchT'), btn = el.querySelector('#rSpin');
       const idx = arch.pool.indexOf(arch.name) + arch.pool.length * 2;
-      list.style.transition = 'none'; list.style.transform = 'translateY(0)'; txt.textContent = ''; el.classList.remove('landed');
+      list.style.transition = 'none'; list.style.transform = 'translateY(0)'; txt.textContent = ''; el.classList.remove('landed', 'spinning');
       btn.onclick = () => {
         const H = list.firstElementChild.offsetHeight;
-        btn.disabled = true; el.classList.remove('landed'); list.style.transition = 'none'; list.style.transform = 'translateY(0)'; void list.offsetWidth;
+        btn.disabled = true; el.classList.remove('landed'); el.classList.add('spinning'); list.style.transition = 'none'; list.style.transform = 'translateY(0)'; void list.offsetWidth;
         list.style.transition = reduced() ? 'none' : 'transform 2.8s cubic-bezier(.12,.72,.12,1.02)'; list.style.transform = `translateY(-${idx * H}px)`;
-        setTimeout(() => { el.classList.add('landed'); txt.textContent = arch.text; burst(...center(list), 160); btn.disabled = false; btn.innerHTML = `Girar otra vez${I.replay}`; }, reduced() ? 50 : 2850);
+        setTimeout(() => { el.classList.remove('spinning'); el.classList.add('landed'); txt.textContent = arch.text; setTimeout(() => rec.slideEl === el && burst(...center(el.querySelector('#rBadge')), 160), reduced() ? 0 : 700); btn.disabled = false; btn.innerHTML = `Girar otra vez${I.replay}`; }, reduced() ? 50 : 2850);
       };
     } });
 
-  // 10 · La tarjeta final, para guardar
+  // 10 · La tarjeta final, holográfica y con inclinación
   S.push({ html: `<div class="rs-final">
-      <div class="r-poster" id="rPoster">
+      <div class="r-poster-wrap" id="rPosterW"><div class="r-poster" id="rPoster">
         <div class="r-poster-logo"><span class="r-mark">${I.replay}</span>${year}${RNAME.toUpperCase()}</div>
-        ${t1 && t1.hero ? `<div class="r-poster-hero"><img src="${esc(t1.hero)}" alt=""></div>` : ''}
+        ${t1 && t1.hero ? `<div class="r-poster-hero"><img src="${esc(t1.hero)}" alt=""><span>${esc(t1.name)}</span></div>` : ''}
         <div class="r-poster-cols">
           <div><small>Top juegos</small><ol>${d.topGames.slice(0, 5).map(t => `<li>${esc(t.name)}</li>`).join('')}</ol></div>
-          <div><small>Clase</small><p>${esc(arch.name)}</p></div>
+          <div><small>Clase</small><p>${em(arch.name)} ${esc(arch.name)}</p></div>
         </div>
         <div class="r-poster-stats">
           <div><small>Horas</small><b>${hh(d.minutes).toLocaleString('es-AR')}</b></div>
@@ -3637,16 +3694,23 @@ function recSlides(d, arch) {
           <div><small>Logros</small><b>${d.ach ? d.ach.thisYear : 0}</b></div>
           <div><small>Racha</small><b>${d.bestStreak}</b></div>
         </div>
-        <div class="r-poster-foot">nexo · ${year}</div>
-      </div>
+        <div class="r-poster-foot">nexo · ${year}</div><i class="r-poster-glare"></i>
+      </div></div>
       <div class="r-final-act">
         ${rv(1, 'Eso fue tu año.', 'h2', 'r-h')}
         ${rv(2, 'Guardá la tarjeta y mostrásela a tus amigos.', 'p', 'r-sub')}
-        <div class="r-final-btns rv" style="--d:3"><button class="r-pill" id="rSave">${I.download}Guardar imagen</button><button class="r-link" id="rAgain">${I.replay}Ver de nuevo</button><button class="r-link" id="rEnd">Cerrar</button></div>
-      </div></div>`,
-    enter: el => { setTimeout(() => { if (rec.slideEl !== el) return; burst(...center(el.querySelector('#rPoster')), 200, { up: true, v: 13 }); }, reduced() ? 0 : 800); } });
+        <div class="r-final-btns rv" style="--d:3"><button class="r-pill" id="rSave">${I.download}Guardar imagen</button><button class="r-pill r-pill-w" id="rAgain">${I.replay}Ver de nuevo</button><button class="r-link" id="rEnd">Cerrar</button></div>
+      </div></div>
+      ${band(['Nos vemos en el ' + (year + 1), 'Replay ' + year, 'Seguí jugando'], { light: true, rot: 2.5, b: '4%' })}`,
+    enter: el => {
+      const w = el.querySelector('#rPosterW'), p = el.querySelector('#rPoster');
+      el.onmousemove = e => { const r = w.getBoundingClientRect(); const x = Math.max(-.6, Math.min(.6, (e.clientX - r.left) / r.width - .5)), y = Math.max(-.6, Math.min(.6, (e.clientY - r.top) / r.height - .5)); p.style.setProperty('--rx', `${-y * 14}deg`); p.style.setProperty('--ry', `${x * 18}deg`); p.style.setProperty('--gx', `${(x + .5) * 100}%`); };
+      el.onmouseleave = () => { p.style.setProperty('--rx', '0deg'); p.style.setProperty('--ry', '0deg'); };
+      setTimeout(() => { if (rec.slideEl !== el) return; burst(...center(p), 200, { up: true, v: 13 }); }, reduced() ? 0 : 800);
+    } });
   return S;
 }
+
 function countTo(el, n, ms = 1200, fmt = v => v.toLocaleString('es-AR')) {
   if (!el) return; if (reduced()) { el.textContent = fmt(n); return; }
   const t0 = performance.now();
@@ -3670,17 +3734,19 @@ const REC_PAL = [
   ['#8ab8ff', '#4dffa6', '#d7c4ff', '#7fe3ff'],
   ['#4dffa6', '#8ab8ff', '#d7c4ff', '#ff6a4d'],
 ].map(p => p.map(hex3));
-const recGL = { cur: REC_PAL[0].map(c => c.slice()), target: REC_PAL[0], surge: 0, raf: 0 };
+const recGL = { cur: REC_PAL[0].map(c => c.slice()), target: REC_PAL[0], surge: 0, raf: 0, m: [.5, .5], mt: [.5, .5], p: [.5, .5, 0] };
 function startRecGL() {
   const cv = $('#recGL'); if (!cv) return;
   const gl = cv.getContext('webgl', { antialias: false, preserveDrawingBuffer: true }); if (!gl) return;
   const vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
-  const fs = `precision mediump float;uniform vec2 u_r;uniform float u_t;uniform vec3 u_c[4];
+  const fs = `precision mediump float;uniform vec2 u_r;uniform float u_t;uniform vec3 u_c[4];uniform vec2 u_m;uniform vec3 u_p;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<3;i++){v+=a*n(p);p=p*1.9+vec2(3.1,7.7);a*=.5;}return v;}
 vec3 pal(float x){x=fract(x)*4.;return x<1.?mix(u_c[0],u_c[1],smoothstep(0.,1.,x)):x<2.?mix(u_c[1],u_c[2],smoothstep(1.,2.,x)):x<3.?mix(u_c[2],u_c[3],smoothstep(2.,3.,x)):mix(u_c[3],u_c[0],smoothstep(3.,4.,x));}
-void main(){vec2 st=gl_FragCoord.xy/u_r;vec2 uv=st*vec2(u_r.x/u_r.y,1.)*.85;float t=u_t*.035;
+void main(){vec2 st=gl_FragCoord.xy/u_r;vec2 asp=vec2(u_r.x/u_r.y,1.);float t=u_t*.035;
+vec2 dm=(st-u_m)*asp;float inf=exp(-dot(dm,dm)*6.);vec2 dp=(st-u_p.xy)*asp;float rd=length(dp);
+vec2 uv=st*asp*.85-dm*inf*.45+dp*u_p.z*.6*exp(-rd*2.2)*sin(rd*16.-u_p.z*5.);
 vec2 q=vec2(fbm(uv+vec2(0.,t)),fbm(uv+vec2(5.2,1.3)-t));
 vec2 r=vec2(fbm(uv+2.2*q+vec2(1.7,9.2)+t*.7),fbm(uv+2.2*q+vec2(8.3,2.8)-t*.6));
 float f=fbm(uv+2.4*r);
@@ -3689,6 +3755,7 @@ float band=sin((f+r.y)*9.+t*2.)*.5+.5;
 col+=pow(band,8.)*.22;
 float dark=smoothstep(.55,.85,q.y*.9+r.x*.5)*smoothstep(.15,.75,length(st-.5));
 col=mix(col,col*vec3(.22,.12,.14),dark*.8);
+col+=inf*.06;col+=u_p.z*.3*smoothstep(.07,0.,abs(rd-(1.-u_p.z)*1.2));
 col*=1.02-.18*length(st-.5);
 col+=(h(gl_FragCoord.xy+fract(u_t*.37)*91.)-.5)*.025;
 gl_FragColor=vec4(col,1.);}`;
@@ -3698,7 +3765,7 @@ gl_FragColor=vec4(col,1.);}`;
   gl.useProgram(pr);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const uR = gl.getUniformLocation(pr, 'u_r'), uT = gl.getUniformLocation(pr, 'u_t'), uC = gl.getUniformLocation(pr, 'u_c');
+  const uM = gl.getUniformLocation(pr, 'u_m'), uP = gl.getUniformLocation(pr, 'u_p'), uR = gl.getUniformLocation(pr, 'u_r'), uT = gl.getUniformLocation(pr, 'u_t'), uC = gl.getUniformLocation(pr, 'u_c');
   // Es un degradado suave: alcanza con dibujarlo a un tercio de la resolución y estirarlo
   const size = () => { cv.width = Math.max(2, Math.round(innerWidth / 3)); cv.height = Math.max(2, Math.round(innerHeight / 3)); gl.viewport(0, 0, cv.width, cv.height); };
   size();
@@ -3710,6 +3777,8 @@ gl_FragColor=vec4(col,1.);}`;
     recGL.surge *= 0.95;
     time += dt * (reduced() ? 0.15 : 1 + recGL.surge * 10);
     for (let i = 0; i < 4; i++) for (let k = 0; k < 3; k++) recGL.cur[i][k] += (recGL.target[i][k] - recGL.cur[i][k]) * 0.04;
+    recGL.m[0] += (recGL.mt[0] - recGL.m[0]) * .06; recGL.m[1] += (recGL.mt[1] - recGL.m[1]) * .06; recGL.p[2] *= .965;
+    gl.uniform2f(uM, recGL.m[0], recGL.m[1]); gl.uniform3f(uP, recGL.p[0], recGL.p[1], recGL.p[2]);
     gl.uniform2f(uR, cv.width, cv.height); gl.uniform1f(uT, time); gl.uniform3fv(uC, new Float32Array(recGL.cur.flat()));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     recGL.raf = requestAnimationFrame(frame);
@@ -3726,6 +3795,7 @@ async function openRec() {
     <div class="rec-stage"><div class="rec-wait"><span class="r-mark">${I.replay}</span><p>Rebobinando tu año…</p></div></div>
     <button class="rec-close" id="rEndX" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
   document.body.appendChild(el);
+  el.addEventListener('mousemove', e => { const x = e.clientX / innerWidth, y = e.clientY / innerHeight; recGL.mt = [x, 1 - y]; el.style.setProperty('--mx', (x * 2 - 1).toFixed(3)); el.style.setProperty('--my', (y * 2 - 1).toFixed(3)); });
   recGL.cur = REC_PAL[0].map(c => c.slice()); recGL.target = REC_PAL[0];
   startRecGL(); recFX();
   setTimeout(() => el.classList.add('in'), 20);
@@ -3751,6 +3821,7 @@ function recGo(i, first) {
   el.querySelector('.prev').disabled = n === 0; el.querySelector('.next').disabled = n === rec.slides.length - 1;
   recGL.target = REC_PAL[n % REC_PAL.length];
   if (!first) recGL.surge = 1; // el fondo acelera un instante en cada cambio
+  rec.timers.forEach(clearInterval); rec.timers = [];
   const s = el.querySelector(`.rslide[data-ri="${n}"]`); rec.slideEl = s; rec.parts = [];
   s.querySelectorAll('[data-count]').forEach(c => { c.textContent = '0'; });
   rec.slides[n].enter && rec.slides[n].enter(s);
@@ -3758,7 +3829,7 @@ function recGo(i, first) {
 }
 function closeRec() {
   const el = $('#rec'); if (!el) return;
-  rec.open = false; cancelAnimationFrame(rec.raf); cancelAnimationFrame(recGL.raf);
+  rec.open = false; cancelAnimationFrame(rec.raf); cancelAnimationFrame(recGL.raf); rec.timers.forEach(clearInterval); rec.timers = [];
   el.classList.remove('in'); el.classList.add('out'); setTimeout(() => el.remove(), 500);
 }
 async function saveRec() {
@@ -3779,6 +3850,7 @@ document.addEventListener('click', e => {
   if (t.closest('#rAgain')) return stop(() => { rec.quizDone = false; recGo(0); });
   const g = t.closest('[data-rgo]'); if (g) return stop(() => recGo(rec.i + Number(g.dataset.rgo)));
   const j = t.closest('[data-rjump]'); if (j) return stop(() => recGo(Number(j.dataset.rjump)));
+  if (t.closest('.rslide') && !t.closest('button, a, [data-rplat], .r-heat, .r-card, .r-months, .r-rank li, .r-num, .r-poster')) { recGL.p = [e.clientX / innerWidth, 1 - e.clientY / innerHeight, 1]; burst(e.clientX, e.clientY, 36, { v: 7 }); }
 }, true);
 addEventListener('keydown', e => {
   if (!rec.open) return;

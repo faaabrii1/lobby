@@ -236,6 +236,7 @@ app.whenReady().then(() => {
   setupUpdater();
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
+      const zi = process.argv.indexOf('--size'); if (zi > -1) { const [w, h] = process.argv[zi + 1].split('x').map(Number); win.setContentSize(w, h); await new Promise(r => setTimeout(r, 800)); }
       const ti = process.argv.indexOf('--tab');
       if (ti > -1) { await win.webContents.executeJavaScript(`document.querySelector('[data-tab="${process.argv[ti + 1]}"]').click()`); await new Promise(r => setTimeout(r, 12000)); }
       const qi = process.argv.indexOf('--search');
