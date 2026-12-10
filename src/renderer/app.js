@@ -3403,7 +3403,7 @@ function recFX() {
       ctx.save(); ctx.globalAlpha = Math.min(1, p.life / 30); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c;
       const s = p.s * dpr;
       if (p.shape === 'rect') ctx.fillRect(-s / 2, -s / 5, s, s / 2.5);
-      else if (p.shape === 'trophy') { ctx.font = `${s * 2}px "Segoe UI Emoji"`; ctx.textAlign = 'center'; ctx.fillText('🏆', 0, 0); }
+      else if (p.shape === 'trophy') { if (TROPHY_IMG.complete) ctx.drawImage(TROPHY_IMG, -s, -s * 1.6, s * 2, s * 2); }
       else if (p.shape === 'star') { ctx.beginPath(); for (let k = 0; k < 8; k++) { const r = k % 2 ? s / 5 : s; ctx.lineTo(Math.cos(k * Math.PI / 4) * r, Math.sin(k * Math.PI / 4) * r); } ctx.fill(); }
       else { ctx.beginPath(); ctx.arc(0, 0, s / 2.4, 0, 7); ctx.fill(); }
       ctx.restore();
@@ -3435,7 +3435,10 @@ const band = (items, o = {}) => {
 const floaters = (covers, spots) => `<div class="r-floats" aria-hidden="true">${covers.slice(0, spots.length).map((c, i) => { const [x, y, w, r, z] = spots[i]; return `<span class="r-float" style="left:${x}%;top:${y}%;--w:${w};--r:${r}deg;--z:${z};--fd:${(i * -1.7).toFixed(1)}s;--fi:${i}"><img src="${esc(c)}" alt=""></span>`; }).join('')}</div>`;
 const sticker = (html, cls = '', style = '') => `<span class="r-sticker ${cls}" style="${style}">${html}</span>`;
 const coverOf = name => { const t = rec.d && rec.d.topGames.find(x => x.name === name); if (t && t.cover) return t.cover; const g = st.games.find(x => x.name === name); return g ? g.cover || '' : ''; };
-const CLASS_EMOJI = { 'El Cazador de Trofeos': '🏆', 'El Fiel': '💛', 'El Imparable': '🔥', 'Pura Acción': '💥', 'El Estratega': '🧠', 'El Aventurero': '🗡️', 'El Constructor': '🧱', 'El Explorador': '🧭' };
+// Emojis 3D de Microsoft (Fluent Emoji, licencia MIT): se ven iguales en cualquier PC
+const emo = k => `<img class="r-emo" src="emoji/${k}.png" alt="" draggable="false">`;
+const TROPHY_IMG = new Image(); TROPHY_IMG.src = 'emoji/trophy.png';
+const CLASS_EMOJI = { 'El Cazador de Trofeos': 'trophy', 'El Fiel': 'heart', 'El Imparable': 'fire', 'Pura Acción': 'boom', 'El Estratega': 'brain', 'El Aventurero': 'dagger', 'El Constructor': 'brick', 'El Explorador': 'compass' };
 // Intervalos de cada pantalla: se limpian al cambiar de pantalla
 const recEvery = (ms, fn) => { const id = setInterval(fn, ms); rec.timers.push(id); return id; };
 
@@ -3458,14 +3461,14 @@ function recSlides(d, arch) {
   // 1 · Horas: rodillos + comparación con íconos que caen
   const useH = d.minutes >= 60, big = useH ? hh(d.minutes) : d.minutes;
   const CMP = [
-    ['🎬', Math.round(d.minutes / 120), 'películas enteras'], ['⚽', Math.round(d.minutes / 95), 'partidos de fútbol'], ['🎵', Math.round(d.minutes / 3), 'canciones al hilo'],
-    ['📺', Math.round(d.minutes / 25), 'capítulos de una serie'], ['✈️', Math.round(d.minutes / 720), 'vuelos a Madrid'], ['😴', Math.round(d.minutes / 1440 * 10) / 10, 'días sin dormir']].filter(c => c[1] >= 1);
-  const iconsHTML = c => { const n = Math.min(24, Math.floor(c[1])); return Array.from({ length: n }, (_, i) => `<span style="--i:${i}">${c[0]}</span>`).join('') + (c[1] > 24 ? `<em>+${Math.round(c[1] - 24).toLocaleString('es-AR')}</em>` : ''); };
+    ['clapper', Math.round(d.minutes / 120), 'películas enteras'], ['soccer', Math.round(d.minutes / 95), 'partidos de fútbol'], ['note', Math.round(d.minutes / 3), 'canciones al hilo'],
+    ['tv', Math.round(d.minutes / 25), 'capítulos de una serie'], ['plane', Math.round(d.minutes / 720), 'vuelos a Madrid'], ['sleep', Math.round(d.minutes / 1440 * 10) / 10, 'días sin dormir']].filter(c => c[1] >= 1);
+  const iconsHTML = c => { const n = Math.min(24, Math.floor(c[1])); return Array.from({ length: n }, (_, i) => `<span style="--i:${i}">${emo(c[0])}</span>`).join('') + (c[1] > 24 ? `<em>+${Math.round(c[1] - 24).toLocaleString('es-AR')}</em>` : ''); };
   S.push({ html: `<div class="rs-hours">
       <div class="r-hours-l">${rv(0, `Este año jugaste`, 'p', 'r-kick')}
         <div class="r-num" aria-label="${big}">${String(big).split('').map(() => `<span class="r-reel"><span>${'01234567890123456789'.split('').map(n => `<b>${n}</b>`).join('')}</span></span>`).join('')}<em class="rv" style="--d:3">${useH ? 'horas' : 'minutos'}</em></div></div>
       ${CMP.length ? `<div class="r-cmp rv" style="--d:5">
-        <span class="r-cmp-ico" id="rCmpIco">${CMP[0][0]}</span>
+        <span class="r-cmp-ico" id="rCmpIco">${emo(CMP[0][0])}</span>
         <p>Eso es como ver</p><div class="r-cmp-v" id="rCmp"><b>${CMP[0][1].toLocaleString('es-AR')}</b> ${CMP[0][2]}</div>
         <div class="r-icons" id="rIcons">${iconsHTML(CMP[0])}</div>
         ${CMP.length > 1 ? `<button class="r-pill r-pill-w" id="rCmpNext">${I.replay}Otra comparación</button>` : ''}</div>` : ''}</div>
@@ -3483,7 +3486,7 @@ function recSlides(d, arch) {
         ci = (ci + 1) % CMP.length; const c = CMP[ci];
         const v = el.querySelector('#rCmp'), ico = el.querySelector('#rCmpIco'), ic = el.querySelector('#rIcons');
         [v, ico, ic].forEach(x => { x.classList.remove('pop'); void x.offsetWidth; x.classList.add('pop'); });
-        v.innerHTML = `<b>${c[1].toLocaleString('es-AR')}</b> ${c[2]}`; ico.textContent = c[0]; ic.innerHTML = iconsHTML(c);
+        v.innerHTML = `<b>${c[1].toLocaleString('es-AR')}</b> ${c[2]}`; ico.innerHTML = emo(c[0]); ic.innerHTML = iconsHTML(c);
         burst(...center(e.currentTarget), 24, { v: 6, shape: 'star' });
       };
     } });
@@ -3547,7 +3550,7 @@ function recSlides(d, arch) {
         <div class="r-race-h">${rv(0, 'Tu top del año', 'p', 'r-kick')}${rv(1, 'Los que más jugaste', 'h2', 'r-h')}
           ${sticker(`TOP<b>${d.topGames.length}</b>`, 'r-st-top')}
           <button class="r-pill r-pill-w rv" style="--d:7" id="rRace">${I.replay}Correr de nuevo</button></div>
-        <ol class="r-rank">${d.topGames.map((t, i) => `<li class="rv" style="--d:${2 + i}"><span class="r-rank-n">${i + 1}${i === 0 ? '<i class="r-crown">👑</i>' : ''}</span>
+        <ol class="r-rank">${d.topGames.map((t, i) => `<li class="rv" style="--d:${2 + i}"><span class="r-rank-n">${i + 1}${i === 0 ? `<i class="r-crown">${emo('crown')}</i>` : ''}</span>
           ${t.cover ? `<img src="${esc(t.cover)}" alt="">` : '<span class="r-rank-ph"></span>'}
           <div class="r-rank-m"><b>${esc(t.name)}</b><span class="r-track"><i data-w="${Math.max(6, t.min / max * 100)}"></i></span></div>
           <em data-rc="${t.min}">0 min</em></li>`).join('')}</ol></div>
@@ -3647,7 +3650,7 @@ function recSlides(d, arch) {
         <div class="r-ach-l">${rv(0, 'Vitrina de logros', 'p', 'r-kick')}
           <button class="r-ach-n" id="rAchN" aria-label="${d.ach.thisYear} logros"><b data-count="${d.ach.thisYear}">0</b></button>
           ${rv(2, `logros este año${d.ach.perfect ? `, y ${d.ach.perfect === 1 ? 'un juego' : d.ach.perfect + ' juegos'} al 100%` : ''}`, 'p', 'r-sub')}
-          <button class="r-pill r-pill-w rv" style="--d:6" id="rRain">🏆 Que lluevan trofeos</button></div>
+          <button class="r-pill r-pill-w rv" style="--d:6" id="rRain">${emo('trophy')}Que lluevan trofeos</button></div>
         ${r ? `<div class="r-rare rv" style="--d:3"><div class="r-rare-i"><img src="${esc(r.icon)}" alt=""><i class="r-shine"></i>${sticker('RARO', 'r-st-rare')}</div><small>Tu logro más raro</small><b>${esc(r.name)}</b><span>${esc(r.game)}</span>
           <div class="r-meter"><i style="--p:${Math.max(2, Math.min(100, r.percent))}%"></i><span>Solo el <b>${String(r.percent).replace('.', ',')}%</b> lo tiene</span></div></div>` : ''}</div>`,
       enter: el => {
@@ -3659,7 +3662,7 @@ function recSlides(d, arch) {
   }
 
   // 9 · Tu clase de gamer: ruleta con emoji que cae como sticker
-  const em = n => CLASS_EMOJI[n] || '🎮';
+  const em = n => emo(CLASS_EMOJI[n] || 'game');
   S.push({ html: `<div class="rs-arch">
       ${rv(0, 'Según cómo jugaste', 'p', 'r-kick')}
       ${rv(1, 'Tu clase de gamer es', 'h2', 'r-h')}

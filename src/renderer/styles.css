@@ -1866,7 +1866,7 @@ body.light .cmp-logo img { filter: none; }
 .r-rank li:first-child { border-top: 2px solid var(--ink); }
 .r-rank li:hover { background: rgba(255,255,255,.4); padding-left: 18px; }
 .r-rank-n { position: relative; font-size: max(32px, calc(var(--u) * 4.2)); font-weight: 900; font-stretch: 125%; font-style: italic; letter-spacing: -.05em; line-height: 1; }
-.r-crown { position: absolute; left: -.05em; top: -.62em; font-size: .55em; font-style: normal; opacity: 0; transform: translateY(-20px) rotate(-30deg); }
+.r-crown { position: absolute; left: -.1em; top: -.82em; font-size: .8em; font-style: normal; opacity: 0; transform: translateY(-20px) rotate(-30deg); }
 .r-rank li.win .r-crown { animation: crown .8s var(--spring) forwards; }
 @keyframes crown { to { opacity: 1; transform: rotate(-14deg); } }
 .r-rank img, .r-rank-ph { width: calc(var(--u) * 5.2); height: calc(var(--u) * 5.2); min-width: 40px; min-height: 40px; border-radius: 10px; object-fit: cover; background: var(--ink); transition: transform .35s var(--spring); }
@@ -2020,3 +2020,10 @@ body.light .cmp-logo img { filter: none; }
 .r-final-btns { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: calc(var(--u) * 2.6); }
 
 @media (prefers-reduced-motion: reduce) { .rec *, .rec *::before, .rec *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+/* Emojis 3D */
+.r-emo { display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; object-fit: contain; pointer-events: none; user-select: none; }
+.r-pill .r-emo { width: 22px; height: 22px; }
+.r-badge .r-emo { width: .9em; height: .9em; }
+.r-cmp-ico .r-emo, .r-crown .r-emo { display: block; }
+.r-rank img.r-emo { width: 1em; height: 1em; min-width: 0; min-height: 0; border-radius: 0; background: none; transform: none; }
