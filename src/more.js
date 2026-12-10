@@ -160,33 +160,29 @@ module.exports = function more(ctx) {
   // Steam ya no muestra la lista de juegos de otros sin iniciar sesión: el usuario conecta su cuenta una vez
   const steamSes = () => session.fromPartition('persist:steam');
   let webToken = null;
-  async function steamToken() {
-    if (webToken && Date.now() - webToken.at < 3600e3) return webToken.t;
-    const ses = steamSes();
-    let t = null;
-    // La consulta tiene que ir con la sesión de Steam guardada en Nexo (si no, Steam responde como si no hubieras entrado)
+  // Steam dejó de dar el permiso por la página de puntos: ahora se usa el inicio de sesión guardado en Nexo
+  // (la cookie steamLoginSecure trae un permiso que vale ~1 día y Steam lo renueva solo al visitar la tienda)
+  async function loginJwt() {
+    const all = await steamSes().cookies.get({ name: 'steamLoginSecure' });
+    const c = all.find(x => /store\.steampowered\.com$/.test(x.domain)) || all.find(x => /steamcommunity\.com$/.test(x.domain));
+    if (!c) return null;
+    const jwt = decodeURIComponent(c.value).split('||')[1];
+    if (!jwt) return null;
     try {
-      const r = await ses.fetch('https://store.steampowered.com/pointssummary/ajaxgetasyncconfig', { headers: { Accept: 'application/json' }, credentials: 'include' });
-      const j = JSON.parse(await r.text());
-      t = j && j.data && j.data.webapi_token || null;
-    } catch {}
-    // Plan B: la página de puntos trae el mismo permiso escrito adentro
-    if (!t) {
-      try {
-        const html = await (await ses.fetch('https://store.steampowered.com/pointssummary/', { credentials: 'include' })).text();
-        t = tokenFromHtml(html);
-      } catch {}
+      const p = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
+      return { t: jwt, exp: (p.exp || 0) * 1000 };
+    } catch { return null; }
+  }
+  async function steamToken() {
+    if (webToken && webToken.exp - Date.now() > 5 * 60e3) return webToken.t;
+    let j = await loginJwt();
+    if (!j || j.exp - Date.now() < 5 * 60e3) {
+      // Vencido o por vencer: visitar la tienda hace que Steam lo renueve con la sesión guardada
+      try { await steamSes().fetch('https://store.steampowered.com/', { credentials: 'include' }); } catch {}
+      j = await loginJwt();
     }
-    webToken = t ? { t, at: Date.now() } : null;
-    return t;
-  }
-  function tokenFromHtml(html) {
-    const m = /data-loyalty_webapi_token="&quot;([A-Za-z0-9._-]+)&quot;"/.exec(html || '') || /webapi_token&quot;:&quot;([A-Za-z0-9._-]+)&quot;/.exec(html || '') || /"webapi_token":"([A-Za-z0-9._-]+)"/.exec(html || '');
-    return m ? m[1] : null;
-  }
-  // Lee el permiso desde la página que está abierta en la ventana de inicio de sesión
-  async function tokenFromWindow(w) {
-    try { return tokenFromHtml(await w.webContents.executeJavaScript('document.documentElement.outerHTML')); } catch { return null; }
+    webToken = j && j.exp > Date.now() ? j : null;
+    return webToken ? webToken.t : null;
   }
   ipcMain.handle('steam-session', async () => ({ connected: !!(await steamToken()) }));
   ipcMain.handle('steam-connect', () => new Promise(resolve => {
@@ -195,10 +191,8 @@ module.exports = function more(ctx) {
     let finished = false;
     const check = async () => {
       if (finished || w.isDestroyed()) return;
-      const fromPage = await tokenFromWindow(w);
-      if (fromPage) webToken = { t: fromPage, at: Date.now() }; else webToken = null;
-      if (finished || w.isDestroyed()) return;
-      if (fromPage || await steamToken()) { finished = true; steamSes().cookies.flushStore().catch(() => {}); w.close(); resolve({ ok: true }); }
+      webToken = null;
+      if (await steamToken()) { finished = true; steamSes().cookies.flushStore().catch(() => {}); if (!w.isDestroyed()) w.close(); resolve({ ok: true }); }
     };
     w.webContents.on('did-navigate', check);
     w.webContents.on('did-navigate-in-page', check);
