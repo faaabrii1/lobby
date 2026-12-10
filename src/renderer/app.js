@@ -2319,13 +2319,13 @@ document.addEventListener('click', e => {
 }, true);
 // Marca de "mínimo histórico" en las ofertas y deseados
 async function markLows(box) {
-  const cards = [...box.querySelectorAll('.sitem[data-sopen]')].slice(0, 12); // pocas, para no saturar a CheapShark
+  const cards = [...box.querySelectorAll('.sitem[data-sopen]')].slice(0, 48);
   let i = 0;
   await Promise.all([0, 1].map(async () => {
     while (i < cards.length) {
       const c = cards[i++], id = c.dataset.sopen, x = shop.byId.get(id); if (!x || !x.discount) continue;
       let p = shop.pinfo.get(id);
-      if (!p) { try { p = await api.priceInfo(id); } catch { p = null; } shop.pinfo.set(id, p); }
+      if (!p) { try { p = await api.priceInfo(id, true); } catch { p = null; } } // solo lo que ya está guardado: no consulta a CheapShark por cada tarjeta
       if (p && p.bestPct != null && x.discount >= p.bestPct - 2 && c.isConnected && !c.querySelector('.low')) c.querySelector('.sitem-img').insertAdjacentHTML('beforeend', '<span class="low">Mínimo histórico</span>');
     }
   }));
@@ -3017,3 +3017,92 @@ padRoot = function () { return $('#subsPop') || _padRoot112(); };
 const _padBack112 = padBack;
 padBack = function () { if ($('#subsPop')) { closeSubs(); return padFocus($('#subsBtn')); } return _padBack112(); };
 PAD_ATTRS.push('data-gpplan', 'data-eaplay');
+
+
+/* ================= Nexo 1.13: comparador de precios y Game Pass en "Sin instalar" ================= */
+// Tiendas que informa CheapShark (Steam no: ese precio lo tenemos en pesos de la tienda argentina)
+const SHARK = { '3': ['gmg', 'Green Man Gaming'], '7': ['gog', 'GOG'], '11': ['humble', 'Humble Store'], '13': ['ubisoft', 'Ubisoft Store'], '15': ['fanatical', 'Fanatical'], '25': ['epic', 'Epic Games Store'], '29': ['2game', '2Game'], '35': ['dreamgame', 'DreamGame'] };
+function storeMark(k) {
+  if (STORES[k] && STORES[k].logo) return `<span class="cmp-logo">${storeLogo(k)}</span>`;
+  return `<span class="cmp-logo txt">${esc((SHARK[Object.keys(SHARK).find(i => SHARK[i][0] === k)] || [k, k])[1][0])}</span>`;
+}
+function compareRows(x, p) {
+  const r = shop.data && shop.data.rate, rows = [];
+  // Steam, con el precio argentino
+  const steamArs = !x.final ? 0 : x.currency === 'USD' && r ? usdToArs(x.final) : x.final;
+  rows.push({ k: 'steam', name: 'Steam', ars: steamArs, txt: x.final ? ars(steamArs) : 'Gratis', sub: x.discount ? `-${x.discount}% ahora` : 'Precio de Argentina', act: 'data-cmp-steam="1"' });
+  // Xbox, con el precio argentino y tu suscripción
+  const xb = xboxMatch(x.name);
+  if (xb) {
+    const sub = subFor(xb), v = sub ? 0 : arsTax(gpPlan() && xb.member ? xb.member : xb.final);
+    rows.push({ k: 'xbox', name: 'Xbox', ars: v, txt: sub ? 'Incluido' : xb.free ? 'Gratis' : ars(v), sub: sub ? `En tu ${sub}` : xb.gp ? 'También está en PC Game Pass' : xb.discount ? `-${xb.discount}% ahora` : 'Precio de Argentina, con impuestos', act: `data-xopen="${esc(xb.id)}"`, mine: !!sub });
+  }
+  // Las demás tiendas (precio de EE.UU., en dólares)
+  for (const d of (p && p.deals) || []) {
+    const s = SHARK[d.store]; if (!s || !(d.price >= 0)) continue;
+    const v = r ? usdToArs(d.price) : d.price * 1000;
+    rows.push({ k: s[0], name: s[1], ars: v, usd: true, txt: d.price ? `≈ ${ars(v)}` : 'Gratis', sub: `US$ ${d.price.toFixed(2).replace('.', ',')}${d.retail > d.price ? ` · -${Math.round((1 - d.price / d.retail) * 100)}%` : ''} · precio de EE.UU.`, act: `data-ext="https://www.cheapshark.com/redirect?dealID=${encodeURIComponent(d.id)}"` });
+  }
+  rows.sort((a, b) => a.ars - b.ars);
+  return rows;
+}
+function compareHTML(x, p) {
+  const rows = compareRows(x, p);
+  if (rows.length < 2) return '';
+  const best = rows[0], local = rows.filter(r => !r.usd);
+  // Las tiendas con precio de EE.UU. no se comparan directo: en Argentina suelen tener precio regional más bajo
+  const winner = best.usd && local.length && local[0].ars <= best.ars * 1.35 ? local[0] : best;
+  return `<div class="cmp"><div class="cmp-head">${I.chart}<b>Dónde conviene</b><small>${rows.length} tiendas</small></div>
+    ${rows.map(r => `<button class="cmp-row ${r === winner ? 'best' : ''} ${r.mine ? 'mine' : ''}" ${r.act}>${storeMark(r.k)}<span class="cmp-name"><b>${esc(r.name)}</b><small>${esc(r.sub)}</small></span>
+      ${r === winner ? `<em>${r.mine ? 'Ya lo tenés' : 'Más barato'}</em>` : ''}<span class="cmp-price">${r.txt}</span></button>`).join('')}
+    ${rows.some(r => r.usd) ? '<p class="cmp-note">Los precios con ≈ son de EE.UU. pasados a pesos con impuestos: en esas tiendas Argentina a veces tiene precio regional más bajo.</p>' : ''}</div>`;
+}
+const _openPriceSheet113 = openPriceSheet;
+openPriceSheet = async function (id) {
+  await _openPriceSheet113(id);
+  const x = shop.byId.get(id), sheet = document.querySelector('.psheet'); if (!x || !sheet) return;
+  const html = compareHTML(x, shop.pinfo.get(id));
+  if (!html) return;
+  const old = sheet.querySelector('.xb-also'); if (old) old.remove();
+  sheet.querySelector('#pSrc').insertAdjacentHTML('beforebegin', html);
+};
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-cmp-steam]')) { const b = $('#pSteam'); if (b) b.click(); }
+});
+PAD_ATTRS.push('data-cmp-steam');
+
+/* ---------- "Sin instalar": los juegos de tu Game Pass ---------- */
+own.gpMore = false;
+function gpOwnedHTML() {
+  const plan = gpPlan();
+  if (!shop.xbox) { if (!shop.xboxLoading) loadXbox().then(() => st.tab === 'owned' && renderOwned()); return `<div class="own-sec"><h3 class="own-title">${I.xbox}Game Pass</h3><p class="pane-note">Cargando el catálogo…</p></div>`; }
+  if (!plan && !hasEAPlay()) return `<div class="connect gp-connect">${storeLogo('xbox')}<div><h3>¿Tenés Game Pass o EA Play?</h3><p>Elegí tu plan y acá te aparecen todos los juegos que podés instalar sin pagar nada más.</p></div><button class="btn btn-primary" id="gpPick">${I.xbox}Elegir mi plan</button></div>`;
+  const q = own.q.trim().toLowerCase();
+  const installed = new Set(st.games.filter(g => /^xbox-/.test(g.id)).map(g => normName(g.name)));
+  const list = shop.xbox.items.filter(x => subFor(x) && !x.gpSoon && !installed.has(normName(x.name)) && (!q || x.name.toLowerCase().includes(q)));
+  const shown = own.gpMore || q ? list : list.slice(0, 24);
+  const title = plan ? planName(plan) + (st.settings.eaPlay && plan !== 'ultimate' ? ' + EA Play' : '') : 'EA Play';
+  const cards = shown.map((x, i) => ownedCard({ store: 'xbox', productId: x.id, pfn: '', name: x.name, cover: x.img, playtimeMin: 0 }, i).replace('Nunca jugado', x.gpLeaving ? 'Se va pronto de Game Pass' : `En tu ${esc(subShort(subFor(x)))}`)).join('');
+  return `<div class="own-sec"><h3 class="own-title">${I.xbox}Con tu ${esc(title)}<span>${list.length}</span><button class="link" id="gpPick">Cambiar plan</button></h3>
+    ${list.length ? `<div class="grid">${cards}</div>${list.length > shown.length ? `<button class="btn btn-plain own-more" id="gpMore">Ver los ${list.length} juegos</button>` : ''}` : `<p class="pane-note">${q ? 'Ningún juego con ese nombre.' : 'Tenés todo instalado.'}</p>`}</div>`;
+}
+const _renderOwned113 = renderOwned;
+renderOwned = function () {
+  _renderOwned113();
+  const box = $('#ownedView'); if (!box) return;
+  const head = box.querySelector('.pane-head');
+  if (head) head.insertAdjacentHTML('afterend', gpOwnedHTML());
+  // Las tapas del catálogo de Xbox: si alguna falla, se ve la inicial
+  box.querySelectorAll('.own-sec [data-xinstall][data-pfn=""]').forEach(b => {
+    const img = b.closest('.item').querySelector('img'); if (!img) return;
+    img.addEventListener('load', () => img.classList.remove('loading'));
+    img.addEventListener('error', () => { img.insertAdjacentHTML('afterend', '<div class="fallback"><div class="initial">?</div></div>'); img.remove(); });
+  });
+};
+document.addEventListener('click', e => {
+  if (e.target.closest('#gpMore')) { own.gpMore = true; return renderOwned(); }
+  if (e.target.closest('#gpPick')) { e.stopImmediatePropagation(); setTab('store'); setTimeout(openSubs, 400); }
+}, true);
+// Al cambiar de plan, también se actualiza "Sin instalar"
+const _setSubs113 = setSubs;
+setSubs = async function (patch, msg) { await _setSubs113(patch, msg); own.gpMore = false; };

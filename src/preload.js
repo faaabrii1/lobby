@@ -79,7 +79,7 @@ contextBridge.exposeInMainWorld('lobby', {
   recs: force => call('recs', force),
   friendsRanking: (friends, force) => call('friends-ranking', friends, force),
   priceRecord: items => call('price-record', items),
-  priceInfo: id => call('price-info', id),
+  priceInfo: (id, onlyCache) => call('price-info', id, !!onlyCache),
   freebies: force => call('freebies', force),
   xboxStore: () => call('xbox-store'),
   xboxSearch: q => call('xbox-search', q),

@@ -32,30 +32,34 @@ module.exports = function nexo111(ctx) {
   });
   // El precio más bajo que tuvo en cualquier tienda, desde CheapShark (API pública)
   const shark = readJSON('cheapshark.json', {});
-  async function sharkInfo(appId) {
+  let sharkPause = 0; // si CheapShark nos frena, esperamos media hora antes de volver a preguntar
+  async function sharkInfo(appId, onlyCache) {
     const c = shark[appId];
-    if (c && Date.now() - c.at < 24 * 3600e3) return c;
+    if (c && Date.now() - c.at < 24 * 3600e3 && (c.none || c.error || c.deals)) return c;
+    if (onlyCache || Date.now() < sharkPause) return c || null;
     try {
       const list = await getJSON(`https://www.cheapshark.com/api/1.0/games?steamAppID=${appId}`, UA);
+      if (list && list.error) { sharkPause = Date.now() + 30 * 60e3; return c || null; }
       const hit = Array.isArray(list) && list.find(x => String(x.steamAppID) === String(appId));
       if (!hit) { shark[appId] = { at: Date.now(), none: true }; return shark[appId]; }
       const j = await getJSON(`https://www.cheapshark.com/api/1.0/games?id=${hit.gameID}`, UA);
       const steamDeal = (j.deals || []).find(d => d.storeID === '1');
       const retail = Math.max(...(j.deals || []).map(d => Number(d.retailPrice) || 0), 0);
       shark[appId] = { at: Date.now(), low: Number(j.cheapestPriceEver && j.cheapestPriceEver.price) || 0, lowDate: (Number(j.cheapestPriceEver && j.cheapestPriceEver.date) || 0) * 1000,
-        retail: steamDeal ? Number(steamDeal.retailPrice) : retail, steamNow: steamDeal ? Number(steamDeal.price) : null };
+        retail: steamDeal ? Number(steamDeal.retailPrice) : retail, steamNow: steamDeal ? Number(steamDeal.price) : null,
+        deals: (j.deals || []).map(d => ({ store: d.storeID, price: Number(d.price) || 0, retail: Number(d.retailPrice) || 0, id: d.dealID })) };
       writeJSON('cheapshark.json', shark);
       return shark[appId];
-    } catch { return c || { error: true }; }
+    } catch { sharkPause = Date.now() + 10 * 60e3; return c || null; }
   }
-  ipcMain.handle('price-info', async (_e, appId) => {
+  ipcMain.handle('price-info', async (_e, appId, onlyCache) => {
     appId = String(appId || ''); if (!/^\d+$/.test(appId)) return null;
-    const s = await sharkInfo(appId);
+    const s = await sharkInfo(appId, onlyCache);
     // El mejor descuento histórico (en porcentaje, que en Steam suele ser el mismo en todas las regiones)
     const bestPct = s && s.low && s.retail ? Math.round((1 - s.low / s.retail) * 100) : null;
     const h = prices[appId] || [];
     const localBest = h.reduce((m, x) => Math.max(m, x[2] || 0), 0);
-    return { bestPct: bestPct !== null ? Math.max(bestPct, localBest) : (h.length ? localBest : null), lowDate: s && s.lowDate, history: h, source: s && !s.none && !s.error ? 'CheapShark' : null };
+    return { bestPct: bestPct !== null ? Math.max(bestPct, localBest) : (h.length ? localBest : null), lowDate: s && s.lowDate, history: h, source: s && !s.none && !s.error ? 'CheapShark' : null, deals: (s && s.deals) || [] };
   });
 
   /* ================= Juegos gratis de todas las tiendas (GamerPower) ================= */
