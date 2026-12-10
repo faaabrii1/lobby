@@ -95,7 +95,7 @@ module.exports = function nexo111(ctx) {
   }
 
   /* ================= Tienda de Xbox (catálogo público de Microsoft) y Game Pass ================= */
-  const GP_LISTS = { pc: 'fdd9e2a7-0fee-49f6-ad69-4354098401ff', soon: '095bda36-f5cd-43f2-9ee1-0a72f371fb96', leaving: '393f05bf-e596-4ef6-9487-6d4fa0eab987' };
+  const GP_LISTS = { pc: 'fdd9e2a7-0fee-49f6-ad69-4354098401ff', soon: '095bda36-f5cd-43f2-9ee1-0a72f371fb96', leaving: '393f05bf-e596-4ef6-9487-6d4fa0eab987', ea1: 'b8900d09-a491-44cc-916e-32b5acae621b', ea2: '1d33fbb9-b895-4732-a8ca-a55c8b99fa2c' };
   const xbCache = readJSON('xbox-catalog.json', {});
   let gpCache = null;
   async function gpList(which) {
@@ -104,8 +104,8 @@ module.exports = function nexo111(ctx) {
   }
   async function gamePass() {
     if (gpCache && Date.now() - gpCache.at < 6 * 3600e3) return gpCache;
-    const [pc, soon, leaving] = await Promise.all([gpList('pc'), gpList('soon').catch(() => []), gpList('leaving').catch(() => [])]);
-    gpCache = { at: Date.now(), pc: new Set(pc), soon: new Set(soon), leaving: new Set(leaving), order: pc };
+    const [pc, soon, leaving, ea1, ea2] = await Promise.all([gpList('pc'), gpList('soon').catch(() => []), gpList('leaving').catch(() => []), gpList('ea1').catch(() => []), gpList('ea2').catch(() => [])]);
+    gpCache = { at: Date.now(), pc: new Set(pc), soon: new Set(soon), leaving: new Set(leaving), ea: new Set([...ea1, ...ea2]), order: pc };
     return gpCache;
   }
   const img = u => !u ? '' : u.startsWith('//') ? 'https:' + u : u;
@@ -113,7 +113,7 @@ module.exports = function nexo111(ctx) {
     const L = (p.LocalizedProperties || [])[0] || {};
     const pick = t => (L.Images || []).find(i => i.ImagePurpose === t);
     const hero = pick('SuperHeroArt') || pick('TitledHeroArt') || pick('BoxArt') || pick('Poster');
-    let base = null, member = null, currency = 'ARS', endsAt = 0;
+    let base = null, member = null, currency = 'ARS', endsAt = 0; const subs = new Set();
     for (const s of p.DisplaySkuAvailabilities || []) {
       if (s.Sku && s.Sku.Properties && s.Sku.Properties.IsTrial) continue;
       for (const a of s.Availabilities || []) {
@@ -121,6 +121,8 @@ module.exports = function nexo111(ctx) {
         if (!pr || !(a.Actions || []).includes('Purchase')) continue;
         currency = pr.CurrencyCode || currency;
         const upsell = a.RemediationRequired && (a.Remediations || []).some(r => r.Type === 'Upsell');
+        // Qué suscripciones lo incluyen (Essential, Premium, PC Game Pass, Ultimate…)
+        if (upsell) for (const r of a.Remediations) if (r.Type === 'Upsell' && r.BigId && pr.ListPrice === 0) subs.add(r.BigId);
         if (!upsell) { if (!base || pr.ListPrice < base.list) { base = { list: pr.ListPrice, msrp: pr.MSRP }; endsAt = a.Conditions && a.Conditions.EndDate ? Date.parse(a.Conditions.EndDate) : 0; } }
         else if (pr.ListPrice > 0 && (!member || pr.ListPrice < member)) member = pr.ListPrice; // precio especial para miembros de Game Pass
       }
@@ -129,10 +131,10 @@ module.exports = function nexo111(ctx) {
     const discount = base.msrp > base.list ? Math.round((1 - base.list / base.msrp) * 100) : 0;
     return { kind: 'xbox', id: p.ProductId, name: L.ProductTitle || '', img: img(hero && hero.Uri) + (hero ? '?w=640' : ''), currency, final: base.list, initial: base.msrp, discount,
       until: discount && endsAt < Date.now() + 200 * 864e5 ? endsAt : 0, member: member && member < base.list ? member : null,
-      gp: gp && gp.pc.has(p.ProductId), gpSoon: gp && gp.soon.has(p.ProductId), gpLeaving: gp && gp.leaving.has(p.ProductId), free: base.list === 0 };
+      subs: [...subs], genres: ((p.Properties && (p.Properties.Categories || [p.Properties.Category])) || []).filter(Boolean), gp: gp && gp.pc.has(p.ProductId), gpSoon: gp && gp.soon.has(p.ProductId), gpLeaving: gp && gp.leaving.has(p.ProductId), free: base.list === 0 };
   }
   async function xbProducts(ids, gp) {
-    const need = ids.filter(id => !(xbCache[id] && Date.now() - xbCache[id].at < 12 * 3600e3));
+    const need = ids.filter(id => { const c = xbCache[id]; return !(c && Date.now() - c.at < 12 * 3600e3 && (!c.p || c.p.subs)); });
     const chunks = []; for (let i = 0; i < need.length; i += 20) chunks.push(need.slice(i, i + 20));
     await pool(chunks, 4, async ch => {
       const j = await getJSON(`https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=${ch.join(',')}&market=AR&languages=es-AR`);
@@ -141,12 +143,12 @@ module.exports = function nexo111(ctx) {
     });
     if (need.length) writeJSON('xbox-catalog.json', xbCache);
     return ids.map(id => xbCache[id] && xbCache[id].p).filter(Boolean)
-      .map(x => ({ ...x, gp: gp.pc.has(x.id), gpSoon: gp.soon.has(x.id), gpLeaving: gp.leaving.has(x.id) }));
+      .map(x => ({ ...x, gp: gp.pc.has(x.id), gpSoon: gp.soon.has(x.id), gpLeaving: gp.leaving.has(x.id), ea: gp.ea.has(x.id) }));
   }
   ipcMain.handle('xbox-store', async () => {
     try {
       const gp = await gamePass();
-      const ids = [...new Set([...gp.order, ...gp.soon, ...gp.leaving])];
+      const ids = [...new Set([...gp.order, ...gp.soon, ...gp.leaving, ...gp.ea])];
       const items = await xbProducts(ids, gp);
       return { ok: true, items, gpCount: gp.pc.size };
     } catch { return { ok: false, items: [] }; }

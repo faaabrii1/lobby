@@ -1364,8 +1364,8 @@ function padStart(list) {
   return inView.find(el => el.matches('.item, .sitem, .friend, .hw, .top-row, .gsize button, .news') && visible(el)) || inView.find(visible) || inView[0] || list[0];
 }
 const padKey = () => $('#osk') ? 'osk' : !$('#modal').hidden ? 'modal' : st.detailId ? 'detail' : 'tab:' + st.tab;
-const PAD_ATTRS = ['data-id', 'data-open', 'data-play', 'data-tab', 'data-view', 'data-store', 'data-col', 'data-friend', 'data-invite', 'data-pf', 'data-m', 'data-bi', 'data-gfolder', 'data-uninst', 'data-sopen', 'data-ssec', 'data-rank', 'data-k', 'data-actrange', 'data-xopen', 'data-xsub', 'data-wgo', 'data-wi', 'data-install', 'data-einstall', 'data-status', 'data-rate', 'data-tg', 'data-accent'];
-const padSig = el => !el || !el.getAttribute ? null : el.id ? '#' + el.id : PAD_ATTRS.map(a => el.hasAttribute(a) ? a + '=' + el.getAttribute(a) : '').join('') + '|' + el.tagName + '|' + String(el.className).replace(/\b(on|pad-focus)\b/g, '');
+const PAD_ATTRS = ['data-id', 'data-open', 'data-play', 'data-tab', 'data-view', 'data-store', 'data-col', 'data-friend', 'data-invite', 'data-pf', 'data-m', 'data-bi', 'data-gfolder', 'data-uninst', 'data-sopen', 'data-ssec', 'data-rank', 'data-k', 'data-actrange', 'data-xopen', 'data-xsub', 'data-fpf', 'data-ftog', 'data-pfopen', 'data-wgo', 'data-wi', 'data-install', 'data-einstall', 'data-status', 'data-rate', 'data-tg', 'data-accent'];
+const padSig = el => !el || !el.getAttribute ? null : el.id ? '#' + el.id : PAD_ATTRS.map(a => el.hasAttribute(a) ? a + '=' + el.getAttribute(a) : '').join('') + '|' + el.tagName + '|' + String(el.className).replace(/\b(on|pad-focus)\b/g, '').replace(/\s+/g, ' ').trim();
 function padFocus(el) {
   if (!el) return;
   el.focus({ preventScroll: true });
@@ -2319,7 +2319,7 @@ document.addEventListener('click', e => {
 }, true);
 // Marca de "mínimo histórico" en las ofertas y deseados
 async function markLows(box) {
-  const cards = [...box.querySelectorAll('.sitem[data-sopen]')].slice(0, 36);
+  const cards = [...box.querySelectorAll('.sitem[data-sopen]')].slice(0, 12); // pocas, para no saturar a CheapShark
   let i = 0;
   await Promise.all([0, 1].map(async () => {
     while (i < cards.length) {
@@ -2613,3 +2613,407 @@ openPriceSheet = async function (id) {
   const x = shop.byId.get(id), m = x && xboxMatch(x.name), also = document.querySelector('.xb-also');
   if (also && m && m.gp && st.settings.gamePass) { also.classList.add('mine'); also.querySelector('span').innerHTML = '<b>Ya lo tenés con tu Game Pass</b> · jugalo desde la app de Xbox sin comprarlo'; also.querySelector(':scope > b').textContent = 'Incluido'; }
 };
+
+
+/* ================= Nexo 1.12: tienda por plataforma, todo mezclado y con filtros ================= */
+const PLATS = [['steam', 'Steam'], ['xbox', 'Xbox'], ['epic', 'Epic Games'], ['ea', 'EA'], ['ubisoft', 'Ubisoft'], ['rockstar', 'Rockstar Games']];
+const LISTS = [['specials', 'Ofertas'], ['recs', 'Te puede gustar'], ['top', 'Más vendidos'], ['news', 'Novedades'], ['free', 'Gratis'], ['wish', 'Deseados']];
+const PUBS = { ea: 'Electronic Arts', ubisoft: 'Ubisoft', rockstar: 'Rockstar Games' };
+shop.src = {}; shop.srcLoading = {}; shop.pubTag = new Map(); shop.genres = new Map();
+shop.f = { pf: 'all', genre: 'all', sort: 'rel', price: 'all', disc: false, hideOwned: false };
+if (!LISTS.some(l => l[0] === shop.sec) && !String(shop.sec).startsWith('p:')) shop.sec = 'specials';
+
+// Carga perezosa de cada fuente (cada una tiene su propio caché en Nexo)
+function src(key) {
+  if (shop.src[key] || shop.srcLoading[key]) return shop.src[key] || null;
+  shop.srcLoading[key] = true;
+  const job = {
+    'steam-top': () => api.steamList({ filter: 'topsellers', count: 60 }),
+    'steam-sale': () => api.steamList({ specials: 1, filter: 'topsellers', count: 60 }),
+    'pub-ea': () => api.steamList({ publisher: PUBS.ea, filter: 'topsellers', count: 50 }),
+    'pub-ubisoft': () => api.steamList({ publisher: PUBS.ubisoft, filter: 'topsellers', count: 50 }),
+    'pub-rockstar': () => api.steamList({ publisher: PUBS.rockstar, filter: 'topsellers', count: 30 }),
+    'deals-epic': () => api.storeDeals(25),
+    'deals-ubisoft': () => api.storeDeals(13),
+  }[key];
+  (job ? job() : Promise.resolve({ items: [] })).catch(() => ({ ok: false, items: [] })).then(r => {
+    shop.src[key] = r || { items: [] }; shop.srcLoading[key] = false;
+    if (key.startsWith('pub-')) for (const x of r.items || []) shop.pubTag.set(x.id, key.slice(4));
+    for (const x of r.items || []) if (x.kind === 'steam') shop.byId.set(x.id, x);
+    if (st.tab === 'store') renderStore();
+  });
+  return null;
+}
+const HARDWARE = /^(steam (deck|machine|frame|controller|link)|valve index)/i;
+const srcItems = key => ((src(key) || { items: [] }).items || []).filter(x => !HARDWARE.test(x.name));
+const loadingAny = keys => keys.some(k => !shop.src[k]);
+
+// La plataforma donde se compra cada juego
+function pfOf(x) {
+  if (x.kind === 'xbox') return 'xbox';
+  if (x.kind === 'deal' || x.kind === 'gift') return x.store;
+  if (x.kind === 'epic') return 'epic';
+  return shop.pubTag.get(x.id) || 'steam';
+}
+const uid = x => (x.kind === 'steam' ? 's' : x.kind[0]) + ':' + x.id;
+function uniq(list) { const seen = new Set(); return list.filter(x => x && !seen.has(uid(x)) && seen.add(uid(x))); }
+
+// Los juegos de cada sección
+function sectionItems(sec) {
+  const d = shop.data || {};
+  const xb = (shop.xbox && shop.xbox.items) || [];
+  switch (sec) {
+    case 'p:steam': return uniq([...(d.top || []), ...srcItems('steam-top'), ...(d.specials || []), ...srcItems('steam-sale'), ...(d.news || [])]);
+    case 'p:xbox': return xb.filter((XSUBS.find(s => s[0] === shop.xsub) || XSUBS[0])[2]);
+    case 'p:epic': return uniq([...(d.epic || []), ...((shop.free && shop.free.items) || []).filter(x => x.store === 'epic'), ...srcItems('deals-epic')]);
+    case 'p:ea': return srcItems('pub-ea');
+    case 'p:ubisoft': return uniq([...srcItems('pub-ubisoft'), ...srcItems('deals-ubisoft')]);
+    case 'p:rockstar': return srcItems('pub-rockstar');
+    case 'specials': return uniq([...(d.specials || []), ...srcItems('steam-sale'), ...['ea', 'ubisoft', 'rockstar'].flatMap(k => srcItems('pub-' + k).filter(x => x.discount > 0)),
+      ...xb.filter(x => x.discount > 0), ...srcItems('deals-epic'), ...srcItems('deals-ubisoft')]);
+    case 'recs': return (shop.recs && shop.recs.items) || [];
+    case 'top': return uniq([...(d.top || []), ...srcItems('steam-top'), ...['ea', 'ubisoft', 'rockstar'].flatMap(k => srcItems('pub-' + k).slice(0, 12))]);
+    case 'news': return d.news || [];
+    case 'free': return mergedFree();
+    case 'wish': return shop.wish || [];
+  }
+  return [];
+}
+const SEC_SOURCES = { specials: ['steam-sale', 'pub-ea', 'pub-ubisoft', 'pub-rockstar', 'deals-epic', 'deals-ubisoft'], top: ['steam-top', 'pub-ea', 'pub-ubisoft', 'pub-rockstar'],
+  'p:steam': ['steam-top', 'steam-sale'], 'p:epic': ['deals-epic'], 'p:ea': ['pub-ea'], 'p:ubisoft': ['pub-ubisoft', 'deals-ubisoft'], 'p:rockstar': ['pub-rockstar'] };
+
+/* ---------- Géneros ---------- */
+const GENRE_RULES = [[/acci[oó]n|action/, 'Acción'], [/aventura|adventure/, 'Aventura'], [/\brol\b|role|rpg/, 'Rol'], [/estrategia|strategy/, 'Estrategia'], [/simula/, 'Simulación'],
+  [/deporte|sport/, 'Deportes'], [/carrera|racing/, 'Carreras'], [/disparo|shooter/, 'Disparos'], [/indie/, 'Indie'], [/casual|family|familia/, 'Casual'], [/free to play/, 'Gratis para jugar'],
+  [/lucha|fighting/, 'Lucha'], [/plataforma|platformer/, 'Plataformas'], [/puzzle|rompecabezas|trivia/, 'Puzzle'], [/masivo|massively/, 'Multijugador masivo'], [/terror|horror/, 'Terror'],
+  [/card|cartas|board/, 'Cartas y mesa'], [/music|música/, 'Música']];
+function normGenres(raw) {
+  const out = new Set();
+  for (const r of raw || []) { const s = String(r).toLowerCase(); for (const [re, n] of GENRE_RULES) if (re.test(s)) out.add(n); }
+  return [...out];
+}
+function genresOf(x) {
+  if (x.kind === 'xbox') return normGenres(x.genres);
+  const sid = x.kind === 'steam' ? x.id : x.steamId;
+  const g = sid && shop.genres.get(String(sid));
+  return g ? g : null; // null = todavía no se sabe
+}
+let genreT = 0;
+function wantGenres(items) {
+  const ids = [...new Set(items.map(x => x.kind === 'steam' ? x.id : x.steamId).filter(id => id && !shop.genres.has(String(id))))].slice(0, 60);
+  if (!ids.length || shop.genreBusy) return;
+  clearTimeout(genreT);
+  genreT = setTimeout(async () => {
+    shop.genreBusy = true;
+    try {
+      const r = await api.steamGenres(ids);
+      for (const [id, v] of Object.entries(r)) {
+        shop.genres.set(id, normGenres(v.g));
+        const pub = (v.pub || []).join(' ').toLowerCase();
+        if (!shop.pubTag.has(id)) { if (/electronic arts/.test(pub)) shop.pubTag.set(id, 'ea'); else if (/ubisoft/.test(pub)) shop.pubTag.set(id, 'ubisoft'); else if (/rockstar/.test(pub)) shop.pubTag.set(id, 'rockstar'); }
+      }
+      for (const id of ids) if (!shop.genres.has(id)) shop.genres.set(id, []);
+    } catch {}
+    shop.genreBusy = false;
+    if (st.tab === 'store') renderStore();
+  }, 250);
+}
+
+/* ---------- Precio comparable en pesos (para ordenar y filtrar) ---------- */
+function pesos(x) {
+  const r = shop.data && shop.data.rate;
+  if (x.kind === 'gift' || x.kind === 'epic') return 0;
+  if (x.kind === 'xbox') return st.settings.gamePass && x.gp ? 0 : arsTax(st.settings.gamePass && x.member ? x.member : x.final);
+  if (x.kind === 'deal') return r ? usdToArs(x.usd) : x.usd * 1000;
+  if (!x.final) return 0;
+  return x.currency === 'USD' && r ? usdToArs(x.final) : x.final;
+}
+const PRICE_OPTS = [['all', 'Cualquier precio'], ['0', 'Gratis'], ['5000', 'Hasta $ 5.000'], ['10000', 'Hasta $ 10.000'], ['20000', 'Hasta $ 20.000'], ['40000', 'Hasta $ 40.000']];
+const SORT_OPTS = [['rel', 'Destacados'], ['disc', 'Mayor descuento'], ['asc', 'Más baratos'], ['desc', 'Más caros'], ['name', 'Nombre (A-Z)']];
+const owned = x => { const sid = x.kind === 'steam' ? x.id : x.steamId; return !!(sid && byId('steam-' + sid)); };
+
+function applyFilters(list, mixed) {
+  const f = shop.f;
+  let out = list.filter(x => {
+    if (mixed && f.pf !== 'all' && pfOf(x) !== f.pf) return false;
+    if (f.disc && !(x.discount > 0)) return false;
+    if (f.price !== 'all') { const p = pesos(x); if (f.price === '0' ? p > 0 : p > Number(f.price)) return false; }
+    if (f.hideOwned && owned(x)) return false;
+    if (f.genre !== 'all') { const g = genresOf(x); if (!g || !g.includes(f.genre)) return false; }
+    return true;
+  });
+  if (f.sort === 'disc') out = out.slice().sort((a, b) => (b.discount || 0) - (a.discount || 0));
+  else if (f.sort === 'asc') out = out.slice().sort((a, b) => pesos(a) - pesos(b));
+  else if (f.sort === 'desc') out = out.slice().sort((a, b) => pesos(b) - pesos(a));
+  else if (f.sort === 'name') out = out.slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  return out;
+}
+
+/* ---------- Tarjetas ---------- */
+function dealHTML(x, i) {
+  const r = shop.data && shop.data.rate;
+  return `<button class="sitem deal" data-ext="${esc(x.url)}" style="animation-delay:${Math.min(i, 24) * 22}ms">
+    <div class="sitem-img"><img src="${esc(x.img)}" alt="" loading="lazy">${x.discount ? `<span class="off">-${x.discount}%</span>` : ''}<span class="src">${storeTag(x.store)}</span></div>
+    <div class="sitem-body"><div class="sitem-name">${esc(x.name)}</div>
+      <div class="price"><s>US$ ${x.usdNormal.toFixed(2).replace('.', ',')}</s><b>US$ ${x.usd.toFixed(2).replace('.', ',')}</b></div>
+      ${r ? `<div class="sitem-sub">≈ ${ars(usdToArs(x.usd))} con impuestos · precio de EE.UU.</div>` : ''}</div>
+  </button>`;
+}
+function cardHTML(x, i) {
+  if (x.kind === 'xbox') return xitemHTML(x, i);
+  if (x.kind === 'gift') return giftHTML(x, i);
+  if (x.kind === 'deal') return dealHTML(x, i);
+  let h = sitemHTML(x, i);
+  const pf = pfOf(x);
+  // Los juegos de EA, Ubisoft y Rockstar que se compran en Steam llevan las dos marcas
+  if (x.kind === 'steam' && pf !== 'steam') h = h.replace('<span class="wish', `<span class="pub-tag">${storeTag(pf)}</span><span class="wish`);
+  return h;
+}
+
+/* ---------- La tienda ---------- */
+renderStore = function () {
+  const box = $('#storeView'); if (!box) return;
+  if (!shop.data) { box.innerHTML = '<div class="pane-head"><div><h2>Tienda</h2><p>Cargando precios…</p></div></div><div class="sgrid">' + Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') + '</div>'; return; }
+  const d = shop.data, r = d.rate, iibb = Number(st.settings.iibb) || 0;
+  for (const l of [d.specials, d.top, d.news, shop.wish || [], (shop.results && shop.results.items) || []]) for (const x of l) if (x.kind === 'steam') shop.byId.set(x.id, x);
+  recordPrices();
+  if (!shop.free && !shop.freeLoading) loadFree();
+  if (!shop.xbox && !shop.xboxLoading) loadXbox();
+  if (shop.sec === 'recs' && !shop.recs && !shop.recsLoading) loadRecs();
+  (SEC_SOURCES[shop.sec] || []).forEach(src);
+  const sec = shop.sec, isPf = sec.startsWith('p:') && sec !== 'p:all', searching = !!shop.q.trim();
+  const mixed = !isPf;
+  const taxLine = r ? `Precios finales en pesos, con IVA ${r.iva || 21}%${iibb ? ` e Ingresos Brutos ${String(iibb).replace('.', ',')}%` : ''}. Dólar ${ars(r.rate)} (ya con IVA) según ${esc(r.source)}, actualizado ${ago(r.updated).toLowerCase()}.` : 'No se pudo obtener la cotización del dólar: los precios se muestran en dólares.';
+  const all = searching ? uniq([...((shop.results && shop.results.items) || []), ...((shop.xq && shop.xq.q === shop.q.trim() && shop.xq.items) || [])]) : sectionItems(sec);
+  wantGenres(all);
+  const items = applyFilters(all, mixed || searching);
+  const count = k => sectionItems(k).length;
+  // Plataformas que aparecen en esta sección (para los botones de filtro)
+  const pfs = PLATS.map(p => p[0]).concat(['gog', 'prime', 'itch', 'pc']).map(k => [k, all.filter(x => pfOf(x) === k).length]).filter(p => p[1]);
+  const genreList = [...new Set(all.flatMap(x => genresOf(x) || []))].sort((a, b) => a.localeCompare(b, 'es'));
+  const f = shop.f;
+  const active = (f.pf !== 'all' && (mixed || searching)) || f.genre !== 'all' || f.sort !== 'rel' || f.price !== 'all' || f.disc || f.hideOwned;
+  const sel = (id, opts, val) => `<label class="fsel"><select id="${id}">${opts.map(([k, n]) => `<option value="${esc(k)}" ${k === val ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  const pfName = k => (PLATS.find(p => p[0] === k) || [k, GIFT_STORES[k] || k])[1];
+  const plat = isPf ? sec.slice(2) : null;
+
+  box.innerHTML = `<div class="pane-head"><div><h2>Tienda</h2><p>${taxLine} <button class="link" id="storeTaxes">Configurar provincia</button></p></div>
+      ${gpSwitchHTML()}<button class="btn btn-plain" id="storeRefresh" title="Volver a cargar precios">${I.undo}Actualizar</button></div>
+    ${searching ? `<h3 class="pane-sub">Resultados para “${esc(shop.q.trim())}”</h3>` : `<div class="store-nav">
+      <div class="seg store-seg pf-seg">${PLATS.map(([k, n]) => `<button class="${sec === 'p:' + k ? 'on' : ''}" data-ssec="p:${k}">${k === 'all' ? I.grid : storeLogo(k)}${n}</button>`).join('')}</div>
+      <div class="seg store-seg">${LISTS.map(([k, n]) => `<button class="${sec === k ? 'on' : ''}" data-ssec="${k}">${k === 'recs' ? I.spark : k === 'free' ? I.gift : k === 'wish' ? I.heart : ''}${n}${shop.data && (k !== 'recs' || shop.recs) ? `<span class="n">${count(k)}</span>` : ''}</button>`).join('')}</div>
+    </div>`}
+    ${plat ? platBanner(plat) : ''}
+    ${sec === 'p:xbox' && !searching ? `<div class="xsub">${XSUBS.map(([k, n, fn]) => `<button class="chip ${shop.xsub === k ? 'on' : ''}" data-xsub="${k}">${n}${shop.xbox ? `<span class="n">${shop.xbox.items.filter(fn).length}</span>` : ''}</button>`).join('')}</div>` : ''}
+    ${sec === 'recs' && !searching && shop.recs && shop.recs.seeds ? `<p class="pane-note recs-lead">Juegos que no tenés y se parecen a los que más jugás: ${shop.recs.seeds.slice(0, 4).map(n => `<b>${esc(n)}</b>`).join(', ')}. <button class="link" id="recsRefresh">Buscar otros</button></p>` : ''}
+    <div class="filters">
+      ${(mixed || searching) && pfs.length > 1 ? `<div class="fpf"><button class="chip ${f.pf === 'all' ? 'on' : ''}" data-fpf="all">Todas<span class="n">${all.length}</span></button>${pfs.map(([k, n]) => `<button class="chip ${f.pf === k ? 'on' : ''}" data-fpf="${k}">${STORES[k] && STORES[k].logo ? storeLogo(k) : ''}${esc(pfName(k))}<span class="n">${n}</span></button>`).join('')}</div>` : ''}
+      <div class="frow">
+        ${sel('fGenre', [['all', genreList.length ? 'Todos los géneros' : 'Géneros…'], ...genreList.map(g => [g, g])], f.genre)}
+        ${sel('fSort', SORT_OPTS, f.sort)}
+        ${sel('fPrice', PRICE_OPTS, f.price)}
+        <button class="chip ftog ${f.disc ? 'on' : ''}" data-ftog="disc">${I.check}Con descuento</button>
+        <button class="chip ftog ${f.hideOwned ? 'on' : ''}" data-ftog="hideOwned">${I.check}Ocultar los que tengo</button>
+        ${active ? `<button class="link" id="fClear">Limpiar filtros</button>` : ''}
+        <span class="fcount">${items.length} ${items.length === 1 ? 'juego' : 'juegos'}</span>
+      </div>
+    </div>
+    ${shop.searching ? '<p class="pane-note">Buscando…</p>' : ''}
+    <div class="sgrid">${items.map(cardHTML).join('')}${!items.length && (loadingAny(SEC_SOURCES[sec] || []) || (sec === 'recs' && !shop.recs) || (sec === 'p:xbox' && !shop.xbox)) ? Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') : ''}</div>
+    ${!items.length && !loadingAny(SEC_SOURCES[sec] || []) && !(sec === 'recs' && !shop.recs) && !(sec === 'p:xbox' && !shop.xbox) ? (sec === 'wish' && !all.length && !searching
+      ? `<div class="empty">${I.heart}<h3>Todavía no tenés deseados</h3><p>Tocá el corazón de cualquier juego y Nexo te avisa cuando baje de precio.</p></div>`
+      : `<div class="empty">${I.ghost}<h3>${active ? 'Ningún juego con esos filtros' : searching ? 'Sin resultados' : 'Nada por ahora'}</h3><p>${active ? 'Probá sacando alguno.' : searching ? 'Probá con otro nombre.' : 'Volvé a mirar más tarde.'}</p>${active ? '<button class="btn btn-plain" id="fClear2">Limpiar filtros</button>' : ''}</div>`) : ''}
+    ${storeFootNote(sec, searching)}`;
+  box.querySelectorAll('.sitem-img img').forEach(img => img.addEventListener('error', () => { if (img.dataset.img2) { img.src = img.dataset.img2; img.dataset.img2 = ''; } else img.remove(); }, { once: true }));
+  if (searching) xboxSearchInto2();
+  if (sec === 'specials' || sec === 'wish') markLows(box);
+  if (st.settings.gamePass && shop.xbox) box.querySelectorAll('.sitem[data-sopen]').forEach(c => {
+    const x = shop.byId.get(c.dataset.sopen); const m = x && xboxMatch(x.name);
+    if (m && m.gp && !c.querySelector('.in-gp-tag')) c.querySelector('.sitem-img').insertAdjacentHTML('beforeend', `<span class="in-gp-tag">${I.xbox}En tu Game Pass</span>`);
+  });
+};
+function platBanner(k) {
+  const notes = {
+    steam: 'Más vendidos, ofertas y novedades de Steam, con el precio final en pesos.',
+    xbox: 'Game Pass, EA Play y los precios de la tienda de Xbox para Argentina. Elegí tu plan arriba y te marcamos lo que ya tenés.',
+    epic: 'Los gratis de la semana y las mejores ofertas de la tienda de Epic.',
+    ea: 'Los juegos de EA que más se venden, con su precio en Steam. También los podés comprar en la app de EA.',
+    ubisoft: 'Los juegos de Ubisoft con su precio en Steam, y las ofertas de la tienda de Ubisoft.',
+    rockstar: 'GTA, Red Dead y el resto de Rockstar, con su precio en Steam. Se juegan con el Rockstar Games Launcher.',
+  };
+  return `<div class="plat-banner pb-${k}"><span class="pb-logo">${storeLogo(k)}</span><div><b>${esc(PLATS.find(p => p[0] === k)[1])}</b><small>${notes[k]}</small></div>
+    <button class="btn btn-plain" data-pfopen="${k}">${I.ext}Abrir ${k === 'xbox' ? 'la app de Xbox' : k === 'ea' ? 'la app de EA' : k === 'ubisoft' ? 'Ubisoft Connect' : k === 'rockstar' ? 'el launcher' : esc(STORES[k].name)}</button></div>`;
+}
+function storeFootNote(sec, searching) {
+  const n = [];
+  if (sec === 'free') n.push('Juegos que regalan Steam, Epic, GOG, Prime Gaming y otras tiendas por tiempo limitado. Lista de GamerPower. Nexo te avisa cuando aparece uno nuevo.');
+  if (sec === 'p:xbox' || searching) n.push(`Los precios de Xbox llevan IVA ${(shop.data.rate && shop.data.rate.iva) || 21}%${Number(st.settings.iibb) ? ` e Ingresos Brutos ${String(st.settings.iibb).replace('.', ',')}%` : ''}, que cobra el banco.`);
+  if (['specials', 'p:epic', 'p:ubisoft'].includes(sec)) n.push('Las ofertas de Epic y de la tienda de Ubisoft vienen de CheapShark, con el precio de EE.UU.: en Argentina puede ser menor.');
+  return n.length ? `<p class="pane-note">${n.join(' ')}</p>` : '';
+}
+let xs2T = 0;
+function xboxSearchInto2() {
+  const q = shop.q.trim(); if (!q || (shop.xq && shop.xq.q === q) || shop.xqBusy === q) return;
+  clearTimeout(xs2T);
+  xs2T = setTimeout(async () => { shop.xqBusy = q; const r = await api.xboxSearch(q); shop.xqBusy = null; shop.xq = { q, items: r.items || [] }; if (shop.q.trim() === q && st.tab === 'store') renderStore(); }, 350);
+}
+// Controles de los filtros
+document.addEventListener('click', e => {
+  const t = e.target;
+  const pf = t.closest('[data-fpf]'); if (pf) { shop.f.pf = pf.dataset.fpf; return renderStore(); }
+  const tg = t.closest('[data-ftog]'); if (tg) { shop.f[tg.dataset.ftog] = !shop.f[tg.dataset.ftog]; return renderStore(); }
+  if (t.closest('#fClear, #fClear2')) { shop.f = { pf: 'all', genre: 'all', sort: 'rel', price: 'all', disc: false, hideOwned: false }; return renderStore(); }
+  const po = t.closest('[data-pfopen]'); if (po) { api.openPlatform(po.dataset.pfopen); return toast(`Abriendo ${STORES[po.dataset.pfopen].name}`, I.ext); }
+  const ss = t.closest('[data-ssec]'); if (ss && ss.closest('#storeView')) { e.stopImmediatePropagation(); shop.sec = ss.dataset.ssec; shop.f.pf = 'all'; renderStore(); $('#main').scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' }); return; }
+}, true);
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.closest || !t.closest('#storeView')) return;
+  if (t.id === 'fGenre') shop.f.genre = t.value; else if (t.id === 'fSort') shop.f.sort = t.value; else if (t.id === 'fPrice') shop.f.price = t.value; else return;
+  renderStore();
+  if (pad.active) padFocus($('#' + t.id));
+});
+// Al buscar, también se busca en Xbox
+const _searchStore112 = searchStore;
+searchStore = function (q) { shop.xq = null; return _searchStore112(q); };
+
+
+/* ================= Nexo 1.12: "Todas", plan de Game Pass y EA Play ================= */
+I.grid = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+PLATS.unshift(['all', 'Todas']);
+SEC_SOURCES['p:all'] = ['steam-top', 'steam-sale', 'pub-ea', 'pub-ubisoft', 'pub-rockstar', 'deals-epic', 'deals-ubisoft'];
+const _sectionItems112 = sectionItems;
+sectionItems = function (sec) {
+  if (sec !== 'p:all') return _sectionItems112(sec);
+  const xb = (shop.xbox && shop.xbox.items) || [];
+  return uniq(['p:steam', 'p:ea', 'p:ubisoft', 'p:rockstar', 'p:epic'].flatMap(k => _sectionItems112(k)).concat(xb));
+};
+
+// Planes: cada juego de Xbox dice qué suscripciones lo incluyen (los ids son los de la tienda de Microsoft)
+const SUB = { essential: 'CFQ7TTC0K5DJ', premium: 'CFQ7TTC0P85B', pc: 'CFQ7TTC0KGQ8', console: 'CFQ7TTC0K6L8', ultimate: 'CFQ7TTC0KHS0', ea: 'CFQ7TTC0K5DH' };
+const GP_PLANS = [
+  ['', 'No tengo Game Pass', 'Te mostramos los precios normales'],
+  ['essential', 'Game Pass Essential', 'Para jugar online, con un catálogo chico'],
+  ['premium', 'Game Pass Premium', 'Un catálogo más grande de juegos'],
+  ['pc', 'PC Game Pass', 'Todo el catálogo de PC, con los estrenos de Microsoft'],
+  ['ultimate', 'Game Pass Ultimate', 'Todo el catálogo, con EA Play incluido'],
+];
+function gpPlan() { const s = st.settings; return s.gpPlan != null ? s.gpPlan : s.gamePass ? 'pc' : ''; }
+const hasEAPlay = () => !!st.settings.eaPlay || gpPlan() === 'ultimate';
+const planName = p => (GP_PLANS.find(x => x[0] === p) || GP_PLANS[0])[1];
+// ¿Este juego de Xbox ya está en lo que pagás? Devuelve el nombre de la suscripción
+function subFor(x) {
+  if (!x) return null;
+  const p = gpPlan(), subs = x.subs || [];
+  if (p) {
+    const ok = p === 'ultimate' ? x.gp || subs.some(s => s !== SUB.ea)
+      : p === 'pc' ? x.gp || subs.includes(SUB.pc)
+      : p === 'premium' ? subs.includes(SUB.premium) || subs.includes(SUB.essential)
+      : subs.includes(SUB.essential);
+    if (ok) return planName(p);
+  }
+  if (hasEAPlay() && (x.ea || subs.includes(SUB.ea))) return 'EA Play';
+  return null;
+}
+const subShort = s => s === 'EA Play' ? 'EA Play' : 'Game Pass';
+
+xitemHTML = function (x, i) {
+  const sub = subFor(x), member = gpPlan() && x.member;
+  if (sub) return `<button class="sitem xitem in-gp${sub === 'EA Play' ? ' in-ea' : ''}" data-xopen="${esc(x.id)}" style="animation-delay:${Math.min(i, 24) * 22}ms">
+    <div class="sitem-img"><img src="${esc(x.img)}" alt="" loading="lazy"><span class="src">${storeLogo(sub === 'EA Play' ? 'ea' : 'xbox')}</span></div>
+    <div class="sitem-body">${x.gpLeaving ? '<div class="gp-tags"><span class="gp leave">Se va de Game Pass</span></div>' : ''}<div class="sitem-name">${esc(x.name)}</div>
+      <div class="price"><b class="free">Incluido</b></div><div class="sitem-member">${sub === 'EA Play' ? storeLogo('ea') : I.xbox}En tu ${esc(sub)}</div><div class="sitem-sub">Sin suscripción: ${x.free ? 'gratis' : ars(arsTax(x.final))}</div></div>
+  </button>`;
+  const price = member ? `<s>${ars(arsTax(x.final))}</s><b>${ars(arsTax(x.member))}</b>` : x.free ? '<b class="free">Gratis</b>' : `${x.discount ? `<s>${ars(arsTax(x.initial))}</s>` : ''}<b>${ars(arsTax(x.final))}</b>`;
+  const tags = [x.gp ? '<span class="gp">PC Game Pass</span>' : '', x.ea ? '<span class="gp ea">EA Play</span>' : '', x.gpSoon ? '<span class="gp soon">Llega a Game Pass</span>' : '', x.gpLeaving ? '<span class="gp leave">Se va de Game Pass</span>' : ''].join('');
+  // Si tenés un plan que no lo incluye, te decimos cuál sí
+  const other = gpPlan() && (x.subs || []).length ? `<div class="sitem-member">${I.xbox}No está en tu plan${(x.subs || []).includes(SUB.ultimate) || x.gp ? ' · sí en Ultimate' : ''}</div>` : '';
+  return `<button class="sitem xitem" data-xopen="${esc(x.id)}" style="animation-delay:${Math.min(i, 24) * 22}ms">
+    <div class="sitem-img"><img src="${esc(x.img)}" alt="" loading="lazy">${x.discount ? `<span class="off">-${x.discount}%</span>` : ''}<span class="src">${storeLogo('xbox')}</span></div>
+    <div class="sitem-body">${tags ? `<div class="gp-tags">${tags}</div>` : ''}<div class="sitem-name">${esc(x.name)}</div><div class="price">${price}</div>
+      ${member ? `<div class="sitem-member">${I.xbox}Tu precio de miembro</div>` : x.member ? `<div class="sitem-member">${I.xbox}Con Game Pass: <b>${ars(arsTax(x.member))}</b></div>` : other}
+      ${x.until ? `<div class="sitem-sub">${esc(untilTxt(x.until, 'Termina'))}</div>` : ''}</div>
+  </button>`;
+};
+// Los chips de la sección Xbox siguen al plan elegido
+XSUBS[0][2] = x => gpPlan() || hasEAPlay() ? !!subFor(x) : x.gp;
+XSUBS.splice(1, 0, ['ea', 'EA Play', x => x.ea || (x.subs || []).includes(SUB.ea)]);
+Object.defineProperty(XSUBS[0], 1, { get: () => gpPlan() || hasEAPlay() ? 'En tu suscripción' : 'PC Game Pass' });
+
+// Precio para ordenar y filtrar: lo que ya pagás cuenta como gratis
+const _pesos112 = pesos;
+pesos = function (x) {
+  if (x.kind === 'xbox') return subFor(x) ? 0 : arsTax(gpPlan() && x.member ? x.member : x.final);
+  if (x.kind === 'steam' && shop.xbox) { const m = xboxMatch(x.name); if (m && subFor(m)) return 0; }
+  return _pesos112(x);
+};
+
+// El botón de suscripciones (reemplaza al interruptor de antes)
+gpSwitchHTML = function () {
+  const p = gpPlan(), ea = !!st.settings.eaPlay, on = !!(p || ea);
+  const label = p ? planName(p).replace('Game Pass ', 'GP ') + (ea && p !== 'ultimate' ? ' + EA Play' : '') : ea ? 'EA Play' : 'Suscripciones';
+  return `<button class="gp-switch subs-btn ${on ? 'on' : ''}" id="subsBtn" aria-haspopup="true" title="Elegí qué suscripciones tenés">${p || !ea ? I.xbox : storeLogo('ea')}<span>${esc(label)}</span>${I.chevR}</button>`;
+};
+function openSubs() {
+  if ($('#subsPop')) return closeSubs();
+  const btn = $('#subsBtn'); if (!btn) return;
+  const r = btn.getBoundingClientRect(), p = gpPlan(), ea = !!st.settings.eaPlay, ult = p === 'ultimate';
+  const pop = document.createElement('div');
+  pop.id = 'subsPop'; pop.className = 'pf-pop subs-pop';
+  pop.style.top = (r.bottom + 8) + 'px'; pop.style.right = Math.max(12, innerWidth - r.right) + 'px';
+  pop.innerHTML = `<div class="pf-head">${I.xbox}Game Pass</div>
+    <div class="subs-list">${GP_PLANS.map(([k, n, d], i) => `<button class="subs-opt ${p === k ? 'on' : ''}" data-gpplan="${k}" style="animation-delay:${i * 30}ms"><i class="radio"></i><span><b>${esc(n)}</b><small>${esc(d)}</small></span></button>`).join('')}</div>
+    <div class="pf-head">${storeLogo('ea')}EA Play</div>
+    <button class="subs-opt ${ea || ult ? 'on' : ''} ${ult ? 'locked' : ''}" data-eaplay="1"><i class="toggle ${ea || ult ? 'on' : ''}"></i><span><b>Tengo EA Play</b><small>${ult ? 'Ya viene con tu Game Pass Ultimate' : 'Los juegos de EA incluidos te aparecen como tuyos'}</small></span></button>
+    <p class="subs-note">Nexo te marca lo que ya está incluido y te muestra el precio de miembro.</p>`;
+  document.body.appendChild(pop);
+  btn.classList.add('open');
+  if (pad.active) padFocus(pop.querySelector('.subs-opt.on') || pop.querySelector('.subs-opt'));
+}
+function closeSubs() {
+  const p = $('#subsPop'); if (!p) return;
+  const b = $('#subsBtn'); if (b) b.classList.remove('open');
+  p.classList.add('out'); setTimeout(() => p.remove(), 180);
+}
+async function setSubs(patch, msg) {
+  st.settings = await api.settings(patch);
+  const keep = $('#subsPop'); if (keep) keep.remove();
+  renderStore(); openSubs();
+  toast(msg, I.xbox);
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('#subsBtn')) { e.stopImmediatePropagation(); return openSubs(); }
+  const pl = t.closest('[data-gpplan]');
+  if (pl) { e.stopImmediatePropagation(); const k = pl.dataset.gpplan; return setSubs({ gpPlan: k, gamePass: !!k }, k ? `Listo: tenés ${planName(k)}` : 'Listo: sin Game Pass'); }
+  const ea = t.closest('[data-eaplay]');
+  if (ea) { e.stopImmediatePropagation(); if (gpPlan() === 'ultimate') return toast('EA Play ya viene con Game Pass Ultimate', I.check); const on = !st.settings.eaPlay; return setSubs({ eaPlay: on }, on ? 'Listo: tenés EA Play' : 'EA Play desactivado'); }
+  if ($('#subsPop') && !t.closest('#subsPop')) closeSubs();
+}, true);
+addEventListener('keydown', e => { if (e.key === 'Escape') closeSubs(); });
+
+// La tienda: marcas en los juegos de Steam que ya tenés con tu suscripción
+const _renderStore112b = renderStore;
+renderStore = function () {
+  if ($('#subsPop') && !document.body.contains($('#subsBtn'))) closeSubs();
+  _renderStore112b();
+  const box = $('#storeView'); if (!box || !shop.data) return;
+  box.querySelectorAll('.in-gp-tag').forEach(n => n.remove());
+  if (!shop.xbox || !(gpPlan() || hasEAPlay())) return;
+  box.querySelectorAll('.sitem[data-sopen]').forEach(c => {
+    const x = shop.byId.get(c.dataset.sopen), s = x && subFor(xboxMatch(x.name));
+    if (s) c.querySelector('.sitem-img').insertAdjacentHTML('beforeend', `<span class="in-gp-tag ${s === 'EA Play' ? 'ea' : ''}">${s === 'EA Play' ? storeLogo('ea') : I.xbox}En tu ${esc(subShort(s))}</span>`);
+  });
+};
+// Ficha de precio de Steam
+openPriceSheet = async function (id) {
+  await _openPriceSheet111(id);
+  const x = shop.byId.get(id), m = x && xboxMatch(x.name), s = subFor(m), also = document.querySelector('.xb-also');
+  if (also && s) { also.classList.add('mine'); also.querySelector('span').innerHTML = `<b>Ya lo tenés con tu ${esc(s)}</b> · jugalo desde la app de ${s === 'EA Play' ? 'EA o de Xbox' : 'Xbox'} sin comprarlo`; also.querySelector(':scope > b').textContent = 'Incluido'; }
+};
+
+// Mando: el menú de suscripciones se maneja como los demás menús
+const _padRoot112 = padRoot;
+padRoot = function () { return $('#subsPop') || _padRoot112(); };
+const _padBack112 = padBack;
+padBack = function () { if ($('#subsPop')) { closeSubs(); return padFocus($('#subsBtn')); } return _padBack112(); };
+PAD_ATTRS.push('data-gpplan', 'data-eaplay');

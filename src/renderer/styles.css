@@ -1561,3 +1561,55 @@ body.pad .osk-k.pad-focus { transform: scale(1.08); background: var(--ink-3); z-
 .xb-also.mine { background: color-mix(in srgb, #107c10 30%, var(--ink-2)); }
 .wrap-close svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; }
 .xitem.in-gp .price b.free { font-size: 17px; }
+
+/* ================= Nexo 1.12: tienda ================= */
+.store-nav { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.store-nav .store-seg { align-self: flex-start; }
+.pf-seg button img { width: 16px; height: 16px; margin-right: 7px; vertical-align: -3px; filter: invert(1); opacity: .85; }
+body.light .pf-seg button img { filter: none; }
+.plat-banner { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 14px; border-radius: 16px; background: var(--ink-1); box-shadow: inset 0 0 0 1px var(--line); animation: deal .45s var(--ease-out) both; }
+.plat-banner .pb-logo { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--ink-3); flex: none; }
+.plat-banner .pb-logo img { width: 24px; height: 24px; filter: invert(1); }
+.plat-banner div { flex: 1; } .plat-banner b { display: block; font-size: 16px; } .plat-banner small { color: var(--muted); font-size: 13px; }
+.pb-steam .pb-logo { background: #1b2838; } .pb-xbox .pb-logo { background: #107c10; } .pb-epic .pb-logo { background: #2a2a2a; } .pb-ea .pb-logo { background: #ff4747; } .pb-ubisoft .pb-logo { background: #0070ff; } .pb-rockstar .pb-logo { background: #fcaf17; }
+.pb-rockstar .pb-logo img { filter: none; }
+.filters { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.fpf, .frow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fpf .chip img { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; filter: invert(1); opacity: .85; }
+.fpf .chip .n, .xsub .chip .n { margin-left: 6px; color: var(--faint); font-weight: 600; }
+.fpf .chip.on .n { color: inherit; opacity: .7; }
+.fsel { position: relative; display: inline-flex; }
+.fsel select { appearance: none; height: 36px; padding: 0 34px 0 14px; border: 0; border-radius: 99px; background: var(--ink-1); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+.fsel::after { content: ''; position: absolute; right: 14px; top: 50%; width: 7px; height: 7px; margin-top: -5px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+.fsel select:hover { background: var(--ink-2); }
+.ftog svg { width: 0; height: 14px; margin-right: 0; transition: width .2s, margin .2s; vertical-align: -2px; }
+.ftog.on svg { width: 14px; margin-right: 6px; }
+.fcount { margin-left: auto; color: var(--faint); font-size: 13px; font-weight: 600; }
+.sitem-img .pub-tag { position: absolute; right: 44px; top: 10px; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: rgba(12,12,14,.75); }
+.sitem-img .pub-tag img { width: 15px; height: 15px; filter: invert(1); }
+.deal .sitem-img img { object-fit: cover; }
+.store-nav .store-seg { margin: 0 !important; } .store-nav + .filters, .store-nav + .plat-banner, .store-nav + .xsub, .store-nav + .recs-lead { margin-top: 0; }
+/* Suscripciones */
+.subs-btn svg:last-child { width: 14px; height: 14px; transform: rotate(90deg); opacity: .6; transition: transform .2s var(--ease-out); }
+.subs-btn.open svg:last-child { transform: rotate(-90deg); }
+.subs-btn img { width: 16px; height: 16px; filter: invert(1); }
+.subs-pop { width: 360px; }
+.subs-pop .pf-head { display: flex; align-items: center; gap: 8px; margin: 4px 4px 8px; }
+.subs-pop .pf-head svg, .subs-pop .pf-head img { width: 15px; height: 15px; } .subs-pop .pf-head img { filter: invert(1); }
+.subs-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+.subs-opt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; animation: deal .3s var(--ease-out) both; }
+.subs-opt:hover, .subs-opt.pad-focus { background: var(--ink-3); }
+.subs-opt span { display: flex; flex-direction: column; gap: 2px; } .subs-opt b { font-size: 14px; } .subs-opt small { color: var(--muted); font-size: 12.5px; }
+.subs-opt .radio { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line-2); transition: box-shadow .2s; }
+.subs-opt.on .radio { box-shadow: inset 0 0 0 5px #3fbf3f; }
+.subs-opt.on b { color: #6fdc6f; }
+.subs-opt .toggle { flex: none; }
+.subs-opt.locked { opacity: .7; }
+.subs-note { margin: 10px 4px 2px; color: var(--faint); font-size: 12px; }
+.gp-tags .gp.ea { background: rgba(255,71,71,.16); color: #ff8a8a; }
+.xitem.in-ea { box-shadow: inset 0 0 0 1px rgba(255,71,71,.45); }
+.xitem.in-ea .price .free { color: #ff8a8a; }
+.in-gp-tag.ea { background: #d63a3a; }
+.in-gp-tag img { width: 13px; height: 13px; filter: invert(1); }
+.pf-seg button svg { width: 16px; height: 16px; margin-right: 7px; vertical-align: -3px; }
+.sitem-member img { width: 13px; height: 13px; filter: invert(1); vertical-align: -2px; }
