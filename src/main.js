@@ -18,7 +18,7 @@ const file = n => path.join(dataDir(), n);
 const readJSON = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
 const writeJSON = (n, v) => { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(file(n), JSON.stringify(v, null, 1)); };
 
-const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ff3b47', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true, closeToTray: true, discord: true, clock24: true, bg: '', bgUrl: '', collections: [] };
+const DEFAULT_SETTINGS = { theme: 'dark', accent: '#ff3b47', iibb: 0, cardSize: 170, ambient: true, minimizeOnPlay: true, sort: 'recent', showTitles: true, notify: true, closeToTray: true, discord: true, clock24: true, bg: '', bgUrl: '', collections: [], startWithWindows: false, overlayCorner: 'tl' };
 let db = readJSON('library.json', {});
 db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...db, settings: { ...DEFAULT_SETTINGS, ...(db.settings || {}) } };
 if (['#8b5cf6', '#ffc21a'].includes(db.settings.accent) && !db.settings.nexo) db.settings.accent = '#ff3b47'; // pasa al rojo de Nexo
@@ -198,7 +198,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  win.once('ready-to-show', () => { if (!shotMode) win.show(); });
+  win.once('ready-to-show', () => { if (!shotMode && !process.argv.includes('--hidden')) win.show(); });
   win.on('maximize', () => win.webContents.send('maximized', true));
   win.on('unmaximize', () => win.webContents.send('maximized', false));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
@@ -232,6 +232,7 @@ ipcMain.handle('update-install', () => autoUpdater.quitAndInstall(true, true));
 app.whenReady().then(() => {
   createWindow();
   mo.setupTray();
+  n18.setup();
   setupUpdater();
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
@@ -586,6 +587,8 @@ ipcMain.handle('win', (_e, a) => {
   if (a === 'min') win.minimize();
   else if (a === 'max') win.isMaximized() ? win.unmaximize() : win.maximize();
   else if (a === 'close') win.close();
+  else if (a === 'fullscreen') win.setFullScreen(!win.isFullScreen());
+  else if (a === 'exit-fullscreen') win.setFullScreen(false);
 });
 ipcMain.handle('open-external', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 
@@ -810,6 +813,7 @@ const ex = require('./extras')({ ipcMain, shell, Notification, readJSON, writeJS
 // Ícono del reloj, Discord, novedades, capturas y juegos en común
 var mo = require('./more')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, toSpanish,
   launchById, overwolfApps, readJSON, writeJSON, iconPath: path.join(__dirname, 'assets', 'icon.png'), shotMode, playing: () => ex.playing() });
+const n18 = require('./nexo18')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, shotMode });
 
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
 let rateCache = null;

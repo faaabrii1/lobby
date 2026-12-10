@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Nexo · rendimiento</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; }
+  body { font: 600 12px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f4f1ee; }
+  .bar { display: inline-flex; align-items: center; gap: 12px; height: 32px; padding: 0 12px; margin: 6px;
+    border-radius: 9px; background: rgba(12, 12, 14, .72); box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 6px 18px rgba(0,0,0,.35);
+    font-variant-numeric: tabular-nums; white-space: nowrap; animation: in .35s cubic-bezier(.2,.9,.3,1.2); }
+  @keyframes in { from { opacity: 0; transform: translateY(-6px) scale(.96); } }
+  .m { display: inline-flex; align-items: baseline; gap: 4px; }
+  .m i { font-style: normal; font-weight: 700; font-size: 10px; letter-spacing: .06em; color: #9a9597; }
+  .m b { font-weight: 700; min-width: 2ch; text-align: right; transition: color .3s; }
+  .warm { color: #ffc21a; } .hot { color: #ff4d57; }
+  .sep { width: 1px; height: 14px; background: rgba(255,255,255,.14); }
+</style>
+</head>
+<body>
+<div class="bar" id="bar"><span class="m"><i>CPU</i><b>–</b></span></div>
+<script src="overlay.js"></script>
+</body>
+</html>

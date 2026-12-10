@@ -106,7 +106,8 @@ module.exports = function extras(ctx) {
     const d = db(); const days = [];
     for (let i = 6; i >= 0; i--) { const k = dayKey(Date.now() - i * 864e5); days.push({ day: k, games: (d.days && d.days[k]) || {} }); }
     if (!d.trackSince) { d.trackSince = Date.now(); save(); }
-    return { days, tracked: d.tracked || {}, playing: [...playingNow], since: d.trackSince };
+    const month = []; for (let i = 89; i >= 0; i--) { const k = dayKey(Date.now() - i * 864e5); month.push({ day: k, games: (d.days && d.days[k]) || {} }); }
+    return { days, month, tracked: d.tracked || {}, playing: [...playingNow], since: d.trackSince };
   });
 
   /* ================= Espacio por juego ================= */

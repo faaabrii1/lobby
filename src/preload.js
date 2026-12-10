@@ -70,5 +70,13 @@ contextBridge.exposeInMainWorld('lobby', {
   checkUpdate: () => call('update-check'),
   installUpdate: () => call('update-install'),
   onUpdate: fn => ipcRenderer.on('updater', (_e, v) => fn(v)),
+  overlayToggle: () => call('overlay-toggle'),
+  overlayState: () => call('overlay-state'),
+  overlayCorner: c => call('overlay-corner', c),
+  loginItem: on => call('login-item', on),
+  openDownloads: s => call('open-downloads', s),
+  steamChat: id => call('steam-chat', id),
+  onOverlay: fn => ipcRenderer.on('overlay', (_e, v) => fn(v)),
+  onGotoUpdates: fn => ipcRenderer.on('goto-updates', () => fn()),
   onMaximized: fn => ipcRenderer.on('maximized', (_e, v) => fn(v)),
 });
