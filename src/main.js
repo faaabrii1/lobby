@@ -830,6 +830,9 @@ ipcMain.handle('emoji-own', () => {
 });
 const n111 = require('./nexo111')({ ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken(), steamAchievements, getAchDisk: () => achDisk, shotMode });
 require('./nexo110')({ ipcMain, getGames: () => games, getDb: () => db, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken() });
+// Descargas en vivo (con --dllib <carpeta> se suma una biblioteca de prueba)
+const dlLibArg = shotMode ? process.argv.indexOf('--dllib') : -1;
+require('./nexo115')({ ipcMain, shell, getWin: () => win, steamInfo, extraLibs: dlLibArg > -1 ? [process.argv[dlLibArg + 1]] : [] });
 const n18 = require('./nexo18')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, shotMode });
 
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================

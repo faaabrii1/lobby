@@ -741,8 +741,7 @@ async function xboxConnect() {
 function ownedCard(g, i) {
   const btn = g.store === 'epic' ? `data-einstall="${esc(g.key)}"` : g.store === 'xbox' ? `data-xinstall="${esc(g.productId)}" data-pfn="${esc(g.pfn)}"` : g.store === 'ubisoft' ? `data-uinstall="${esc(g.uplayId)}"` : `data-install="${esc(g.appId)}"`;
   return `<div class="item owned" style="animation-delay:${Math.min(i, 30) * 24}ms">
-    <div class="item-frame"><img class="loading" src="${esc(g.cover)}" alt="" draggable="false">
-      <button class="item-play install" ${btn} title="Instalar ${esc(g.name)}">${I.download}<span>Instalar</span></button></div>
+    <div class="item-frame"><img class="loading" src="${esc(g.cover)}" alt="" draggable="false"></div>
     <div class="item-meta"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${storeLogo(g.store || 'steam')}${!g.playtimeMin ? 'Nunca jugado' : g.playtimeMin < 6 ? 'Menos de 0,1 h jugada' : hours(g.playtimeMin) + ' h jugadas'}</div></div>
     <button class="btn btn-plain install-btn" ${btn}>${I.download}Instalar</button>
   </div>`;
@@ -3895,3 +3894,114 @@ padPress = function (btn) {
   return _padPress114(btn);
 };
 PAD_ATTRS.push('data-rgo', 'data-ropt', 'data-rplanet', 'data-rjump');
+
+/* ================= Nexo 1.15: descargas e instalaciones en vivo ================= */
+const dl = { list: [], hist: {}, min: false, peak: {}, seen: new Set(), sig: '' };
+const fmtBytes = b => b >= 1e9 ? (b / 1e9).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' GB' : b >= 1e6 ? Math.round(b / 1e6).toLocaleString('es-AR') + ' MB' : Math.round(b / 1e3) + ' KB';
+const fmtSpeed = b => b >= 1e6 ? (b / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' MB/s' : Math.round(b / 1e3) + ' KB/s';
+const fmtEta = s => s == null ? '' : s < 60 ? 'menos de 1 min' : s < 3600 ? `faltan ${Math.round(s / 60)} min` : `faltan ${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`;
+const DL_STATE = { downloading: 'Descargando', installing: 'Instalando', paused: 'En pausa', queued: 'En cola' };
+const dlIcon = {
+  pause: '<svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  min: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+};
+function dlRing(p) {
+  const r = 17, c = 2 * Math.PI * r;
+  return `<svg class="dl-ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="${r}" class="bg"/><circle cx="20" cy="20" r="${r}" class="fg" style="stroke-dasharray:${c.toFixed(1)};stroke-dashoffset:${(c * (1 - p)).toFixed(1)}"/></svg>`;
+}
+function dlItemHTML(it) {
+  const p = it.total ? it.done / it.total : 0, pct = Math.floor(p * 100), unknown = !it.total;
+  const live = it.state === 'downloading' || it.state === 'installing';
+  const sub = unknown ? 'Epic no informa cuánto falta' : `${fmtBytes(it.done)} de ${fmtBytes(it.total)}`;
+  return `<div class="dl-item ${it.state}${unknown ? ' unknown' : ''}${it.state === 'queued' ? ' compact' : ''}${dl.seen.has(it.key) ? '' : ' new'}" data-dlkey="${esc(it.key)}">
+    <div class="dl-top">
+      <img class="dl-cover" src="${esc(it.cover || '')}" alt="" onerror="this.onerror=null;this.src='${esc(it.coverAlt || '')}'">
+      <div class="dl-info"><b>${esc(it.name)}</b><span class="dl-state">${storeLogo(it.store)}${it.kind === 'update' && it.state !== 'paused' && it.state !== 'queued' ? 'Actualizando' : DL_STATE[it.state] || 'Descargando'}</span></div>
+      <div class="dl-pct">${unknown ? '' : `<span>${pct}</span><small>%</small>`}</div>
+    </div>
+    <div class="dl-bar"><i style="width:${unknown ? 100 : (p * 100).toFixed(2)}%"></i></div>
+    <div class="dl-nums"><span>${sub}</span>${live && it.speed ? `<span class="dl-speed">${fmtSpeed(it.speed)}</span>` : ''}${live && it.eta != null ? `<span>${fmtEta(it.eta)}</span>` : ''}</div>
+    ${unknown ? '' : `<div class="dl-graph"><canvas></canvas><span class="dl-peak"></span></div>`}
+    <div class="dl-acts"><button class="btn btn-plain" data-dlopen="${esc(it.store)}" data-dlwhat="pausar">${dlIcon.pause}${it.state === 'paused' ? 'Reanudar' : 'Pausar'}</button><button class="btn btn-plain" data-dlopen="${esc(it.store)}" data-dlwhat="cancelar">${dlIcon.stop}Cancelar</button></div>
+  </div>`;
+}
+function dlGraph(it) {
+  const box = document.querySelector(`[data-dlkey="${CSS.escape(it.key)}"] .dl-graph`); if (!box) return;
+  const cv = box.querySelector('canvas'), h = dl.hist[it.key] || [], dpr = devicePixelRatio || 1;
+  const W = box.clientWidth, H = box.clientHeight; if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr; const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  const max = Math.max(1, ...h) * 1.15, n = 60, step = W / (n - 1), pts = h.slice(-n);
+  const acc = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#ff3b47';
+  ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+  for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(0, H * k / 4 + .5); ctx.lineTo(W, H * k / 4 + .5); ctx.stroke(); }
+  if (pts.length > 1) {
+    const x0 = W - (pts.length - 1) * step, y = v => H - 2 - v / max * (H - 6);
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, acc + 'aa'); g.addColorStop(1, acc + '00');
+    ctx.beginPath(); ctx.moveTo(x0, H); pts.forEach((v, i) => ctx.lineTo(x0 + i * step, y(v))); ctx.lineTo(W, H); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+    ctx.beginPath(); pts.forEach((v, i) => i ? ctx.lineTo(x0 + i * step, y(v)) : ctx.moveTo(x0, y(v))); ctx.strokeStyle = acc; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+    const lx = W, ly = y(pts[pts.length - 1]); ctx.beginPath(); ctx.arc(lx - 3, ly, 3.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+  }
+  const pk = box.querySelector('.dl-peak'); pk.textContent = dl.peak[it.key] ? 'Pico ' + fmtSpeed(dl.peak[it.key]) : '';
+}
+function renderDownloads() {
+  let dock = $('#dlDock');
+  const list = dl.list;
+  // Barrita sobre las tapas de la biblioteca
+  document.querySelectorAll('.item .item-dl').forEach(b => { if (!list.some(it => b.closest(`.item[data-id="${CSS.escape(it.key)}"]`))) b.remove(); });
+  for (const it of list) {
+    const card = document.querySelector(`.item[data-id="${CSS.escape(it.key)}"] .item-frame`); if (!card) continue;
+    let b = card.querySelector('.item-dl'); if (!b) { card.insertAdjacentHTML('beforeend', '<div class="item-dl"><i></i><span></span></div>'); b = card.querySelector('.item-dl'); }
+    b.classList.toggle('unknown', !it.total); b.querySelector('i').style.width = (it.total ? it.done / it.total * 100 : 100) + '%';
+    b.querySelector('span').textContent = it.total ? `${Math.floor(it.done / it.total * 100)}%` : '';
+  }
+  if (!list.length) { if (dock) { dock.classList.add('out'); setTimeout(() => dock.remove(), 300); } document.body.classList.remove('has-dl'); return; }
+  if (!dock) { dock = document.createElement('div'); dock.id = 'dlDock'; dock.className = 'dl-dock'; document.body.append(dock); }
+  document.body.classList.add('has-dl');
+  const known = list.filter(x => x.total), tot = known.reduce((a, x) => a + x.total, 0), done = known.reduce((a, x) => a + x.done, 0);
+  const speed = list.reduce((a, x) => a + (x.speed || 0), 0), p = tot ? done / tot : 0;
+  dock.classList.toggle('min', dl.min);
+  const sig = list.map(x => x.key + x.state + (x.total ? 1 : 0) + (x.speed ? 1 : 0) + (x.eta != null ? 1 : 0)).join('|') + dl.min;
+  if (sig === dl.sig && dock.firstElementChild) {
+    const r = dock.querySelector('.dl-ring .fg'), C = 2 * Math.PI * 17; r.style.strokeDashoffset = (C * (1 - p)).toFixed(1);
+    dock.querySelector('.dl-ring-t').textContent = tot ? Math.floor(p * 100) + '%' : '';
+    dock.querySelector('.dl-head-t small').textContent = speed ? fmtSpeed(speed) : list.every(x => x.state === 'paused') ? 'En pausa' : 'Esperando a la tienda…';
+    for (const it of list) {
+      const el = dock.querySelector(`[data-dlkey="${CSS.escape(it.key)}"]`); if (!el) continue;
+      const q = el.querySelector('.dl-pct span'); if (q) q.textContent = Math.floor(it.done / it.total * 100);
+      el.querySelector('.dl-bar i').style.width = (it.total ? it.done / it.total * 100 : 100).toFixed(2) + '%';
+      const tmp = document.createElement('div'); tmp.innerHTML = dlItemHTML(it); el.querySelector('.dl-nums').innerHTML = tmp.querySelector('.dl-nums').innerHTML;
+    }
+    if (!dl.min) list.forEach(dlGraph);
+    return;
+  }
+  dl.sig = sig;
+  dock.innerHTML = `<button class="dl-head" id="dlToggle" title="${dl.min ? 'Mostrar' : 'Achicar'}">${dlRing(p)}<span class="dl-ring-t">${tot ? Math.floor(p * 100) + '%' : ''}</span>
+      <span class="dl-head-t"><b>${list.length === 1 ? (list[0].kind === 'update' ? 'Actualizando' : 'Descargando') : `${list.length} descargas`}</b><small>${speed ? fmtSpeed(speed) : list.every(x => x.state === 'paused') ? 'En pausa' : 'Esperando a la tienda…'}</small></span>${dlIcon.min}</button>
+    <div class="dl-list">${list.map(dlItemHTML).join('')}</div>`;
+  if (!dl.min) list.forEach(dlGraph);
+  list.forEach(x => dl.seen.add(x.key));
+}
+api.onDownloads(({ list, gone }) => {
+  for (const it of list) {
+    const h = dl.hist[it.key] || (dl.hist[it.key] = []);
+    h.push(it.speed || 0); if (h.length > 120) h.shift();
+    dl.peak[it.key] = Math.max(dl.peak[it.key] || 0, it.speed || 0);
+  }
+  for (const g of gone) {
+    delete dl.hist[g.key]; delete dl.peak[g.key];
+    if (g.finished) toast(`${g.name} ya está listo para jugar`, I.check);
+  }
+  const ord = { downloading: 0, installing: 0, paused: 1, queued: 2 };
+  dl.list = list.sort((x, y) => (ord[x.state] ?? 1) - (ord[y.state] ?? 1)); renderDownloads();
+  if (gone.some(g => g.finished)) setTimeout(() => rescan(true), 1500);
+});
+api.downloadsNow().then(list => { if (list && list.length) { dl.list = list; renderDownloads(); } }).catch(() => {});
+document.addEventListener('click', e => {
+  if (e.target.closest('#dlToggle')) { dl.min = !dl.min; dl.sig = ''; return renderDownloads(); }
+  const o = e.target.closest('[data-dlopen]'); if (!o) return;
+  const store = o.dataset.dlopen, nm = store === 'epic' ? 'Epic Games' : 'Steam';
+  api.downloadsOpen(store);
+  toast(`Se abren las descargas de ${nm}: tocá ${o.dataset.dlwhat === 'cancelar' ? 'cancelar' : o.textContent.trim().toLowerCase()} ahí`, I.download);
+});
+PAD_ATTRS.push('data-dlopen');

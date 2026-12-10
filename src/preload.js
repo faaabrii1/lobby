@@ -99,5 +99,8 @@ contextBridge.exposeInMainWorld('lobby', {
   onOverlay: fn => ipcRenderer.on('overlay', (_e, v) => fn(v)),
   onGotoUpdates: fn => ipcRenderer.on('goto-updates', () => fn()),
   emojiOwn: () => call('emoji-own'),
+  downloadsNow: () => call('downloads-now'),
+  downloadsOpen: store => call('downloads-open', store),
+  onDownloads: fn => ipcRenderer.on('downloads', (_e, v) => fn(v)),
   onMaximized: fn => ipcRenderer.on('maximized', (_e, v) => fn(v)),
 });
