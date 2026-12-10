@@ -1,6 +1,6 @@
-/* ================= Nexo 1.16: Chat (servidores, canales, mensajes privados y amigos) =================
+/* ================= Nexo: Chat (servidores, canales, privados, amigos, llamadas) =================
    Funciona con Supabase: cada Nexo entra con una cuenta anónima propia, y las reglas de la base
-   (supabase/chat.sql) hacen que cada uno solo lea lo de sus servidores y sus privados. */
+   (supabase/chat.sql y chat2.sql) hacen que cada uno solo lea lo suyo y que los permisos se respeten. */
 (() => {
 const SB_URL = 'https://jguerpxildcjekzpjvrz.supabase.co';
 const SB_KEY = 'sb_publishable_4SyGXQIDERg10Z8JTiOzuw_L8GuQZpK';
@@ -9,11 +9,32 @@ window.nexoChat = sb;
 
 const C = {
   started: false, me: null, servers: [], dms: [], friends: [], profiles: new Map(), online: new Map(),
-  view: { type: 'home' }, channels: [], members: [], room: null, msgs: [], reacts: new Map(), loadingOld: false, noMore: false,
-  reply: null, editing: null, typing: new Map(), unread: new Map(), err: '', pres: null, live: null,
+  view: { type: 'home' }, channels: [], members: [], roles: [], mroles: [], room: null, msgs: [], reacts: new Map(), votes: new Map(),
+  loadingOld: false, noMore: false, ready: false, reply: null, editing: null, typing: new Map(), unread: new Map(), err: '',
+  pres: null, live: null, cache: new Map(), drafts: {}, attach: [], invites: new Map(), joining: false, sentTimes: [], emo: {},
+  homeTab: 'online',
 };
+// Permisos de los rangos (los mismos números que en chat2.sql)
+const P = { SEND: 1, FILES: 2, REACT: 4, POLLS: 8, EVERYONE: 16, VOICE: 32, VIDEO: 64, INVITE: 128, MSGS: 256, CHANNELS: 512, KICK: 1024, BAN: 2048, ROLES: 4096, SERVER: 8192, ADMIN: 16384 };
+const PERM_LIST = [
+  ['SEND', 'Escribir mensajes', 'Mandar mensajes en los canales de texto'],
+  ['FILES', 'Mandar archivos', 'Subir imágenes, archivos, audios y GIFs'],
+  ['REACT', 'Reaccionar', 'Poner reacciones a los mensajes'],
+  ['POLLS', 'Crear encuestas', 'Hacer encuestas en los canales'],
+  ['EVERYONE', 'Mencionar a todos', 'Usar @todos para avisarle a todo el servidor'],
+  ['VOICE', 'Entrar a la voz', 'Conectarse a la sala de voz'],
+  ['VIDEO', 'Cámara y pantalla', 'Prender la cámara o compartir pantalla en la voz'],
+  ['INVITE', 'Invitar gente', 'Crear invitaciones al servidor'],
+  ['MSGS', 'Borrar mensajes ajenos', 'Borrar mensajes de otros y saltear el modo lento'],
+  ['CHANNELS', 'Manejar canales', 'Crear, editar, ordenar y borrar canales'],
+  ['KICK', 'Echar miembros', 'Sacar gente del servidor (solo con rango menor al tuyo)'],
+  ['BAN', 'Banear miembros', 'Echar gente y que no pueda volver a entrar'],
+  ['ROLES', 'Manejar rangos', 'Crear rangos y darlos (solo los que están debajo del tuyo)'],
+  ['SERVER', 'Ajustes del servidor', 'Cambiar nombre, ícono, portada e invitaciones'],
+  ['ADMIN', 'Administrador', 'Tiene todos los permisos. Darlo con cuidado'],
+];
+const ALL = 32767;
 const QUICK = ['👍', '❤️', '😂', '🔥', '😮', '😢', '🎮', '🏆'];
-const EMOJIS = ['😀', '😂', '🤣', '😊', '😍', '😎', '🤔', '😮', '😢', '😡', '🥳', '😴', '👍', '👎', '👏', '🙌', '🙏', '💪', '❤️', '💔', '🔥', '✨', '💯', '🎉', '🎮', '🕹️', '🏆', '🥇', '💀', '👀', '🤝', '✅', '❌', '⚡', '🍕', '🎧'];
 const lastRead = JSON.parse(localStorage.getItem('nexo-chat-read') || '{}');
 const saveRead = () => localStorage.setItem('nexo-chat-read', JSON.stringify(lastRead));
 const ic = {
@@ -22,6 +43,7 @@ const ic = {
   hash: '<svg viewBox="0 0 24 24"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/></svg>',
   send: '<svg viewBox="0 0 24 24"><path d="m4 12 16-8-6 16-2.5-6.5z"/></svg>',
   img: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>',
+  file: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
   smile: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/></svg>',
   reply: '<svg viewBox="0 0 24 24"><path d="M10 8 5 12l5 4M5 12h9a5 5 0 0 1 5 5v1"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
@@ -30,71 +52,145 @@ const ic = {
   users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1.3z"/></svg>',
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
   out: '<svg viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>',
   pad: '<svg viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 0 1 4 4l.5 4a2.5 2.5 0 0 1-4.5 1.6L15.5 16h-7L7 17.6A2.5 2.5 0 0 1 2.5 16L3 12a4 4 0 0 1 4-4zM8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01"/></svg>',
+  mail: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+  poll: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/></svg>',
+  ban: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/></svg>',
+  dots: '<svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>',
+  addf: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/></svg>',
+  gif: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M9.5 10H8a1.5 1.5 0 0 0-1.5 1.5v1A1.5 1.5 0 0 0 8 14h1.5v-1.5M12.5 10v4M15.5 14v-4H18M15.5 12h2"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>',
+  dn: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
 };
 
 /* ---------- Utilidades ---------- */
 const hue = s => [...String(s || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
-const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => [...w][0] || '').join('').toUpperCase();
+const statusOf = p => !p ? 's-off' : C.online.has(p.id) && p.status !== 'invisible' ? (p.status === 'dnd' ? 's-dnd' : p.status === 'idle' ? 's-idle' : 's-on') : (p.id === (C.me && C.me.id) && p.status === 'invisible' ? 's-off' : 's-off');
 const avatar = (p, cls = '') => {
   if (!p) return `<span class="cv ${cls}"></span>`;
-  const on = C.online.has(p.id) && p.status !== 'invisible' ? (p.status === 'dnd' ? 's-dnd' : p.status === 'idle' ? 's-idle' : 's-on') : 's-off';
-  return `<span class="cv ${cls}" style="--h:${hue(p.id)}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : `<b>${esc(initials(p.name))}</b>`}<i class="cv-dot ${on}"></i></span>`;
+  return `<span class="cv ${cls}" style="--h:${hue(p.id)}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : `<b>${esc(initials(p.name))}</b>`}<i class="cv-dot ${statusOf(p)}"></i></span>`;
 };
+const STATUS = { online: ['En línea', 's-on'], idle: ['Ausente', 's-idle'], dnd: ['No molestar', 's-dnd'], invisible: ['Invisible', 's-off'] };
 const timeOf = d => { const t = new Date(d), now = new Date(); const hm = t.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); if (t.toDateString() === now.toDateString()) return 'Hoy ' + hm; const y = new Date(now - 864e5); if (t.toDateString() === y.toDateString()) return 'Ayer ' + hm; return t.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) + ' ' + hm; };
+const fmtSize = b => b > 1e6 ? (b / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB';
+const fmtDur = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const untilText = d => { const ms = new Date(d) - Date.now(); if (ms <= 0) return 'terminó'; const m = Math.round(ms / 60e3); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} días`; };
+const seg = s => [...new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(s)].map(x => x.segment);
+const emoCode = e => [...e].map(c => c.codePointAt(0).toString(16)).join('-');
+// Emojis propios de cada uno (carpeta emoji/chat): si hay imagen para ese emoji, se usa
+function emoImg(e, cls = 'ch-emo') {
+  const k = emoCode(e), u = C.emo[k] || C.emo[k.replace(/-fe0f/g, '')];
+  return u ? `<img class="${cls}" src="${esc(u)}" alt="${e}" draggable="false">` : e;
+}
+const emoText = h => Object.keys(C.emo).length ? h.replace(/(\p{Extended_Pictographic}(️|‍\p{Extended_Pictographic}|\p{Emoji_Modifier})*)/gu, m => emoImg(m)) : h;
 function fmtBody(s) {
   let h = esc(s);
   h = h.replace(/```([\s\S]+?)```/g, '<pre>$1</pre>').replace(/`([^`\n]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/~~([^~\n]+)~~/g, '<s>$1</s>').replace(/\|\|([^|\n]+)\|\|/g, '<span class="spoiler">$1</span>')
     .replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" target="_blank" rel="noreferrer">$1</a>')
-    .replace(/(^|\s)@([\wáéíóúñÁÉÍÓÚÑ.-]{2,32})/g, (m, a, n) => `${a}<span class="mention${C.me && n.toLowerCase() === C.me.name.toLowerCase() ? ' me' : ''}">@${n}</span>`);
-  return h.replace(/\n/g, '<br>');
+    .replace(/(^|\s)@([\wáéíóúñÁÉÍÓÚÑ.-]{2,32})/g, (m, a, n) => `${a}<span class="mention${C.me && (n.toLowerCase() === C.me.name.replace(/\s+/g, '').toLowerCase() || n === 'todos') ? ' me' : ''}">@${n}</span>`);
+  return emoText(h.replace(/\n/g, '<br>'));
 }
 const onlyEmoji = s => /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\s|‍|️){1,12}$/u.test(s) && /\p{Extended_Pictographic}/u.test(s);
+const mentionsMe = body => C.me && !!body && (new RegExp('@(' + C.me.name.replace(/\s+/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '|todos)\\b', 'i')).test(body);
 const prof = id => C.profiles.get(id);
-async function loadProfiles(ids) {
-  const need = [...new Set(ids)].filter(id => id && !C.profiles.has(id));
+async function loadProfiles(ids, force) {
+  const need = [...new Set(ids)].filter(id => id && (force || !C.profiles.has(id)));
   if (!need.length) return;
   const { data } = await sb.from('profiles').select('*').in('id', need);
   (data || []).forEach(p => C.profiles.set(p.id, p));
 }
-const roomKey = () => C.room ? C.room.type + ':' + C.room.id : '';
-const sqlErr = e => /relation .* does not exist|schema cache|Could not find the table/i.test((e && e.message) || '');
+const roomKey = r => { r = r || C.room; return r ? (r.type === 'channel' ? 'ch:' : 'dm:') + r.id : ''; };
+const sqlErr = e => /relation .* does not exist|schema cache|Could not find the (table|function)|column .* does not exist/i.test((e && e.message) || '');
+// Avisos: el mismo texto no se repite si tocás muchas veces
+const toastSeen = new Map();
+function say(msg, icon) { const t = toastSeen.get(msg) || 0; if (Date.now() - t < 2500) return; toastSeen.set(msg, Date.now()); toast(msg, icon || I.check); }
+const oops = (msg, e) => say(e && /^spam|modo lento/i.test(e.message || '') ? (e.message || '').replace(/^spam: /, '') : msg + (e && e.message && !/fetch/i.test(e.message) ? ': ' + e.message : ''), I.info);
+// Permisos en el servidor que estás viendo
+const curServer = () => C.view.type === 'server' ? C.servers.find(s => s.id === C.view.id) : null;
+function permsIn(sid) {
+  const s = C.servers.find(x => x.id === sid); if (!s || !C.me) return 0;
+  if (s.owner === C.me.id) return ALL;
+  const d = C.cache.get(sid) || (C.view.id === sid ? { roles: C.roles, mroles: C.mroles } : null);
+  let p = s.everyone_perms == null ? 239 : Number(s.everyone_perms);
+  if (s.role === 'admin') p |= P.ADMIN;
+  if (d) for (const mr of d.mroles) if (mr.user_id === C.me.id) { const r = d.roles.find(x => x.id === mr.role_id); if (r) p |= Number(r.perms); }
+  return p & P.ADMIN ? ALL : p;
+}
+const can = (perm, sid) => { if (C.view.type !== 'server' && !sid) return true; return (permsIn(sid || C.view.id) & perm) !== 0; };
+const rolesOf = uid => C.mroles.filter(m => m.user_id === uid).map(m => C.roles.find(r => r.id === m.role_id)).filter(Boolean).sort((a, b) => b.position - a.position);
+const topPos = uid => { const s = curServer(); if (s && s.owner === uid) return 1e5; const r = rolesOf(uid); return r.length ? r[0].position : 0; };
+const nameColor = uid => { if (C.view.type !== 'server') return ''; const r = rolesOf(uid).find(x => x.color); return r ? `style="color:${esc(r.color)}"` : ''; };
+// Ventana propia de Nexo para confirmar (en vez de la de Windows)
+function askConfirm(title, text, okText = 'Aceptar', danger = true) {
+  return new Promise(res => {
+    const bg = document.createElement('div'); bg.className = 'ch-dlg-bg'; bg.id = 'chAsk';
+    bg.innerHTML = `<div class="ch-dlg sm"><h3>${title}</h3><p class="ch-dlg-p">${text}</p><div class="ch-dlg-a"><button class="btn btn-plain" data-a="0">Cancelar</button><button class="btn ${danger ? 'btn-danger-solid' : 'btn-primary'}" data-a="1">${okText}</button></div></div>`;
+    document.body.append(bg); setTimeout(() => bg.querySelector('[data-a="1"]').focus(), 30);
+    const done = v => { bg.remove(); document.removeEventListener('keydown', key, true); res(v); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+    document.addEventListener('keydown', key, true);
+    bg.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) done(b.dataset.a === '1'); else if (e.target === bg) done(false); });
+  });
+}
 
 /* ---------- Entrar ---------- */
 async function start() {
   if (C.started) return; C.started = true;
+  try { C.emo = await api.emojiChat(); } catch { C.emo = {}; }
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return render();
   await afterLogin(session.user);
 }
 async function afterLogin(user) {
-  let { data: me, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  const { data: me, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error) { C.err = sqlErr(error) ? 'sql' : error.message; return render(); }
-  if (!me) { C.needName = true; return render(); }
-  C.me = me; C.profiles.set(me.id, me); C.err = ''; C.needName = false;
+  if (!me) return render();
+  C.me = me; C.profiles.set(me.id, me); C.err = '';
   await Promise.all([loadServers(), loadDms(), loadFriends()]);
-  subscribe(); presence(); listenRing(); trackGame(); setInterval(trackGame, 30000);
-  await computeUnread();
   render();
+  subscribe(); presence(); listenRing(); trackGame(); setInterval(trackGame, 30000); shareGames();
+  computeUnread();
 }
 async function login(name) {
+  if (C.joining) return;
   name = name.trim().slice(0, 32);
-  if (name.length < 2) return toast('Elegí un nombre de al menos 2 letras', I.info);
-  let { data: { session } } = await sb.auth.getSession();
-  if (!session) {
-    const r = await sb.auth.signInAnonymously();
-    if (r.error) { C.err = /anonymous/i.test(r.error.message) ? 'anon' : r.error.message; return render(); }
-    session = r.data.session;
-  }
-  const avatarUrl = await steamAvatar();
-  const { error } = await sb.from('profiles').insert({ id: session.user.id, name, avatar: avatarUrl });
-  if (error) { C.err = sqlErr(error) ? 'sql' : error.message; return render(); }
-  await afterLogin(session.user);
+  if (name.length < 2) return say('Elegí un nombre de al menos 2 letras', I.info);
+  C.joining = true;
+  const btn = $('#chJoin'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="ch-spin"></span>Entrando…'; }
+  try {
+    let { data: { session } } = await sb.auth.getSession();
+    if (!session) {
+      const r = await sb.auth.signInAnonymously();
+      if (r.error) { C.err = /anonymous/i.test(r.error.message) ? 'anon' : r.error.message; return render(); }
+      session = r.data.session;
+    }
+    const { error } = await sb.from('profiles').upsert({ id: session.user.id, name }, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) { C.err = sqlErr(error) ? 'sql' : error.message; return render(); }
+    await afterLogin(session.user);
+    // La foto de Steam se busca después, sin hacer esperar
+    steamAvatar().then(a => { if (a && C.me && !C.me.avatar) sb.from('profiles').update({ avatar: a }).eq('id', C.me.id).select().single().then(({ data }) => { if (data) { C.me = data; C.profiles.set(data.id, data); renderSoft(); } }); });
+  } finally { C.joining = false; }
 }
-async function steamAvatar() {
-  try { const f = await api.friends(); return (f && f.me && f.me.avatar) || null; } catch { return null; }
+async function steamAvatar() { try { const f = await api.friends(); return (f && f.me && f.me.avatar) || null; } catch { return null; } }
+// Tu colección de juegos para el perfil (los más jugados de tu biblioteca). Se puede apagar en tu perfil.
+async function shareGames() {
+  if (!C.me) return;
+  const on = localStorage.getItem('nexo-share-games') !== '0';
+  const top = on ? (st.games || []).filter(g => g.playtimeMin > 30).sort((a, b) => b.playtimeMin - a.playtimeMin).slice(0, 12)
+    .map(g => ({ name: g.name, cover: /^https:/.test(g.cover || '') ? g.cover : null, h: Math.round(g.playtimeMin / 60) })) : null;
+  const same = JSON.stringify(top) === JSON.stringify(C.me.games || null); if (same) return;
+  const { data } = await sb.from('profiles').update({ games: top }).eq('id', C.me.id).select().single();
+  if (data) { C.me = data; C.profiles.set(data.id, data); }
 }
 
 /* ---------- Datos ---------- */
@@ -113,38 +209,58 @@ async function loadFriends() {
   await loadProfiles(C.friends.map(f => f.other));
 }
 async function loadServer(id) {
-  const [ch, mem] = await Promise.all([
+  const [ch, mem, ro, mr] = await Promise.all([
     sb.from('channels').select('*').eq('server_id', id).order('position'),
     sb.from('members').select('*').eq('server_id', id),
+    sb.from('roles').select('*').eq('server_id', id).order('position', { ascending: false }),
+    sb.from('member_roles').select('*').eq('server_id', id),
   ]);
-  C.channels = ch.data || []; C.members = mem.data || [];
-  await loadProfiles(C.members.map(m => m.user_id));
+  const d = { channels: ch.data || [], members: mem.data || [], roles: ro.data || [], mroles: mr.data || [] };
+  C.cache.set(id, d);
+  if (C.view.type === 'server' && C.view.id === id) Object.assign(C, d);
+  await loadProfiles(d.members.map(m => m.user_id));
+  return d;
 }
 async function computeUnread() {
-  const { data } = await sb.from('messages').select('id, channel_id, dm_id, author').neq('author', C.me.id).order('id', { ascending: false }).limit(300);
-  C.unread.clear();
-  for (const m of data || []) { const k = m.channel_id ? 'ch:' + m.channel_id : 'dm:' + m.dm_id; if (m.id > (lastRead[k] || 0)) C.unread.set(k, (C.unread.get(k) || 0) + 1); }
-  // Los canales de un servidor: para saber de qué servidor es cada canal
   if (C.servers.length) { const { data: chs } = await sb.from('channels').select('id, server_id').in('server_id', C.servers.map(s => s.id)); C.chanServer = new Map((chs || []).map(c => [c.id, c.server_id])); }
-  badge();
+  const { data } = await sb.from('messages').select('id, channel_id, dm_id, author').neq('author', C.me.id).order('id', { ascending: false }).limit(400);
+  C.unread.clear();
+  for (const m of data || []) { const k = m.channel_id ? 'ch:' + m.channel_id : 'dm:' + m.dm_id; if (k !== roomKey() && m.id > (lastRead[k] || 0)) C.unread.set(k, (C.unread.get(k) || 0) + 1); }
+  badge(); renderSoft();
 }
+function markRead() { if (!C.room || !C.msgs.length) return; const k = roomKey(); lastRead[k] = Math.max(lastRead[k] || 0, C.msgs[C.msgs.length - 1].id); saveRead(); if (C.unread.delete(k)) { badge(); renderRail(); renderSide(); } }
 function badge() {
-  const n = [...C.unread.entries()].filter(([k]) => k.startsWith('dm:')).reduce((a, [, v]) => a + v, 0) + [...C.unread.keys()].filter(k => k.startsWith('ch:')).length;
+  const n = [...C.unread.entries()].filter(([k]) => k.startsWith('dm:')).reduce((a, [, v]) => a + v, 0) + [...C.unread.keys()].filter(k => k.startsWith('ch:')).length
+    + C.friends.filter(f => !f.accepted && f.requested_by !== (C.me && C.me.id)).length;
   const b = $('#chatBadge'); if (b) { b.hidden = !n; b.textContent = n > 99 ? '99+' : n; }
 }
 
 /* ---------- Tiempo real ---------- */
 function subscribe() {
   if (C.live) sb.removeChannel(C.live);
+  const inView = sid => C.view.type === 'server' && C.view.id === sid;
+  const refreshServer = async sid => { C.cache.delete(sid); if (inView(sid)) { await loadServer(sid); renderSide(); renderMembers(); renderHeader(); } };
   C.live = sb.channel('nexo-db')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, ({ new: m }) => onMessage(m))
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, ({ new: m }) => { const i = C.msgs.findIndex(x => x.id === m.id); if (i > -1) { C.msgs[i] = { ...C.msgs[i], ...m }; renderMsgs(); } })
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, ({ old }) => { const i = C.msgs.findIndex(x => x.id === old.id); if (i > -1) { C.msgs.splice(i, 1); renderMsgs(); } })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, ({ new: n, old: o }) => { const id = (n && n.message_id) || (o && o.message_id); if (C.msgs.some(m => m.id === id)) loadReacts([id]).then(renderMsgs); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, async () => { await loadServers(); if (C.view.type === 'server') await loadServer(C.view.id); render(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'channels' }, async () => { if (C.view.type === 'server') { await loadServer(C.view.id); render(); } })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'friends' }, async () => { await loadFriends(); render(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, ({ new: n, old: o }) => { const id = (n && n.message_id) || (o && o.message_id); if (C.msgs.some(m => m.id === id)) loadReacts([id]).then(() => renderMsgs()); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, async ({ new: n, old: o }) => {
+      const sid = (n && n.server_id) || (o && o.server_id), uid = (n && n.user_id) || (o && o.user_id);
+      if (uid === C.me.id) { await loadServers(); if (o && !n.server_id && inView(sid)) { C.view = { type: 'home' }; C.room = null; say('Ya no sos parte de ese servidor', I.info); } render(); computeUnread(); return; }
+      refreshServer(sid);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'channels' }, ({ new: n, old: o }) => { const sid = (n && n.server_id) || (o && o.server_id); if (sid) refreshServer(sid); if (C.chanServer && n && n.id) C.chanServer.set(n.id, n.server_id); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'friends' }, async () => { await loadFriends(); badge(); if (C.view.type === 'home') { renderSide(); if (!C.room) renderMain(); } renderMembers(); })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, ({ new: p }) => { C.profiles.set(p.id, p); if (p.id === C.me.id) C.me = p; renderSoft(); })
+    .subscribe();
+  // Las tablas nuevas (chat2.sql) van aparte: si todavía no existen, no rompen lo demás
+  if (C.live2) sb.removeChannel(C.live2);
+  C.live2 = sb.channel('nexo-db2')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'votes' }, ({ new: n, old: o }) => { const id = (n && n.message_id) || (o && o.message_id); if (C.msgs.some(m => m.id === id)) loadVotes([id]).then(() => renderMsgs()); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'roles' }, ({ new: n, old: o }) => refreshServer((n && n.server_id) || (o && o.server_id)))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'member_roles' }, ({ new: n, old: o }) => refreshServer((n && n.server_id) || (o && o.server_id)))
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'servers' }, async ({ new: s }) => { await loadServers(); renderRail(); if (inView(s.id)) { renderSide(); paintBg(); } })
     .subscribe();
 }
 async function onMessage(m) {
@@ -152,20 +268,26 @@ async function onMessage(m) {
   await loadProfiles([m.author]);
   if (m.dm_id && !C.dms.some(d => d.id === m.dm_id)) await loadDms();
   if (roomKey() === k) {
-    if (!C.msgs.some(x => x.id === m.id)) { C.msgs.push(m); renderMsgs(true); }
-    if (st.tab === 'chat' && document.hasFocus()) { lastRead[k] = m.id; saveRead(); }
+    if (!C.msgs.some(x => x.id === m.id)) { insertMsg(m); if (m.poll) loadVotes([m.id]); }
+    if (st.tab === 'chat' && document.hasFocus()) markRead();
     else if (m.author !== C.me.id) C.unread.set(k, (C.unread.get(k) || 0) + 1);
   } else if (m.author !== C.me.id) { C.unread.set(k, (C.unread.get(k) || 0) + 1); if (m.channel_id && C.chanServer && !C.chanServer.has(m.channel_id)) computeUnread(); }
-  C.typing.delete(m.author);
+  C.typing.delete(m.author); renderTyping();
   if (m.author !== C.me.id) {
-    const mentioned = C.me && new RegExp('@' + C.me.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(m.body);
+    const mentioned = mentionsMe(m.body);
     if ((m.dm_id || mentioned) && (st.tab !== 'chat' || !document.hasFocus() || roomKey() !== k)) {
       ping();
       const a = prof(m.author);
-      try { const n = new Notification(a ? a.name : 'Nexo', { body: m.body || '📷 Imagen', silent: false }); n.onclick = () => { api.showWin && api.showWin(); setTab('chat'); openRoom(m.dm_id ? { type: 'dm', id: m.dm_id } : { type: 'channel', id: m.channel_id }); }; } catch {}
+      try { const n = new Notification(a ? a.name : 'Nexo', { body: m.body || (m.file ? '📎 ' + (m.file.kind === 'audio' ? 'Mensaje de voz' : m.file.name || 'Archivo') : m.poll ? '📊 Encuesta' : m.invite ? '✉️ Invitación' : '📷 Imagen'), silent: true }); n.onclick = () => { setTab('chat'); openRoom(m.dm_id ? { type: 'dm', id: m.dm_id } : { type: 'channel', id: m.channel_id }); }; } catch {}
     }
   }
-  badge(); renderSoft();
+  badge(); renderRail(); renderSide();
+}
+// Inserta en orden (si dos mandan a la vez, los dos quedan y en su lugar)
+function insertMsg(m) {
+  if (C.msgs.some(x => x.id === m.id)) return;
+  C.msgs.push(m); C.msgs.sort((a, b) => a.id - b.id);
+  renderMsgs(m.author === C.me.id);
 }
 function presence() {
   if (C.pres) sb.removeChannel(C.pres);
@@ -180,56 +302,69 @@ function presence() {
     C.typing.set(payload.id, { room: payload.room, until: Date.now() + 4000 }); renderTyping();
     setTimeout(renderTyping, 4100);
   });
-  C.pres.subscribe(async s => { if (s === 'SUBSCRIBED') await C.pres.track({ game: C.me.game || null, at: Date.now() }); });
+  C.pres.subscribe(async s => { if (s === 'SUBSCRIBED') await trackMe(); });
 }
-let lastGame = null;
+const trackMe = () => C.pres && C.pres.track({ game: C.me.game || null, voice: V.key ? (V.key.startsWith('vs:') ? V.key : 'dm') : null, sharing: !!V.screen, cam: !!V.cam, at: Date.now() });
+const liveOf = id => C.online.get(id) || {};
+const activity = p => { if (!p) return ''; const o = liveOf(p.id); if (o.sharing) return `<span class="act live">${vIc.screen}Compartiendo su pantalla</span>`; if (o.voice) return `<span class="act voice">${vIc.vol}En una llamada</span>`; if (p.game && C.online.has(p.id)) return `<span class="act game">${ic.pad}${esc(p.game)}</span>`; if (p.custom_status) return `<span class="act">${emoText(esc(p.custom_status))}</span>`; return ''; };
+let lastGame;
 async function trackGame() {
   let g = null; try { const p = await api.playingNow(); g = p && p[0] ? p[0].name : null; } catch {}
   if (g === lastGame) return; lastGame = g;
   await sb.from('profiles').update({ game: g, seen_at: new Date().toISOString() }).eq('id', C.me.id);
-  C.me.game = g; if (C.pres) C.pres.track({ game: g, at: Date.now() });
+  C.me.game = g; trackMe();
 }
 let typingSent = 0;
 function sendTyping() { if (!C.pres || !C.room || Date.now() - typingSent < 2500) return; typingSent = Date.now(); C.pres.send({ type: 'broadcast', event: 'typing', payload: { id: C.me.id, room: roomKey() } }); }
 
-/* ---------- Salas y mensajes ---------- */
+/* ---------- Salas ---------- */
 async function openView(v) {
   if (C.view.type === 'server' && C.view.id !== v.id) dropChan('vs:' + C.view.id);
-  C.view = v; C.room = null; C.msgs = [];
-  if (v.type === 'server') voiceChan('vs:' + v.id);
+  saveDraft();
+  C.view = v; C.room = null; C.msgs = []; C.ready = false; C.attach = [];
   if (v.type === 'server') {
-    await loadServer(v.id);
-    const last = localStorage.getItem('nexo-chat-last-' + v.id);
-    const ch = C.channels.find(c => c.id === last) || C.channels[0];
-    if (ch) return openRoom({ type: 'channel', id: ch.id });
+    if (!C.servers.some(s => s.id === v.id)) await loadServers();
+    voiceChan('vs:' + v.id);
+    // Se muestra al toque con lo que ya había, y se actualiza en segundo plano
+    const cached = C.cache.get(v.id);
+    if (cached) Object.assign(C, cached); else Object.assign(C, { channels: [], members: [], roles: [], mroles: [] });
+    const pick = d => { const last = localStorage.getItem('nexo-chat-last-' + v.id); return d.channels.find(c => c.id === last) || d.channels[0]; };
+    if (cached && pick(cached)) { openRoom({ type: 'channel', id: pick(cached).id }); loadServer(v.id).then(() => { if (C.view.id === v.id) { renderSide(); renderMembers(); } }); return; }
+    render();
+    const d = await loadServer(v.id);
+    if (C.view.id !== v.id) return;
+    const ch = pick(d); if (ch) return openRoom({ type: 'channel', id: ch.id });
   }
   render();
 }
 async function openRoom(r) {
   if (r.type === 'channel' && (C.view.type !== 'server' || !C.channels.some(c => c.id === r.id))) {
-    const sid = C.chanServer && C.chanServer.get(r.id); if (sid) { C.view = { type: 'server', id: sid }; await loadServer(sid); }
+    const sid = C.chanServer && C.chanServer.get(r.id);
+    if (sid) { C.view = { type: 'server', id: sid }; voiceChan('vs:' + sid); const c = C.cache.get(sid); if (c) Object.assign(C, c); else await loadServer(sid); }
   }
   if (r.type === 'dm') C.view = { type: 'home' };
-  C.room = r; C.msgs = []; C.noMore = false; C.reply = null; C.editing = null; C.ready = false;
+  saveDraft();
+  C.room = r; C.msgs = []; C.noMore = false; C.reply = null; C.editing = null; C.ready = false; C.attach = [];
   if (r.type === 'channel') localStorage.setItem('nexo-chat-last-' + C.view.id, r.id);
   render();
   const col = r.type === 'channel' ? 'channel_id' : 'dm_id';
   const { data } = await sb.from('messages').select('*').eq(col, r.id).order('id', { ascending: false }).limit(60);
-  if (roomKey() !== r.type + ':' + r.id) return;
+  if (roomKey() !== roomKey(r)) return;
   C.msgs = (data || []).reverse(); C.noMore = (data || []).length < 60; C.ready = true;
-  await loadProfiles(C.msgs.map(m => m.author)); await loadReacts(C.msgs.map(m => m.id));
-  if (C.msgs.length) { lastRead[roomKey()] = C.msgs[C.msgs.length - 1].id; saveRead(); }
-  C.unread.delete(roomKey()); badge();
-  renderMsgs(true); renderSide();
-  const box = $('#chInput'); if (box) box.focus();
+  await loadProfiles(C.msgs.map(m => m.author));
+  await Promise.all([loadReacts(C.msgs.map(m => m.id)), loadVotes(C.msgs.filter(m => m.poll).map(m => m.id))]);
+  if (roomKey() !== roomKey(r)) return;
+  renderMsgs(true); markRead();
+  const box = $('#chInput'); if (box && st.tab === 'chat') box.focus();
 }
 async function loadOlder() {
   if (C.loadingOld || C.noMore || !C.msgs.length) return; C.loadingOld = true;
-  const col = C.room.type === 'channel' ? 'channel_id' : 'dm_id';
+  const col = C.room.type === 'channel' ? 'channel_id' : 'dm_id', key = roomKey();
   const { data } = await sb.from('messages').select('*').eq(col, C.room.id).lt('id', C.msgs[0].id).order('id', { ascending: false }).limit(60);
+  if (key !== roomKey()) { C.loadingOld = false; return; }
   const list = $('#chMsgs'), before = list ? list.scrollHeight - list.scrollTop : 0;
   C.msgs = [...(data || []).reverse(), ...C.msgs]; C.noMore = (data || []).length < 60;
-  await loadProfiles(C.msgs.map(m => m.author)); await loadReacts((data || []).map(m => m.id));
+  await loadProfiles(C.msgs.map(m => m.author)); await loadReacts((data || []).map(m => m.id)); await loadVotes((data || []).filter(m => m.poll).map(m => m.id));
   renderMsgs(); if (list) list.scrollTop = list.scrollHeight - before; C.loadingOld = false;
 }
 async function loadReacts(ids) {
@@ -238,55 +373,24 @@ async function loadReacts(ids) {
   ids.forEach(id => C.reacts.set(id, []));
   (data || []).forEach(r => C.reacts.get(r.message_id).push(r));
 }
-async function send() {
-  const box = $('#chInput'); if (!box || !C.room) return;
-  const body = box.value.trim(); if (!body) return;
-  if (C.editing) {
-    const id = C.editing; C.editing = null; box.value = ''; autoGrow(box);
-    const { error } = await sb.from('messages').update({ body, edited_at: new Date().toISOString() }).eq('id', id);
-    if (error) toast('No se pudo editar', I.info); renderComposer(); return;
-  }
-  if (body.length > 2000) return toast('El mensaje es muy largo (máximo 2000 letras)', I.info);
-  box.value = ''; autoGrow(box);
-  const row = { body, reply_to: C.reply || null, [C.room.type === 'channel' ? 'channel_id' : 'dm_id']: C.room.id };
-  C.reply = null; renderComposer();
-  const { data, error } = await sb.from('messages').insert(row).select().single();
-  if (error) { toast('No se pudo mandar: ' + error.message, I.info); box.value = body; return; }
-  if (!C.msgs.some(x => x.id === data.id)) { C.msgs.push(data); renderMsgs(true); }
-}
-async function sendImage(file) {
-  if (!file || !C.room) return;
-  if (!/^image\/(png|jpe?g|gif|webp)$/.test(file.type)) return toast('Solo imágenes PNG, JPG, GIF o WEBP', I.info);
-  if (file.size > 8 * 1024 * 1024) return toast('La imagen pesa más de 8 MB', I.info);
-  toast('Subiendo imagen…', I.download);
-  const path = `${C.me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
-  const up = await sb.storage.from('chat').upload(path, file, { contentType: file.type });
-  if (up.error) return toast('No se pudo subir la imagen', I.info);
-  const url = sb.storage.from('chat').getPublicUrl(path).data.publicUrl;
-  const box = $('#chInput'), body = box ? box.value.trim() : ''; if (box) { box.value = ''; autoGrow(box); }
-  const { data, error } = await sb.from('messages').insert({ body, image: url, reply_to: C.reply || null, [C.room.type === 'channel' ? 'channel_id' : 'dm_id']: C.room.id }).select().single();
-  C.reply = null; renderComposer();
-  if (error) return toast('No se pudo mandar la imagen', I.info);
-  if (!C.msgs.some(x => x.id === data.id)) { C.msgs.push(data); renderMsgs(true); }
-}
-async function toggleReact(id, emoji) {
-  const mine = (C.reacts.get(id) || []).find(r => r.user_id === C.me.id && r.emoji === emoji);
-  if (mine) await sb.from('reactions').delete().match({ message_id: id, user_id: C.me.id, emoji });
-  else await sb.from('reactions').insert({ message_id: id, emoji });
-  await loadReacts([id]); renderMsgs();
+async function loadVotes(ids) {
+  if (!ids.length) return;
+  const { data } = await sb.from('votes').select('*').in('message_id', ids);
+  ids.forEach(id => C.votes.set(id, []));
+  (data || []).forEach(v => C.votes.get(v.message_id).push(v));
 }
 
 /* ---------- Pantalla ---------- */
 function render() {
   const v = $('#chatView'); if (!v) return;
   if (C.err === 'anon') return v.innerHTML = setupHTML('Falta prender las cuentas anónimas', 'En Supabase andá a <b>Authentication → Sign In / Providers</b>, prendé <b>Allow anonymous sign-ins</b> y tocá <b>Save changes</b>. Después volvé y probá de nuevo.');
-  if (C.err === 'sql') return v.innerHTML = setupHTML('Falta crear las tablas del chat', 'En Supabase andá a <b>SQL Editor → New query</b>, pegá el archivo <b>supabase/chat.sql</b> de Nexo y tocá <b>Run</b>. Después volvé y probá de nuevo.');
+  if (C.err === 'sql') return v.innerHTML = setupHTML('Falta actualizar la base del chat', 'En Supabase andá a <b>SQL Editor → New query</b>, pegá el archivo <b>supabase/chat2.sql</b> de Nexo y tocá <b>Run</b>. Después volvé y probá de nuevo.');
   if (C.err) return v.innerHTML = setupHTML('No se pudo conectar al chat', esc(C.err));
   if (!C.me) {
     const sug = (st.steamUser && st.steamUser.name) || '';
     v.innerHTML = `<div class="ch-welcome"><div class="ch-welcome-card">
       <div class="ch-welcome-art">${ic.users}</div>
-      <h2>Chat de Nexo</h2><p>Servidores con canales, mensajes privados y amigos, con todos los que usan Nexo. Ves a qué está jugando cada uno, mandás fotos y reaccionás a los mensajes.</p>
+      <h2>Chat de Nexo</h2><p>Servidores con canales, mensajes privados, llamadas y amigos. Ves a qué está jugando cada uno, mandás fotos, audios y archivos.</p>
       <label class="ch-field"><span>¿Cómo te llamás en el chat?</span><input id="chName" maxlength="32" value="${esc(sug)}" placeholder="Tu nombre" autocomplete="off"></label>
       <button class="btn btn-primary" id="chJoin">Entrar al chat</button>
       <small>No hace falta mail ni contraseña: tu cuenta queda guardada en este Nexo.</small></div></div>`;
@@ -298,62 +402,73 @@ function render() {
     <section class="ch-main" id="chMain"></section>
     <aside class="ch-members" id="chMembers"></aside>
   </div>`;
-  renderRail(); renderSide(); renderMain(); renderMembers(); renderMeBar();
+  paintBg(); renderRail(); renderSide(); renderMain(); renderMembers(); renderMeBar();
+}
+// El fondo toma el color del servidor o de la persona con la que hablás
+function paintBg() {
+  const v = $('#chatView'); if (!v) return;
+  const s = curServer(), d = C.room && C.room.type === 'dm' && C.dms.find(x => x.id === C.room.id), p = d && prof(d.other);
+  const h = s ? hue(s.id) : p ? hue(p.id) : 350;
+  v.style.setProperty('--rh', h);
+  v.style.setProperty('--rbanner', s && s.banner && /^https:/.test(s.banner) ? `url("${s.banner.replace(/"/g, '')}")` : 'none');
 }
 const setupHTML = (t, d) => `<div class="ch-welcome"><div class="ch-welcome-card"><div class="ch-welcome-art warn">${I.info}</div><h2>${t}</h2><p>${d}</p><button class="btn btn-primary" id="chRetry">Probar de nuevo</button></div></div>`;
 function renderSoft() { if (!$('#chRail')) return; renderRail(); renderSide(); renderMeBar(); renderMembers(); renderHeader(); renderTyping(); }
 function serverUnread(s) { return C.chanServer ? [...C.unread.keys()].some(k => k.startsWith('ch:') && C.chanServer.get(k.slice(3)) === s.id) : false; }
 function renderRail() {
   const el = $('#chRail'); if (!el) return;
-  const dmUnread = [...C.unread.entries()].filter(([k]) => k.startsWith('dm:')).reduce((a, [, n]) => a + n, 0);
+  const dmUnread = [...C.unread.entries()].filter(([k]) => k.startsWith('dm:')).reduce((a, [, n]) => a + n, 0) + C.friends.filter(f => !f.accepted && f.requested_by !== C.me.id).length;
   el.innerHTML = `<button class="ch-srv home ${C.view.type === 'home' ? 'on' : ''}" data-chhome title="Mensajes directos">${ic.home}${dmUnread ? `<i class="ch-pill">${dmUnread}</i>` : ''}</button><span class="ch-sep"></span>
-    ${C.servers.map(s => `<button class="ch-srv ${C.view.type === 'server' && C.view.id === s.id ? 'on' : ''} ${serverUnread(s) ? 'unread' : ''}" data-chsrv="${s.id}" title="${esc(s.name)}" style="--h:${hue(s.id)}">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : `<b>${esc(initials(s.name))}</b>`}</button>`).join('')}
+    ${C.servers.map(s => `<button class="ch-srv ${C.view.type === 'server' && C.view.id === s.id ? 'on' : ''} ${serverUnread(s) ? 'unread' : ''}" data-chsrv="${s.id}" title="${esc(s.name)}" style="--h:${hue(s.id)}">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : `<b>${esc(initials(s.name))}</b>`}${voicePeople('vs:' + s.id).length ? `<i class="ch-srv-voice">${vIc.vol}</i>` : ''}</button>`).join('')}
     <button class="ch-srv add" data-chnew title="Crear o unirte a un servidor">${ic.plus}</button>`;
 }
 function meCard() {
   const p = C.me;
-  return `<div class="ch-me"><button class="ch-me-who" data-chprofile title="Tu perfil">${avatar(p)}<div class="ch-me-t"><b>${esc(p.name)}</b><small>${p.game ? `${ic.pad}${esc(p.game)}` : `#${esc(p.tag)}`}</small></div></button><button class="ch-icon" data-vcmute></button><button class="ch-icon" data-vcdeaf></button><button class="ch-icon" data-chprofile title="Ajustes de tu perfil">${ic.gear}</button></div>`;
+  return `<div class="ch-me"><button class="ch-me-who" data-chmepop title="Tu perfil y estado">${avatar(p)}<div class="ch-me-t"><b>${esc(p.name)}</b><small>${p.game ? `${ic.pad}${esc(p.game)}` : p.custom_status ? emoText(esc(p.custom_status)) : STATUS[p.status || 'online'][0]}</small></div></button><button class="ch-icon" data-vcmute></button><button class="ch-icon" data-vcdeaf></button><button class="ch-icon" data-chsettings title="Ajustes de voz y del chat">${ic.gear}</button></div>`;
 }
 function renderSide() {
   const el = $('#chSide'); if (!el) return;
   if (C.view.type === 'home') {
     const req = C.friends.filter(f => !f.accepted && f.requested_by !== C.me.id);
-    const sent = C.friends.filter(f => !f.accepted && f.requested_by === C.me.id);
-    const fr = C.friends.filter(f => f.accepted);
     el.innerHTML = `<div class="ch-side-h"><b>Mensajes directos</b></div>
       <div class="ch-side-list">
         <button class="ch-row ${!C.room ? 'on' : ''}" data-chfriends>${ic.users}<span>Amigos</span>${req.length ? `<i class="ch-pill">${req.length}</i>` : ''}</button>
         <div class="ch-label">Conversaciones</div>
-        ${C.dms.length ? C.dms.map(d => { const p = prof(d.other), k = 'dm:' + d.id, n = C.unread.get(k); return `<button class="ch-row dm ${C.room && roomKey() === k ? 'on' : ''} ${n ? 'unread' : ''}" data-chdm="${d.id}">${avatar(p, 'sm')}<span><b>${esc(p ? p.name : '…')}</b>${p && p.game ? `<small>Jugando ${esc(p.game)}</small>` : ''}</span>${n ? `<i class="ch-pill">${n}</i>` : ''}</button>`; }).join('') : '<p class="ch-empty-s">Todavía no hablaste con nadie. Sumá un amigo con su código.</p>'}
+        ${C.dms.length ? C.dms.map(d => { const p = prof(d.other), k = 'dm:' + d.id, n = C.unread.get(k); return `<button class="ch-row dm ${roomKey() === k ? 'on' : ''} ${n ? 'unread' : ''}" data-chdm="${d.id}">${avatar(p, 'sm')}<span><b>${esc(p ? p.name : '…')}</b>${activity(p) ? `<small>${activity(p)}</small>` : ''}</span>${n ? `<i class="ch-pill">${n}</i>` : ''}</button>`; }).join('') : '<p class="ch-empty-s">Todavía no hablaste con nadie. Sumá un amigo con su código.</p>'}
       </div>${meCard()}`;
-    void sent; void fr;
     return;
   }
-  const s = C.servers.find(x => x.id === C.view.id); if (!s) return;
-  const admin = s.role === 'owner' || s.role === 'admin';
-  el.innerHTML = `<div class="ch-side-h srv"><b>${esc(s.name)}</b>${admin ? `<button class="ch-icon" data-chsrvset title="Ajustes del servidor">${ic.gear}</button>` : ''}<button class="ch-icon" data-chinvite title="Invitar gente">${ic.link}</button>${s.role !== 'owner' ? `<button class="ch-icon" data-chleave title="Salir del servidor">${ic.out}</button>` : ''}</div>
-    <div class="ch-side-list"><div class="ch-label">Canales de texto${admin ? `<button class="ch-icon xs" data-chnewch title="Crear canal">${ic.plus}</button>` : ''}</div>
-      ${C.channels.map(c => { const k = 'ch:' + c.id, n = C.unread.get(k); return `<button class="ch-row ch ${C.room && roomKey() === 'channel:' + c.id ? 'on' : ''} ${n ? 'unread' : ''}" data-chch="${c.id}">${ic.hash}<span>${esc(c.name)}</span>${admin && c.name !== 'general' ? `<i class="ch-del" data-chdelch="${c.id}" title="Borrar canal">${ic.x}</i>` : ''}</button>`; }).join('')}
-      <div class="ch-label">Voz</div>
+  const s = curServer(); if (!s) return;
+  const mch = can(P.CHANNELS), canSet = can(P.SERVER) || can(P.ROLES) || can(P.KICK) || can(P.BAN) || mch;
+  el.innerHTML = `<div class="ch-side-h srv ${s.banner ? 'has-banner' : ''}" ${s.banner ? `style="--sb:url('${esc(s.banner)}')"` : ''}><button class="ch-srvname" data-chsrvmenu><b>${esc(s.name)}</b>${ic.dn}</button></div>
+    <div class="ch-side-list">
+      ${can(P.INVITE) ? `<button class="ch-row invite" data-chinvite>${ic.addf}<span>Invitar gente</span></button>` : ''}
+      <div class="ch-label">Canales de texto${mch ? `<button class="ch-icon xs" data-chnewch title="Crear canal">${ic.plus}</button>` : ''}</div>
+      ${C.channels.length ? C.channels.map(c => { const k = 'ch:' + c.id, n = C.unread.get(k); return `<button class="ch-row ch ${roomKey() === k ? 'on' : ''} ${n ? 'unread' : ''}" data-chch="${c.id}">${ic.hash}<span>${esc(c.name)}</span>${c.slowmode ? `<i class="ch-slow" title="Modo lento: ${c.slowmode} s">${ic.clock}</i>` : ''}${mch ? `<i class="ch-del" data-chedch="${c.id}" title="Editar canal">${ic.gear}</i>` : ''}</button>`; }).join('') : '<div class="ch-skel"><i></i><i></i><i></i></div>'}
+      ${can(P.VOICE) ? `<div class="ch-label">Voz</div>
       <button class="ch-row voice ${V.key === 'vs:' + s.id ? 'on' : ''}" data-chvoice="${s.id}">${vIc.vol}<span>Sala de voz</span></button>
-      <div class="ch-vlist">${voicePeople('vs:' + s.id).map(p => `<div class="ch-vp" data-vuser="${p.id}">${avatar(p, 'xs')}<span>${esc(p.name)}</span></div>`).join('')}</div>
+      <div class="ch-vlist">${voicePeople('vs:' + s.id).map(p => `<button class="ch-vp" data-vuser="${p.id}" data-chuser="${p.id}">${avatar(p, 'xs')}<span>${esc(p.name)}</span>${vBadges(p.id)}</button>`).join('')}</div>` : ''}
     </div>${meCard()}`;
+  void canSet;
 }
 const roomTitle = () => {
   if (!C.room) return C.view.type === 'home' ? { icon: ic.users, name: 'Amigos', sub: '' } : { icon: ic.hash, name: '', sub: '' };
   if (C.room.type === 'channel') { const c = C.channels.find(x => x.id === C.room.id); return { icon: ic.hash, name: c ? c.name : '', sub: c && c.topic ? c.topic : '' }; }
   const d = C.dms.find(x => x.id === C.room.id), p = d && prof(d.other);
-  return { icon: avatar(p, 'xs'), name: p ? p.name : '', sub: p ? (p.game ? 'Jugando ' + p.game : C.online.has(p.id) ? 'En línea' : 'Desconectado') : '' };
+  return { icon: avatar(p, 'xs'), name: p ? p.name : '', sub: p ? (p.game && C.online.has(p.id) ? 'Jugando ' + p.game : p.custom_status || (C.online.has(p.id) ? STATUS[p.status || 'online'][0] : 'Desconectado')) : '', uid: p && p.id };
 };
 function renderHeader() {
   const h = $('#chHead'); if (!h) return; const t = roomTitle();
   const inCall = C.room && C.room.type === 'dm' && V.key === 'vd:' + C.room.id;
-  h.innerHTML = `<span class="ch-head-i">${t.icon}</span><b>${esc(t.name)}</b>${t.sub ? `<span class="ch-head-sub">${esc(t.sub)}</span>` : ''}${C.room && C.room.type === 'dm' ? `<div class="ch-head-act">${inCall ? '<span class="ch-live">En llamada</span>' : `<button class="ch-icon" data-chcall="${C.room.id}" title="Llamar">${vIc.phone}</button>`}</div>` : ''}`;
+  h.innerHTML = `<span class="ch-head-i">${t.icon}</span><b ${t.uid ? `class="ch-head-who" data-chuser="${t.uid}"` : ''}>${esc(t.name)}</b>${t.sub ? `<span class="ch-head-sub">${emoText(esc(t.sub))}</span>` : ''}
+    <div class="ch-head-act">${C.room && C.room.type === 'dm' ? (inCall ? '<span class="ch-live">En llamada</span>' : `<button class="ch-icon" data-chcall="${C.room.id}" title="Llamar">${vIc.phone}</button><button class="ch-icon" data-chcall="${C.room.id}" data-cam="1" title="Videollamada">${vIc.cam}</button>`) : ''}
+    ${C.room ? `<button class="ch-icon" data-chsched title="Mensajes programados">${ic.clock}</button>` : ''}</div>`;
 }
 function renderMain() {
   const el = $('#chMain'); if (!el) return;
+  paintBg();
   if (!C.room && C.view.type === 'home') { el.innerHTML = `<header class="ch-head" id="chHead"></header>${friendsHTML()}`; renderHeader(); return; }
-  if (!C.room) { el.innerHTML = `<header class="ch-head" id="chHead"></header><div class="ch-empty"><h3>Este servidor no tiene canales</h3></div>`; renderHeader(); return; }
+  if (!C.room) { el.innerHTML = `<header class="ch-head" id="chHead"></header><div class="ch-empty">${C.channels.length || !C.ready ? '<div class="ch-loading"><i></i><i></i><i></i></div>' : '<h3>Este servidor no tiene canales</h3>'}</div>`; renderHeader(); return; }
   el.innerHTML = `<header class="ch-head" id="chHead"></header>
     <div class="ch-msgs" id="chMsgs"><div class="ch-loading"><i></i><i></i><i></i></div></div>
     <div class="ch-typing" id="chTyping"></div>
@@ -366,15 +481,54 @@ function friendsHTML() {
   const req = C.friends.filter(f => !f.accepted && f.requested_by !== C.me.id);
   const sent = C.friends.filter(f => !f.accepted && f.requested_by === C.me.id);
   const fr = C.friends.filter(f => f.accepted).sort((a, b) => (C.online.has(b.other) - C.online.has(a.other)));
-  const row = (f, acts) => { const p = prof(f.other); return `<div class="ch-friend">${avatar(p)}<div><b>${esc(p ? p.name : '…')}<small>#${esc(p ? p.tag : '')}</small></b><span>${p && p.game ? `${ic.pad}Jugando ${esc(p.game)}` : C.online.has(f.other) ? 'En línea' : 'Desconectado'}</span></div>${acts}</div>`; };
-  return `<div class="ch-friends">
-    <div class="ch-add"><div><h3>Agregar amigo</h3><p>Pedile su código y escribilo acá. El tuyo es <button class="ch-code" data-chcopy="${esc(C.me.tag)}">${esc(C.me.tag)}${ic.link}</button></p></div>
-      <form id="chAddF"><input id="chAddTag" maxlength="8" placeholder="Código de tu amigo (ej. 1234ab)" autocomplete="off"><button class="btn btn-primary">Mandar solicitud</button></form></div>
-    ${req.length ? `<div class="ch-label">Te quieren agregar · ${req.length}</div>${req.map(f => row(f, `<button class="btn btn-primary sm" data-chaccept="${f.other}">Aceptar</button><button class="btn btn-plain sm" data-chdecline="${f.other}">Rechazar</button>`)).join('')}` : ''}
-    <div class="ch-label">Amigos · ${fr.length}</div>
-    ${fr.length ? fr.map(f => row(f, `<button class="btn btn-plain sm" data-chmsg="${f.other}">Mensaje</button><button class="ch-icon" data-chunfriend="${f.other}" title="Sacar de amigos">${ic.x}</button>`)).join('') : '<p class="ch-empty-s">Todavía no tenés amigos en el chat. Pasales tu código.</p>'}
-    ${sent.length ? `<div class="ch-label">Solicitudes enviadas · ${sent.length}</div>${sent.map(f => row(f, `<button class="btn btn-plain sm" data-chdecline="${f.other}">Cancelar</button>`)).join('')}` : ''}
+  const online = fr.filter(f => C.online.has(f.other) && (prof(f.other) || {}).status !== 'invisible');
+  const tab = C.homeTab;
+  const list = tab === 'online' ? online : tab === 'all' ? fr : tab === 'pending' ? [...req, ...sent] : [];
+  const row = f => { const p = prof(f.other); const pending = !f.accepted; const mine = f.requested_by === C.me.id;
+    return `<div class="ch-friend" data-chuser="${f.other}">${avatar(p)}<div><b>${esc(p ? p.name : '…')}<small>#${esc(p ? p.tag : '')}</small></b><span>${pending ? (mine ? 'Solicitud enviada' : 'Te quiere agregar') : activity(p) || (C.online.has(f.other) ? STATUS[(p && p.status) || 'online'][0] : 'Desconectado')}</span></div>
+    ${pending ? (mine ? `<button class="ch-icon round" data-chdecline="${f.other}" title="Cancelar">${ic.x}</button>` : `<button class="ch-icon round ok" data-chaccept="${f.other}" title="Aceptar">✓</button><button class="ch-icon round" data-chdecline="${f.other}" title="Rechazar">${ic.x}</button>`)
+      : `<button class="ch-icon round" data-chmsg="${f.other}" title="Mensaje">${ic.mail}</button><button class="ch-icon round" data-chfriendmenu="${f.other}" title="Más">${ic.dots}</button>`}</div>`; };
+  return `<div class="ch-ftabs"><button class="${tab === 'online' ? 'on' : ''}" data-hometab="online">En línea</button><button class="${tab === 'all' ? 'on' : ''}" data-hometab="all">Todos</button><button class="${tab === 'pending' ? 'on' : ''}" data-hometab="pending">Pendientes${req.length ? `<i class="ch-pill">${req.length}</i>` : ''}</button><button class="add ${tab === 'add' ? 'on' : ''}" data-hometab="add">Agregar amigo</button></div>
+  <div class="ch-friends">
+    ${tab === 'add' ? `<div class="ch-add"><div><h3>Agregar amigo</h3><p>Pedile su código y escribilo acá. El tuyo es <button class="ch-code" data-chcopy="${esc(C.me.tag)}">${esc(C.me.tag)}${ic.copy}</button></p></div>
+      <form id="chAddF"><input id="chAddTag" maxlength="8" placeholder="Código de tu amigo (ej. 1234ab)" autocomplete="off"><button class="btn btn-primary">Mandar solicitud</button></form></div>` : `
+    <div class="ch-label">${{ online: 'En línea', all: 'Todos tus amigos', pending: 'Pendientes' }[tab]} · ${list.length}</div>
+    ${list.length ? list.map(row).join('') : `<div class="ch-fempty">${ic.users}<p>${tab === 'pending' ? 'No hay solicitudes pendientes.' : tab === 'online' ? 'Ninguno de tus amigos está conectado ahora.' : 'Todavía no tenés amigos en el chat. Pasales tu código.'}</p></div>`}`}
   </div>`;
+}
+function fileHTML(m) {
+  const f = m.file; if (!f || !f.url) return '';
+  if (f.kind === 'image' || f.kind === 'gif') return `<img class="ch-img ${f.kind}" src="${esc(f.url)}" alt="" data-chzoom loading="lazy">`;
+  if (f.kind === 'video') return `<video class="ch-video" src="${esc(f.url)}" controls preload="metadata"></video>`;
+  if (f.kind === 'audio') {
+    const w = Array.isArray(f.wave) && f.wave.length ? f.wave : Array.from({ length: 40 }, (_, i) => .3 + .5 * Math.abs(Math.sin(i * 1.7)));
+    return `<div class="ch-voice" data-voice="${m.id}" data-src="${esc(f.url)}"><button class="ch-vplay" data-vplay>${ic.play}</button><div class="ch-wave">${w.map(v => `<i style="height:${Math.round(12 + v * 88)}%"></i>`).join('')}</div><span class="ch-vdur">${fmtDur(f.dur || 0)}</span></div>`;
+  }
+  return `<div class="ch-filecard"><span class="ch-fileic">${ic.file}</span><div><a href="${esc(f.url)}" target="_blank" rel="noreferrer">${esc(f.name || 'archivo')}</a><small>${fmtSize(f.size || 0)}</small></div><a class="ch-icon" href="${esc(f.url)}" target="_blank" rel="noreferrer" title="Descargar">${ic.down}</a></div>`;
+}
+function pollHTML(m) {
+  const p = m.poll; if (!p || !Array.isArray(p.options)) return '';
+  const votes = C.votes.get(m.id) || [], voters = new Set(votes.map(v => v.user_id)).size;
+  const ended = p.ends && new Date(p.ends) < Date.now();
+  return `<div class="ch-poll"><b class="ch-poll-q">${emoText(esc(p.q))}</b><small>${p.multi ? 'Podés elegir varias' : 'Elegí una'}</small>
+    ${p.options.map((o, i) => { const n = votes.filter(v => v.option === i).length, mine = votes.some(v => v.option === i && v.user_id === C.me.id), pct = voters ? Math.round(n / voters * 100) : 0;
+      return `<button class="ch-poll-o ${mine ? 'mine' : ''}" data-vote="${m.id}" data-o="${i}" ${ended ? 'disabled' : ''}><i style="width:${pct}%"></i><span class="ch-poll-c">${mine ? '✓' : ''}</span><span>${emoText(esc(o))}</span><em>${voters ? pct + '%' : ''}</em></button>`; }).join('')}
+    <small class="ch-poll-f">${voters} ${voters === 1 ? 'voto' : 'votos'} · ${ended ? 'Terminó' : p.ends ? 'Termina en ' + untilText(p.ends) : 'Sin fecha de cierre'}</small></div>`;
+}
+function inviteHTML(m) {
+  const info = C.invites.get(m.invite);
+  if (!info) { fetchInvite(m.invite); return `<div class="ch-inv loading"><span class="ch-inv-ic"></span><div><small>Invitación a un servidor</small><b>Cargando…</b></div></div>`; }
+  if (info === 'none') return `<div class="ch-inv off"><span class="ch-inv-ic">${ic.ban}</span><div><small>Invitación</small><b>Esta invitación ya no existe</b></div></div>`;
+  const ok = info.valid && !info.joined;
+  return `<div class="ch-inv" style="--h:${hue(info.server)}">${info.banner ? `<div class="ch-inv-bn" style="background-image:url('${esc(info.banner)}')"></div>` : '<div class="ch-inv-bn"></div>'}
+    <div class="ch-inv-b"><span class="ch-inv-ic">${info.icon ? `<img src="${esc(info.icon)}" alt="">` : `<b>${esc(initials(info.name))}</b>`}</span><div><small>${m.author === C.me.id ? 'Mandaste una invitación' : 'Te invitaron a un servidor'}</small><b>${esc(info.name)}</b><span><i class="dotg"></i>${info.members} ${info.members === 1 ? 'miembro' : 'miembros'}${info.expires_at && info.valid ? ` · vence en ${untilText(info.expires_at)}` : ''}</span></div>
+    <button class="btn ${ok ? 'btn-primary' : 'btn-plain'} sm" ${ok ? `data-chjoininv="${esc(info.code)}"` : info.joined ? `data-chsrv="${info.server}"` : 'disabled'}>${info.joined ? 'Ir al servidor' : info.valid ? 'Unirme' : 'Venció'}</button></div></div>`;
+}
+const invFetching = new Set();
+async function fetchInvite(code) {
+  if (invFetching.has(code)) return; invFetching.add(code);
+  const { data } = await sb.rpc('invite_info', { p_code: code });
+  C.invites.set(code, data || 'none'); invFetching.delete(code); renderMsgs();
 }
 function msgHTML(m, prev) {
   const a = prof(m.author) || { id: m.author, name: '…' };
@@ -383,24 +537,26 @@ function msgHTML(m, prev) {
   reps.forEach(r => (byEmoji[r.emoji] = byEmoji[r.emoji] || []).push(r.user_id));
   const rep = m.reply_to && C.msgs.find(x => x.id === m.reply_to), ra = rep && prof(rep.author);
   const mine = m.author === C.me.id;
-  const srv = C.view.type === 'server' && C.servers.find(s => s.id === C.view.id);
-  const canDel = mine || (srv && (srv.role === 'owner' || srv.role === 'admin'));
-  const mention = C.me && new RegExp('@' + C.me.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(m.body);
-  return `<div class="ch-msg ${group ? 'grouped' : ''} ${mention ? 'mentioned' : ''}" data-mid="${m.id}">
-    ${m.reply_to ? `<div class="ch-reply-ref" data-chjump="${m.reply_to}">${ic.reply}${rep ? `${avatar(ra, 'xxs')}<b>${esc(ra ? ra.name : '')}</b><span>${esc((rep.body || '📷 Imagen').slice(0, 90))}</span>` : '<span>Mensaje anterior</span>'}</div>` : ''}
+  const canDel = mine || (C.room.type === 'channel' && can(P.MSGS));
+  const role = C.view.type === 'server' ? rolesOf(a.id)[0] : null;
+  return `<div class="ch-msg ${group ? 'grouped' : ''} ${mentionsMe(m.body) && !mine ? 'mentioned' : ''}" data-mid="${m.id}">
+    ${m.reply_to ? `<div class="ch-reply-ref" data-chjump="${m.reply_to}">${ic.reply}${rep ? `${avatar(ra, 'xxs')}<b ${nameColor(rep.author)}>${esc(ra ? ra.name : '')}</b><span>${esc((rep.body || (rep.file ? '📎 Archivo' : '📷 Imagen')).slice(0, 90))}</span>` : '<span>Mensaje anterior</span>'}</div>` : ''}
     ${group ? `<span class="ch-time-s">${new Date(m.created_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>` : avatar(a, 'msg')}
     <div class="ch-msg-b">
-      ${group ? '' : `<div class="ch-msg-h"><b style="--h:${hue(a.id)}">${esc(a.name)}</b>${a.game ? `<span class="ch-game">${ic.pad}${esc(a.game)}</span>` : ''}<time>${timeOf(m.created_at)}</time></div>`}
+      ${group ? '' : `<div class="ch-msg-h"><b class="ch-author" style="--h:${hue(a.id)}" ${nameColor(a.id)} data-chuser="${a.id}">${esc(a.name)}</b>${role ? `<span class="ch-rtag" style="--rc:${esc(role.color || '#888')}">${esc(role.name)}</span>` : ''}${a.game ? `<span class="ch-game">${ic.pad}${esc(a.game)}</span>` : ''}<time>${timeOf(m.created_at)}</time></div>`}
       ${m.body ? `<div class="ch-text ${onlyEmoji(m.body) ? 'jumbo' : ''}">${fmtBody(m.body)}${m.edited_at ? '<small class="ch-edited">(editado)</small>' : ''}</div>` : ''}
       ${m.image ? `<img class="ch-img" src="${esc(m.image)}" alt="" data-chzoom loading="lazy">` : ''}
-      ${Object.keys(byEmoji).length ? `<div class="ch-reacts">${Object.entries(byEmoji).map(([e, us]) => `<button class="ch-react ${us.includes(C.me.id) ? 'mine' : ''}" data-chreact="${m.id}" data-e="${esc(e)}" title="${esc(us.map(u => (prof(u) || {}).name || '').join(', '))}">${e}<b>${us.length}</b></button>`).join('')}<button class="ch-react add" data-chpick="${m.id}">${ic.smile}</button></div>` : ''}
+      ${fileHTML(m)}${pollHTML(m)}${m.invite ? inviteHTML(m) : ''}
+      ${Object.keys(byEmoji).length ? `<div class="ch-reacts">${Object.entries(byEmoji).map(([e, us]) => `<button class="ch-react ${us.includes(C.me.id) ? 'mine' : ''}" data-chreact="${m.id}" data-e="${esc(e)}" title="${esc(us.map(u => (prof(u) || {}).name || '').join(', '))}">${emoImg(e)}<b>${us.length}</b></button>`).join('')}<button class="ch-react add" data-chpick="${m.id}">${ic.smile}</button></div>` : ''}
     </div>
-    <div class="ch-tools">${QUICK.slice(0, 4).map(e => `<button data-chreact="${m.id}" data-e="${e}">${e}</button>`).join('')}<button data-chpick="${m.id}" title="Más reacciones">${ic.smile}</button><button data-chreply="${m.id}" title="Responder">${ic.reply}</button>${mine && m.body ? `<button data-chedit="${m.id}" title="Editar">${ic.edit}</button>` : ''}${canDel ? `<button class="danger" data-chdelete="${m.id}" title="Borrar">${ic.trash}</button>` : ''}</div>
+    <div class="ch-tools">${QUICK.slice(0, 4).map(e => `<button data-chreact="${m.id}" data-e="${e}">${emoImg(e)}</button>`).join('')}<button data-chpick="${m.id}" title="Más reacciones">${ic.smile}</button><button data-chreply="${m.id}" title="Responder">${ic.reply}</button>${mine && m.body ? `<button data-chedit="${m.id}" title="Editar">${ic.edit}</button>` : ''}${canDel ? `<button class="danger" data-chdelete="${m.id}" title="Borrar (Shift para no preguntar)">${ic.trash}</button>` : ''}</div>
   </div>`;
 }
 function renderMsgs(toBottom) {
-  const list = $('#chMsgs'); if (!list) return;
+  const list = $('#chMsgs'); if (!list || !C.room) return;
   const near = list.scrollHeight - list.scrollTop - list.clientHeight < 160;
+  const playing = list.querySelector('.ch-voice.playing'); // no cortar un audio que suena
+  if (playing && !toBottom) return;
   const t = roomTitle();
   let html = C.noMore ? `<div class="ch-start"><span class="ch-start-i">${t.icon}</span><h2>${C.room.type === 'channel' ? 'Bienvenido a #' + esc(t.name) : esc(t.name)}</h2><p>${C.room.type === 'channel' ? 'Este es el principio del canal.' : 'Este es el principio de tu conversación con ' + esc(t.name) + '.'}</p></div>` : '';
   let lastDay = '';
@@ -412,157 +568,654 @@ function renderMsgs(toBottom) {
   if (!C.msgs.length && !C.noMore) html = '';
   list.innerHTML = html;
   if (toBottom || near) list.scrollTop = list.scrollHeight;
-  list.querySelectorAll('img.ch-img').forEach(im => im.addEventListener('load', () => { if (toBottom || near) list.scrollTop = list.scrollHeight; }, { once: true }));
+  list.querySelectorAll('img.ch-img, video.ch-video').forEach(im => im.addEventListener(im.tagName === 'VIDEO' ? 'loadedmetadata' : 'load', () => { if (toBottom || near) list.scrollTop = list.scrollHeight; }, { once: true }));
 }
 function renderTyping() {
   const el = $('#chTyping'); if (!el) return;
   const who = [...C.typing.entries()].filter(([, v]) => v.room === roomKey() && v.until > Date.now()).map(([id]) => (prof(id) || {}).name).filter(Boolean);
   el.innerHTML = who.length ? `<span class="ch-dots"><i></i><i></i><i></i></span><b>${esc(who.slice(0, 3).join(', '))}</b> ${who.length > 1 ? 'están' : 'está'} escribiendo…` : '';
 }
+/* ---------- Barra para escribir ---------- */
+// El cuadro de texto se arma una sola vez por sala: así no pierde el foco ni lo que estabas escribiendo
+function saveDraft() { const b = $('#chInput'); if (b && C.room) C.drafts[roomKey()] = b.value; }
 function renderComposer() {
-  const el = $('#chCompose'); if (!el) return;
-  const prev = $('#chInput'), keep = prev ? prev.value : '';
-  const rep = C.reply && C.msgs.find(m => m.id === C.reply), ra = rep && prof(rep.author);
+  const el = $('#chCompose'); if (!el || !C.room) return;
   const t = roomTitle();
-  el.innerHTML = `${rep ? `<div class="ch-replying">${ic.reply}Respondiendo a <b>${esc(ra ? ra.name : '')}</b><button class="ch-icon xs" data-chnoreply>${ic.x}</button></div>` : ''}
-    ${C.editing ? `<div class="ch-replying">${ic.edit}Editando mensaje · Enter para guardar, Esc para cancelar<button class="ch-icon xs" data-chnoedit>${ic.x}</button></div>` : ''}
-    <div class="ch-box"><button class="ch-icon ch-plus" data-chplus title="Subir">${ic.plus}</button>
-      <textarea id="chInput" rows="1" maxlength="2000" placeholder="${C.room.type === 'channel' ? 'Mensaje en #' + esc(t.name) : 'Mensaje para ' + esc(t.name)}"></textarea>
-      <button class="ch-icon" data-chemoji title="Emojis">${ic.smile}</button><button class="ch-send" data-chsend title="Mandar">${ic.send}</button></div>
-    <input type="file" id="chFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>`;
-  const box = $('#chInput'); box.value = keep; autoGrow(box);
-  box.addEventListener('input', () => { autoGrow(box); sendTyping(); mentionAC(box); });
+  const canSend = C.room.type === 'dm' || can(P.SEND);
+  el.innerHTML = `<div id="chBars"></div><div id="chTray" class="ch-tray"></div>
+    <div class="ch-box ${canSend ? '' : 'locked'}"><button class="ch-icon ch-plus" data-chplus title="Subir, encuestas y más" ${canSend ? '' : 'disabled'}>${ic.plus}</button>
+      <textarea id="chInput" rows="1" maxlength="2000" ${canSend ? '' : 'disabled'} placeholder="${canSend ? (C.room.type === 'channel' ? 'Mensaje en #' + esc(t.name) : 'Mensaje para @' + esc(t.name)) : 'No tenés permiso para escribir en este canal'}"></textarea>
+      <button class="ch-icon" data-chgif title="GIFs" ${canSend ? '' : 'disabled'}>${ic.gif}</button><button class="ch-icon" data-chemoji title="Emojis">${ic.smile}</button>
+      <button class="ch-icon ch-rec" data-chrec title="Mandar un audio" ${canSend ? '' : 'disabled'}>${ic.mic}</button><button class="ch-send" data-chsend title="Mandar (Enter)">${ic.send}</button></div>
+    <input type="file" id="chFile" multiple hidden>`;
+  const box = $('#chInput'); box.value = C.drafts[roomKey()] || ''; autoGrow(box);
+  box.addEventListener('input', () => { autoGrow(box); C.drafts[roomKey()] = box.value; if (box.value) sendTyping(); mentionAC(box); });
   box.addEventListener('click', () => mentionAC(box));
   box.addEventListener('keydown', e => {
     if (acKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-    else if (e.key === 'Escape') { if (C.editing) { C.editing = null; box.value = ''; renderComposer(); } else if (C.reply) { C.reply = null; renderComposer(); } }
-    else if (e.key === 'ArrowUp' && !box.value) { const m = [...C.msgs].reverse().find(x => x.author === C.me.id && x.body); if (m) { e.preventDefault(); C.editing = m.id; renderComposer(); const b = $('#chInput'); b.value = m.body; autoGrow(b); b.focus(); } }
+    else if (e.key === 'Escape') { if (C.editing) { C.editing = null; box.value = C.drafts[roomKey()] = ''; updateBars(); } else if (C.reply) { C.reply = null; updateBars(); } else if (C.attach.length) { C.attach = []; renderTray(); } }
+    else if (e.key === 'ArrowUp' && !box.value) { const m = [...C.msgs].reverse().find(x => x.author === C.me.id && x.body); if (m) { e.preventDefault(); startEdit(m); } }
   });
-  box.addEventListener('paste', e => { const f = [...(e.clipboardData && e.clipboardData.files || [])].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); sendImage(f); } });
-  $('#chFile').addEventListener('change', e => { sendImage(e.target.files[0]); e.target.value = ''; });
+  box.addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); addAttach(fs); } });
+  $('#chFile').addEventListener('change', e => { addAttach([...e.target.files]); e.target.value = ''; });
+  updateBars(); renderTray();
 }
+function updateBars() {
+  const el = $('#chBars'); if (!el) return;
+  const rep = C.reply && C.msgs.find(m => m.id === C.reply), ra = rep && prof(rep.author);
+  el.innerHTML = `${rep ? `<div class="ch-replying">${ic.reply}Respondiendo a <b>${esc(ra ? ra.name : '')}</b><button class="ch-icon xs" data-chnoreply>${ic.x}</button></div>` : ''}
+    ${C.editing ? `<div class="ch-replying">${ic.edit}Editando mensaje · Enter para guardar, Esc para cancelar<button class="ch-icon xs" data-chnoedit>${ic.x}</button></div>` : ''}`;
+  const box = $('#chCompose .ch-box'); if (box) box.classList.toggle('flat', !!(rep || C.editing || C.attach.length));
+}
+function startEdit(m) { C.editing = m.id; C.reply = null; updateBars(); const b = $('#chInput'); b.value = m.body; autoGrow(b); b.focus(); }
 const autoGrow = b => { b.style.height = 'auto'; b.style.height = Math.min(200, b.scrollHeight) + 'px'; };
+// Adjuntos: quedan en una bandeja y se mandan con Enter
+const kindOf = f => /^image\/gif$/.test(f.type) ? 'image' : /^image\//.test(f.type) ? 'image' : /^audio\//.test(f.type) ? 'audio' : /^video\//.test(f.type) ? 'video' : 'file';
+function addAttach(files) {
+  if (C.room.type === 'channel' && !can(P.FILES)) return say('No tenés permiso para mandar archivos acá', I.info);
+  for (const f of files) {
+    if (C.attach.length >= 5) { say('Podés mandar hasta 5 archivos juntos', I.info); break; }
+    if (f.size > 25 * 1024 * 1024) { say(`"${f.name}" pesa más de 25 MB`, I.info); continue; }
+    C.attach.push({ file: f, kind: kindOf(f), url: /^image\//.test(f.type) ? URL.createObjectURL(f) : null, spoiler: false });
+  }
+  renderTray(); const b = $('#chInput'); if (b) b.focus();
+}
+function renderTray() {
+  const el = $('#chTray'); if (!el) return;
+  el.innerHTML = C.attach.map((a, i) => `<div class="ch-att">${a.url ? `<img src="${a.url}" alt="">` : `<span class="ch-att-ic">${a.kind === 'audio' ? ic.mic : ic.file}</span>`}<small>${esc(a.file.name || 'archivo')}</small><button class="ch-icon xs" data-unattach="${i}" title="Sacar">${ic.trash}</button></div>`).join('');
+  el.classList.toggle('on', !!C.attach.length); updateBars();
+}
 function renderMembers() {
   const el = $('#chMembers'); if (!el) return;
   let ids = [];
   if (C.view.type === 'server') ids = C.members.map(m => m.user_id);
-  else if (C.room && C.room.type === 'dm') { const d = C.dms.find(x => x.id === C.room.id); ids = d ? [C.me.id, d.other] : []; }
+  else if (C.room && C.room.type === 'dm') { const d = C.dms.find(x => x.id === C.room.id); return renderDmSide(el, d && prof(d.other)); }
   else ids = C.friends.filter(f => f.accepted).map(f => f.other);
-  const role = id => (C.members.find(m => m.user_id === id) || {}).role;
-  const on = ids.filter(id => C.online.has(id) && (prof(id) || {}).status !== 'invisible'), off = ids.filter(id => !on.includes(id));
-  const playing = ids.map(prof).filter(p => p && p.game && on.includes(p.id));
-  const row = id => { const p = prof(id); if (!p) return ''; return `<button class="ch-mem ${on.includes(id) ? '' : 'away'}" data-chuser="${id}">${avatar(p, 'sm')}<span><b>${esc(p.name)}${role(id) === 'owner' ? '<i class="ch-crown" title="Dueño">👑</i>' : role(id) === 'admin' ? '<i class="ch-mod" title="Admin">🛡️</i>' : ''}</b>${p.game ? `<small>${ic.pad}${esc(p.game)}</small>` : ''}</span></button>`; };
+  const s = curServer();
+  const isOn = id => C.online.has(id) && (prof(id) || {}).status !== 'invisible';
+  const on = ids.filter(isOn), off = ids.filter(id => !isOn(id));
+  const playing = ids.map(prof).filter(p => p && p.game && isOn(p.id));
+  const row = id => { const p = prof(id); if (!p) return ''; return `<button class="ch-mem ${isOn(id) ? '' : 'away'}" data-chuser="${id}">${avatar(p, 'sm')}<span><b ${nameColor(id)}>${esc(p.name)}${s && s.owner === id ? '<i class="ch-crown" title="Dueño del servidor">👑</i>' : ''}</b>${activity(p) ? `<small>${activity(p)}</small>` : ''}</span></button>`; };
+  // Agrupados por el rango más alto que se muestra aparte (como en Discord)
+  let groups = '';
+  if (C.view.type === 'server') {
+    const left = new Set(on);
+    for (const r of C.roles.filter(r => r.hoist)) {
+      const inR = [...left].filter(id => (rolesOf(id).find(x => x.hoist) || {}).id === r.id);
+      if (!inR.length) continue; inR.forEach(id => left.delete(id));
+      groups += `<div class="ch-label" style="color:${esc(r.color || '')}">${esc(r.name)} · ${inR.length}</div>${inR.map(row).join('')}`;
+    }
+    groups += left.size ? `<div class="ch-label">En línea · ${left.size}</div>${[...left].map(row).join('')}` : '';
+  } else groups = `<div class="ch-label">En línea · ${on.length}</div>${on.map(row).join('')}`;
   el.innerHTML = `${playing.length ? `<div class="ch-now"><div class="ch-label">Jugando ahora</div>${playing.slice(0, 3).map(p => `<div class="ch-now-c">${avatar(p, 'sm')}<div><b>${esc(p.name)}</b><span>${esc(p.game)}</span></div></div>`).join('')}</div>` : ''}
-    <div class="ch-label">En línea · ${on.length}</div>${on.map(row).join('')}
-    ${off.length ? `<div class="ch-label">Desconectados · ${off.length}</div>${off.map(row).join('')}` : ''}`;
+    ${groups}${off.length ? `<div class="ch-label">Desconectados · ${off.length}</div>${off.map(row).join('')}` : ''}`;
+}
+// En un privado, a la derecha va el perfil de la otra persona
+function renderDmSide(el, p) {
+  if (!p) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="ch-dmside">${profileCardHTML(p, true)}</div>`;
+  loadMutuals(p.id).then(() => { const x = el.querySelector('.ch-dmside'); if (x && C.room && C.room.type === 'dm') x.innerHTML = profileCardHTML(p, true); });
+}
+
+/* ---------- Mandar ---------- */
+let sending = false;
+async function send() {
+  const box = $('#chInput'); if (!box || !C.room || sending) return;
+  const body = box.value.trim();
+  if (C.editing) {
+    const id = C.editing; if (!body) return;
+    const { error } = await sb.from('messages').update({ body, edited_at: new Date().toISOString() }).eq('id', id);
+    if (error) return oops('No se pudo editar', error);
+    const m = C.msgs.find(x => x.id === id); if (m) { m.body = body; m.edited_at = new Date().toISOString(); }
+    C.editing = null; box.value = C.drafts[roomKey()] = ''; autoGrow(box); updateBars(); renderMsgs(); return box.focus();
+  }
+  if (!body && !C.attach.length) return;
+  // Anti-spam de este lado: avisa antes de que la base lo frene
+  const now = Date.now(); C.sentTimes = C.sentTimes.filter(t => now - t < 10e3);
+  if (C.sentTimes.length >= 7) return say('Pará un poco: estás mandando muy rápido', I.info);
+  if (body.includes('@todos') && C.room.type === 'channel' && !can(P.EVERYONE)) return say('No tenés permiso para mencionar a todos', I.info);
+  const ch = C.room.type === 'channel' && C.channels.find(c => c.id === C.room.id);
+  if (ch && ch.slowmode && !can(P.MSGS)) { const last = [...C.msgs].reverse().find(m => m.author === C.me.id); const wait = last ? ch.slowmode - (now - new Date(last.created_at)) / 1e3 : 0; if (wait > 0) return say(`Modo lento: esperá ${Math.ceil(wait)} s`, I.info); }
+  const base = { [C.room.type === 'channel' ? 'channel_id' : 'dm_id']: C.room.id, author: C.me.id };
+  const atts = C.attach.splice(0), reply = C.reply;
+  C.reply = null; box.value = C.drafts[roomKey()] = ''; autoGrow(box); updateBars(); renderTray(); box.focus();
+  sending = true;
+  try {
+    let first = true;
+    for (const a of atts) {
+      const up = await uploadFile(a.file, a.kind, a.extra);
+      if (!up) continue;
+      const row = { ...base, body: first && atts.length === 1 && body ? body : '', file: up, reply_to: first ? reply : null };
+      const { data, error } = await sb.from('messages').insert(row).select().single();
+      if (error) { oops('No se pudo mandar el archivo', error); continue; }
+      insertMsg(data); first = false;
+    }
+    if (body && !(atts.length === 1 && !first)) {
+      const { data, error } = await sb.from('messages').insert({ ...base, body, reply_to: first ? reply : null }).select().single();
+      if (error) { oops('No se pudo mandar', error); if (!box.value) { box.value = body; C.drafts[roomKey()] = body; autoGrow(box); } }
+      else insertMsg(data);
+    }
+    C.sentTimes.push(Date.now()); markRead();
+  } finally { sending = false; }
+}
+async function uploadFile(file, kind, extra) {
+  const safe = (file.name || 'archivo').replace(/[^\w.\-]+/g, '_').slice(-60);
+  const path = `${C.me.id}/${Date.now()}-${safe}`;
+  const bar = $('#chTray'); if (bar) { bar.classList.add('on'); bar.innerHTML = `<div class="ch-upl"><span class="ch-spin"></span>Subiendo ${esc(file.name || 'archivo')}…</div>`; }
+  const up = await sb.storage.from('chat').upload(path, file, { contentType: file.type || 'application/octet-stream' });
+  if (bar) { bar.classList.remove('on'); bar.innerHTML = ''; }
+  if (up.error) { say(/size|exceed/i.test(up.error.message) ? 'Ese archivo es muy pesado (máximo 25 MB)' : /mime|type/i.test(up.error.message) ? 'Ese tipo de archivo no se puede mandar' : 'No se pudo subir: ' + up.error.message, I.info); return null; }
+  return { url: sb.storage.from('chat').getPublicUrl(path).data.publicUrl, name: file.name || 'archivo', size: file.size, type: file.type, kind, ...(extra || {}) };
+}
+async function toggleReact(id, emoji) {
+  if (C.room.type === 'channel' && !can(P.REACT)) return say('No tenés permiso para reaccionar acá', I.info);
+  const mine = (C.reacts.get(id) || []).find(r => r.user_id === C.me.id && r.emoji === emoji);
+  if (mine) await sb.from('reactions').delete().match({ message_id: id, user_id: C.me.id, emoji });
+  else await sb.from('reactions').insert({ message_id: id, user_id: C.me.id, emoji });
+  await loadReacts([id]); renderMsgs();
+}
+async function vote(id, opt) {
+  const m = C.msgs.find(x => x.id === id); if (!m || !m.poll) return;
+  const votes = C.votes.get(id) || [], mine = votes.filter(v => v.user_id === C.me.id);
+  if (mine.some(v => v.option === opt)) await sb.from('votes').delete().match({ message_id: id, user_id: C.me.id, option: opt });
+  else { if (!m.poll.multi && mine.length) await sb.from('votes').delete().match({ message_id: id, user_id: C.me.id }); const { error } = await sb.from('votes').insert({ message_id: id, user_id: C.me.id, option: opt }); if (error) oops('No se pudo votar', error); }
+  await loadVotes([id]); renderMsgs();
+}
+
+/* ---------- Audios ---------- */
+const REC = { mr: null, chunks: [], t0: 0, timer: null, wave: [], an: null, stream: null };
+async function startRec() {
+  if (REC.mr) return;
+  if (C.room.type === 'channel' && !can(P.FILES)) return say('No tenés permiso para mandar audios acá', I.info);
+  try { REC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, deviceId: VP.input ? { ideal: VP.input } : undefined } }); }
+  catch { return say('No pude usar el micrófono', I.info); }
+  REC.chunks = []; REC.wave = []; REC.t0 = Date.now();
+  REC.mr = new MediaRecorder(REC.stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 48000 });
+  REC.mr.ondataavailable = e => e.data.size && REC.chunks.push(e.data);
+  REC.mr.start(250);
+  try { const ctx = V.ctx = V.ctx || new AudioContext(); const an = ctx.createAnalyser(); an.fftSize = 256; ctx.createMediaStreamSource(REC.stream).connect(an); REC.an = an; } catch {}
+  const box = $('#chCompose .ch-box'); if (box) box.classList.add('recording');
+  const bar = document.createElement('div'); bar.className = 'ch-recbar'; bar.id = 'chRecBar';
+  bar.innerHTML = `<i class="ch-recdot"></i><span id="chRecT">0:00</span><div class="ch-recwave" id="chRecW"></div><button class="btn btn-plain sm" data-recstop="0">Cancelar</button><button class="btn btn-primary sm" data-recstop="1">${ic.send}Mandar</button>`;
+  if (box) box.append(bar);
+  const buf = new Uint8Array(128);
+  REC.timer = setInterval(() => {
+    const s = (Date.now() - REC.t0) / 1e3, t = $('#chRecT'); if (t) t.textContent = fmtDur(s);
+    if (REC.an) { REC.an.getByteTimeDomainData(buf); let x = 0; for (const v of buf) x = Math.max(x, Math.abs(v - 128)); REC.wave.push(Math.min(1, x / 70)); const w = $('#chRecW'); if (w) w.innerHTML = REC.wave.slice(-48).map(v => `<i style="height:${Math.round(12 + v * 88)}%"></i>`).join(''); }
+    if (s > 300) stopRec(true);
+  }, 100);
+}
+async function stopRec(keep) {
+  if (!REC.mr) return;
+  clearInterval(REC.timer);
+  const mr = REC.mr, dur = (Date.now() - REC.t0) / 1e3; REC.mr = null;
+  await new Promise(r => { mr.onstop = r; mr.stop(); });
+  REC.stream.getTracks().forEach(t => t.stop());
+  const box = $('#chCompose .ch-box'); if (box) box.classList.remove('recording'); const bar = $('#chRecBar'); if (bar) bar.remove();
+  if (!keep || dur < .6) return;
+  const blob = new Blob(REC.chunks, { type: 'audio/webm' });
+  const n = 40, w = REC.wave, wave = Array.from({ length: n }, (_, i) => { const sl = w.slice(Math.floor(i * w.length / n), Math.floor((i + 1) * w.length / n)); return sl.length ? +(Math.max(...sl)).toFixed(2) : .1; });
+  const file = new File([blob], 'audio.webm', { type: 'audio/webm' });
+  C.attach.push({ file, kind: 'audio', extra: { dur: Math.round(dur), wave } });
+  send();
+}
+// Reproductor de audios
+const AP = { el: null, id: null };
+function playVoice(card) {
+  const src = card.dataset.src;
+  if (AP.id === card.dataset.voice && AP.el) { if (AP.el.paused) AP.el.play(); else AP.el.pause(); return; }
+  if (AP.el) { AP.el.pause(); document.querySelectorAll('.ch-voice.playing').forEach(x => { x.classList.remove('playing'); x.querySelector('[data-vplay]').innerHTML = ic.play; }); }
+  AP.el = new Audio(src); AP.id = card.dataset.voice;
+  try { if (VP.output && AP.el.setSinkId) AP.el.setSinkId(VP.output); } catch {}
+  const find = () => document.querySelector(`.ch-voice[data-voice="${AP.id}"]`);
+  AP.el.ontimeupdate = () => { const c = find(); if (!c || !AP.el.duration || !isFinite(AP.el.duration)) return; const bars = c.querySelectorAll('.ch-wave i'), k = AP.el.currentTime / AP.el.duration; bars.forEach((b, i) => b.classList.toggle('on', i / bars.length <= k)); c.querySelector('.ch-vdur').textContent = fmtDur(AP.el.currentTime); };
+  AP.el.onplay = () => { const c = find(); if (c) { c.classList.add('playing'); c.querySelector('[data-vplay]').innerHTML = ic.pause; } };
+  AP.el.onpause = AP.el.onended = () => { const c = find(); if (c) { c.classList.remove('playing'); c.querySelector('[data-vplay]').innerHTML = ic.play; if (AP.el.ended) { c.querySelectorAll('.ch-wave i').forEach(b => b.classList.remove('on')); AP.id = null; } } };
+  AP.el.play().catch(() => say('No se pudo reproducir el audio', I.info));
+}
+
+/* ---------- Encuestas y programados ---------- */
+function pollDialog() {
+  if (C.room.type === 'channel' && !can(P.POLLS)) return say('No tenés permiso para hacer encuestas acá', I.info);
+  dialog('Crear encuesta', `<label class="ch-field"><span>Pregunta</span><input name="q" maxlength="200" placeholder="¿A qué jugamos esta noche?" autocomplete="off"></label>
+    <div class="ch-field"><span>Opciones</span><div class="ch-popts" id="chPopts">${[0, 1].map(i => `<input name="o${i}" maxlength="80" placeholder="Opción ${i + 1}" autocomplete="off">`).join('')}</div><button type="button" class="btn btn-plain sm" data-addopt>${ic.plus}Agregar opción</button></div>
+    <div class="ch-row2"><label class="ch-field"><span>Dura</span><select name="d"><option value="1">1 hora</option><option value="4">4 horas</option><option value="24" selected>1 día</option><option value="72">3 días</option><option value="168">1 semana</option><option value="0">Sin cierre</option></select></label>
+    <label class="ch-check"><input type="checkbox" name="multi"><span>Se pueden elegir varias</span></label></div>`, 'Publicar', async f => {
+    const q = f.q.value.trim(), opts = [...f.querySelectorAll('#chPopts input')].map(i => i.value.trim()).filter(Boolean);
+    if (!q) { say('Escribí la pregunta', I.info); return false; }
+    if (opts.length < 2) { say('Poné al menos 2 opciones', I.info); return false; }
+    const h = Number(f.d.value);
+    const poll = { q, options: opts.slice(0, 10), multi: f.multi.checked, ends: h ? new Date(Date.now() + h * 36e5).toISOString() : null };
+    const { data, error } = await sb.from('messages').insert({ [C.room.type === 'channel' ? 'channel_id' : 'dm_id']: C.room.id, author: C.me.id, body: '', poll }).select().single();
+    if (error) { oops('No se pudo crear la encuesta', error); return false; }
+    C.votes.set(data.id, []); insertMsg(data);
+  });
+  $('#chDlg').addEventListener('click', e => { if (!e.target.closest('[data-addopt]')) return; const box = $('#chPopts'); const n = box.children.length; if (n >= 10) return say('Hasta 10 opciones', I.info); const i = document.createElement('input'); i.name = 'o' + n; i.maxLength = 80; i.placeholder = 'Opción ' + (n + 1); box.append(i); i.focus(); });
+}
+async function schedDialog() {
+  const box = $('#chInput'); const text = box ? box.value.trim() : '';
+  const { data: list } = await sb.from('scheduled').select('*').order('send_at');
+  const here = (list || []).filter(s => (s.channel_id || s.dm_id) === C.room.id);
+  const pad = n => String(n).padStart(2, '0'), d = new Date(Date.now() + 36e5);
+  const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  dialog('Programar mensaje', `<p class="ch-dlg-p">Se manda solo a la hora que elijas, aunque tengas Nexo cerrado.</p>
+    <label class="ch-field"><span>Mensaje</span><textarea name="b" maxlength="2000" rows="3" placeholder="Escribí el mensaje">${esc(text)}</textarea></label>
+    <label class="ch-field"><span>Cuándo</span><input type="datetime-local" name="at" value="${local}"></label>
+    ${here.length ? `<div class="ch-label">Ya programados acá · ${here.length}</div><div class="ch-sched">${here.map(s => `<div class="ch-sched-i"><span>${ic.clock}<b>${new Date(s.send_at).toLocaleString('es-AR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b></span><p>${esc(s.body)}</p><button type="button" class="ch-icon xs" data-unsched="${s.id}" title="Cancelar">${ic.trash}</button></div>`).join('')}</div>` : ''}`, 'Programar', async f => {
+    const b = f.b.value.trim(), at = new Date(f.at.value);
+    if (!b) { say('Escribí el mensaje', I.info); return false; }
+    if (!(at > Date.now() + 30e3)) { say('Elegí una hora que todavía no pasó', I.info); return false; }
+    const { error } = await sb.from('scheduled').insert({ author: C.me.id, [C.room.type === 'channel' ? 'channel_id' : 'dm_id']: C.room.id, body: b, send_at: at.toISOString() });
+    if (error) { oops('No se pudo programar', error); return false; }
+    if (box && box.value.trim() === b) { box.value = C.drafts[roomKey()] = ''; autoGrow(box); }
+    say('Mensaje programado para el ' + at.toLocaleString('es-AR', { weekday: 'long', hour: '2-digit', minute: '2-digit' }));
+  });
+  $('#chDlg').addEventListener('click', async e => { const b = e.target.closest('[data-unsched]'); if (!b) return; await sb.from('scheduled').delete().eq('id', Number(b.dataset.unsched)); b.closest('.ch-sched-i').remove(); say('Mensaje programado cancelado'); });
+}
+
+/* ---------- GIFs (GIPHY; hace falta una clave gratis de developers.giphy.com) ---------- */
+const gifKey = () => localStorage.getItem('nexo-giphy') || '';
+async function gifPicker(at) {
+  if (C.room.type === 'channel' && !can(P.FILES)) return say('No tenés permiso para mandar GIFs acá', I.info);
+  if (!gifKey()) {
+    return dialog('GIFs', `<p class="ch-dlg-p">Los GIFs vienen de GIPHY. Para activarlos hace falta una clave gratis: entrá a <b>developers.giphy.com</b>, creá una app tipo <b>API</b> y pegá acá la clave que te dan.</p>
+      <label class="ch-field"><span>Clave de GIPHY</span><input name="k" maxlength="64" placeholder="Pegá la clave" autocomplete="off"></label>`, 'Guardar', f => { const k = f.k.value.trim(); if (!/^\w{20,64}$/.test(k)) { say('Esa clave no parece válida', I.info); return false; } localStorage.setItem('nexo-giphy', k); setTimeout(() => gifPicker(at), 50); });
+  }
+  const p = popup(`<div class="ch-gifs"><input class="ch-emo-q" placeholder="Buscar GIFs en GIPHY" autocomplete="off"><div class="ch-gif-grid"><div class="ch-loading"><i></i><i></i><i></i></div></div><small class="ch-gif-by">Con la tecnología de GIPHY</small></div>`, at);
+  const q = p.querySelector('input'), grid = p.querySelector('.ch-gif-grid'); setTimeout(() => q.focus(), 30);
+  let seq = 0;
+  const load = async term => {
+    const my = ++seq;
+    const u = term ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(gifKey())}&q=${encodeURIComponent(term)}&limit=24&rating=pg-13&lang=es` : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(gifKey())}&limit=24&rating=pg-13`;
+    try {
+      const r = await fetch(u); if (r.status === 401 || r.status === 403) { localStorage.removeItem('nexo-giphy'); grid.innerHTML = '<p class="ch-empty-s">La clave de GIPHY no anda. Tocá GIF de nuevo para poner otra.</p>'; return; }
+      const j = await r.json(); if (my !== seq) return;
+      grid.innerHTML = (j.data || []).map(g => { const im = g.images.fixed_width; return `<button data-gif="${esc(g.images.original.url)}" data-w="${im.width}" data-h="${im.height}" title="${esc(g.title || '')}"><img src="${esc(im.webp || im.url)}" alt="" loading="lazy"></button>`; }).join('') || '<p class="ch-empty-s">No encontré GIFs</p>';
+    } catch { grid.innerHTML = '<p class="ch-empty-s">No se pudo conectar con GIPHY</p>'; }
+  };
+  load('');
+  let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => load(q.value.trim()), 350); });
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
+  p.addEventListener('click', async e => {
+    const b = e.target.closest('[data-gif]'); if (!b) return; closePop();
+    const { data, error } = await sb.from('messages').insert({ [C.room.type === 'channel' ? 'channel_id' : 'dm_id']: C.room.id, author: C.me.id, body: '', file: { url: b.dataset.gif, kind: 'gif', name: 'GIF', size: 0, w: Number(b.dataset.w), h: Number(b.dataset.h) } }).select().single();
+    if (error) return oops('No se pudo mandar el GIF', error); insertMsg(data);
+  });
 }
 
 /* ---------- Ventanitas ---------- */
-function popup(html, at) {
+function popup(html, at, cls = '') {
   closePop();
-  const p = document.createElement('div'); p.className = 'ch-pop'; p.id = 'chPop'; p.innerHTML = html; document.body.append(p);
-  const r = at ? at.getBoundingClientRect() : { left: innerWidth / 2 - 160, top: innerHeight / 3, bottom: innerHeight / 3, width: 0 };
+  const p = document.createElement('div'); p.className = 'ch-pop ' + cls; p.id = 'chPop'; p.innerHTML = html; document.body.append(p);
+  const r = at ? at.getBoundingClientRect() : { left: innerWidth / 2 - 160, top: innerHeight / 3, bottom: innerHeight / 3, right: innerWidth / 2, width: 0 };
   const w = p.offsetWidth, h = p.offsetHeight;
+  if (cls.includes('at-side') && r.right + w + 12 < innerWidth) { p.style.left = (r.right + 12) + 'px'; p.style.top = Math.max(50, Math.min(innerHeight - h - 10, r.top - 40)) + 'px'; return p; }
+  if (cls.includes('at-left')) { p.style.left = Math.max(10, r.left - w - 12) + 'px'; p.style.top = Math.max(50, Math.min(innerHeight - h - 10, r.top - 40)) + 'px'; return p; }
   p.style.left = Math.max(10, Math.min(innerWidth - w - 10, r.left + r.width / 2 - w / 2)) + 'px';
-  p.style.top = (r.top - h - 8 > 60 ? r.top - h - 8 : Math.min(innerHeight - h - 10, r.bottom + 8)) + 'px';
+  p.style.top = (r.top - h - 8 > 50 ? r.top - h - 8 : Math.min(innerHeight - h - 10, r.bottom + 8)) + 'px';
   return p;
 }
 const closePop = () => { const p = $('#chPop'); if (p) p.remove(); };
-function dialog(title, body, okText, onOk) {
-  closePop();
+function dialog(title, body, okText, onOk, cls = '') {
+  closePop(); const old = $('#chDlg'); if (old) old.remove();
   const bg = document.createElement('div'); bg.className = 'ch-dlg-bg'; bg.id = 'chDlg';
-  bg.innerHTML = `<form class="ch-dlg"><h3>${title}</h3>${body}<div class="ch-dlg-a"><button type="button" class="btn btn-plain" data-chclose>Cancelar</button><button class="btn btn-primary">${okText}</button></div></form>`;
+  bg.innerHTML = `<form class="ch-dlg ${cls}"><h3>${title}</h3>${body}<div class="ch-dlg-a"><button type="button" class="btn btn-plain" data-chclose>Cancelar</button>${okText ? `<button class="btn btn-primary">${okText}</button>` : ''}</div></form>`;
   document.body.append(bg);
-  const f = bg.querySelector('form'); const first = f.querySelector('input'); if (first) setTimeout(() => first.focus(), 50);
-  f.addEventListener('submit', async e => { e.preventDefault(); const ok = await onOk(f); if (ok !== false) bg.remove(); });
-  bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-chclose]')) bg.remove(); });
+  const f = bg.querySelector('form'); const first = f.querySelector('input:not([type=checkbox]):not([type=radio]):not([type=color]),textarea'); if (first) setTimeout(() => first.focus(), 50);
+  let busy = false;
+  f.addEventListener('submit', async e => { e.preventDefault(); if (busy) return; busy = true; const ok = f.querySelector('.btn-primary'); if (ok) ok.disabled = true; try { const r = await onOk(f); if (r !== false) bg.remove(); } finally { busy = false; if (ok) ok.disabled = false; } });
+  bg.addEventListener('mousedown', e => { bg._down = e.target === bg; });
+  bg.addEventListener('click', e => { if ((e.target === bg && bg._down) || e.target.closest('[data-chclose]')) bg.remove(); });
+  return bg;
 }
 function newServerDialog() {
   dialog('Tu servidor', `<p class="ch-dlg-p">Creá uno para tu grupo o entrá a uno con una invitación.</p>
     <div class="ch-dlg-tabs"><label><input type="radio" name="m" value="new" checked><span>Crear</span></label><label><input type="radio" name="m" value="join"><span>Unirme</span></label></div>
     <label class="ch-field"><span>Nombre del servidor o código de invitación</span><input name="v" maxlength="40" placeholder="Ej: Los del Counter" autocomplete="off"></label>`, 'Listo', async f => {
     const mode = f.m.value, v = f.v.value.trim(); if (!v) return false;
-    const { data, error } = mode === 'new' ? await sb.rpc('create_server', { p_name: v }) : await sb.rpc('join_server', { p_invite: v });
-    if (error) { toast(error.message.includes('inválida') ? 'Esa invitación no existe' : 'No se pudo: ' + error.message, I.info); return false; }
-    await loadServers(); await computeUnread(); await openView({ type: 'server', id: data });
-    toast(mode === 'new' ? 'Servidor creado' : 'Entraste al servidor', I.check);
+    const { data, error } = mode === 'new' ? await sb.rpc('create_server', { p_name: v }) : await sb.rpc('join_server', { p_invite: v.replace(/^.*\//, '') });
+    if (error) { say(/inválida/.test(error.message) ? 'Esa invitación no existe' : /venció|todas las veces|baneado/.test(error.message) ? error.message[0].toUpperCase() + error.message.slice(1) : 'No se pudo: ' + error.message, I.info); return false; }
+    await loadServers(); computeUnread(); await openView({ type: 'server', id: data });
+    say(mode === 'new' ? 'Servidor creado' : 'Entraste al servidor');
   });
-  const f = $('#chDlg form'); f.addEventListener('change', () => { f.v.placeholder = f.m.value === 'new' ? 'Ej: Los del Counter' : 'Código de 8 letras'; });
+  const f = $('#chDlg form'); f.addEventListener('change', () => { f.v.placeholder = f.m.value === 'new' ? 'Ej: Los del Counter' : 'Código de la invitación'; });
 }
-function userCard(id, at) {
-  const p = prof(id); if (!p) return;
-  const fr = C.friends.find(f => f.other === id);
-  const me = id === C.me.id;
-  const srv = C.view.type === 'server' && C.servers.find(s => s.id === C.view.id);
-  const role = (C.members.find(m => m.user_id === id) || {}).role;
-  popup(`<div class="ch-card" style="--h:${hue(p.id)}"><div class="ch-card-band"></div>${avatar(p, 'lg')}
-    <b>${esc(p.name)}</b><small>#${esc(p.tag)}</small>${p.game ? `<div class="ch-card-game">${ic.pad}Jugando <b>${esc(p.game)}</b></div>` : ''}${p.bio ? `<p>${esc(p.bio)}</p>` : ''}
-    ${me ? '' : `<div class="ch-card-a"><button class="btn btn-primary sm" data-chmsg="${id}">Mensaje</button>${!fr ? `<button class="btn btn-plain sm" data-chaddid="${esc(p.tag)}">Agregar amigo</button>` : ''}${srv && srv.role === 'owner' && role !== 'owner' ? `<button class="btn btn-plain sm" data-chrole="${id}" data-r="${role === 'admin' ? 'member' : 'admin'}">${role === 'admin' ? 'Quitar admin' : 'Hacer admin'}</button>` : ''}${srv && (srv.role === 'owner' || srv.role === 'admin') && role === 'member' ? `<button class="btn btn-plain sm danger" data-chkick="${id}">Echar</button>` : ''}</div>`}</div>`, at);
+// Invitar: elegís a quién y te llega por privado como una tarjeta
+async function inviteDialog() {
+  const s = curServer(); if (!s) return;
+  if (!can(P.INVITE)) return say('No tenés permiso para invitar gente', I.info);
+  const inServer = new Set(C.members.map(m => m.user_id));
+  const fr = C.friends.filter(f => f.accepted && !inServer.has(f.other)).map(f => prof(f.other)).filter(Boolean);
+  const bg = dialog(`Invitar amigos a ${esc(s.name)}`, `<input class="ch-search" placeholder="Buscar amigos" autocomplete="off" id="chInvQ">
+    <div class="ch-invlist" id="chInvL">${fr.length ? fr.map(p => `<div class="ch-invrow" data-name="${esc(p.name.toLowerCase())}">${avatar(p, 'sm')}<b>${esc(p.name)}</b><small>#${esc(p.tag)}</small><button type="button" class="btn btn-plain sm" data-invsend="${p.id}">Invitar</button></div>`).join('') : '<p class="ch-empty-s">Todos tus amigos ya están en este servidor, o todavía no tenés amigos agregados.</p>'}</div>
+    <div class="ch-row2"><label class="ch-field"><span>La invitación vence en</span><select name="exp"><option value="0.5">30 minutos</option><option value="1">1 hora</option><option value="24" selected>1 día</option><option value="168">7 días</option><option value="0">Nunca</option></select></label>
+    <label class="ch-field"><span>Se puede usar</span><select name="uses"><option value="1">1 vez</option><option value="5">5 veces</option><option value="0" selected>Sin límite</option></select></label></div>
+    <div class="ch-field"><span>O pasá este código</span><div class="ch-invcode"><code id="chInvCode">…</code><button type="button" class="btn btn-plain sm" data-invcopy>${ic.copy}Copiar</button></div></div>`, null, null, 'wide');
+  const f = bg.querySelector('form'); let code = null;
+  const make = async () => {
+    const h = Number(f.exp.value), u = Number(f.uses.value);
+    const { data, error } = await sb.from('invites').insert({ server_id: s.id, created_by: C.me.id, expires_at: h ? new Date(Date.now() + h * 36e5).toISOString() : null, max_uses: u || null }).select().single();
+    if (error) { $('#chInvCode').textContent = sqlErr(error) ? 'Falta correr chat2.sql' : 'No se pudo crear'; return null; }
+    code = data.code; $('#chInvCode').textContent = code; return code;
+  };
+  make();
+  f.addEventListener('change', e => { if (e.target.name === 'exp' || e.target.name === 'uses') { code = null; make(); } });
+  $('#chInvQ').addEventListener('input', e => { const v = e.target.value.toLowerCase(); bg.querySelectorAll('.ch-invrow').forEach(r => r.hidden = !r.dataset.name.includes(v)); });
+  bg.addEventListener('click', async e => {
+    if (e.target.closest('[data-invcopy]')) { if (code) { navigator.clipboard.writeText(code); say('Código copiado'); } return; }
+    const b = e.target.closest('[data-invsend]'); if (!b || b.disabled) return;
+    b.disabled = true; b.textContent = 'Mandando…';
+    const c = code || await make(); if (!c) { b.disabled = false; b.textContent = 'Invitar'; return; }
+    const { data: dm, error } = await sb.rpc('open_dm', { p_other: b.dataset.invsend });
+    if (error) { b.disabled = false; b.textContent = 'Invitar'; return oops('No se pudo mandar', error); }
+    const r = await sb.from('messages').insert({ dm_id: dm, author: C.me.id, body: '', invite: c });
+    if (r.error) { b.disabled = false; b.textContent = 'Invitar'; return oops('No se pudo mandar', r.error); }
+    b.textContent = 'Mandada'; b.classList.add('done'); if (!C.dms.some(d => d.id === dm)) loadDms();
+  });
+}
+async function joinInvite(code, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Entrando…'; }
+  const { data, error } = await sb.rpc('join_server', { p_invite: code });
+  if (error) { if (btn) { btn.disabled = false; btn.textContent = 'Unirme'; } return say(/venció|todas las veces|baneado/.test(error.message) ? error.message[0].toUpperCase() + error.message.slice(1) : 'Esa invitación ya no sirve', I.info); }
+  await loadServers(); computeUnread(); C.invites.delete(code); await openView({ type: 'server', id: data }); say('Entraste al servidor');
 }
 
-/* ---------- Clics ---------- */
-document.addEventListener('click', async e => {
-  const t = e.target;
-  if (!t.closest('#chPop') && !t.closest('[data-chpick],[data-chemoji],[data-chuser],[data-chplus],.cv.msg,.ch-msg-h b')) closePop();
-  if (!t.closest('#chatView, #chPop, #chDlg')) return;
-  const q = s => t.closest(s);
-  let b;
-  if (q('#chJoin')) return login($('#chName').value);
-  if (q('#chRetry')) { C.err = ''; C.started = false; return start(); }
-  if (q('[data-chhome]')) { C.view = { type: 'home' }; C.room = null; return render(); }
-  if ((b = q('[data-chsrv]'))) return openView({ type: 'server', id: b.dataset.chsrv });
-  if (q('[data-chnew]')) return newServerDialog();
-  if (q('[data-chprofile]')) return profileDialog();
-  if (q('[data-chsrvset]')) return serverDialog();
-  if ((b = q('[data-chplus]'))) return popup(`<div class="ch-ctx"><button data-chimg>${ic.img}Subir una imagen</button>${C.view.type === 'server' ? `<button data-chinvite>${ic.link}Copiar invitación del servidor</button>` : ''}</div>`, b);
-  if (q('[data-chfriends]')) { C.room = null; return render(); }
-  if ((b = q('[data-chdelch]'))) { e.stopPropagation(); if (!confirm('¿Borrar este canal y todos sus mensajes?')) return; await sb.from('channels').delete().eq('id', b.dataset.chdelch); await loadServer(C.view.id); if (C.room && C.room.id === b.dataset.chdelch) C.room = null; return render(); }
-  if ((b = q('[data-chch]'))) return openRoom({ type: 'channel', id: b.dataset.chch });
-  if ((b = q('[data-chdm]'))) return openRoom({ type: 'dm', id: b.dataset.chdm });
-  if ((b = q('[data-chmsg]'))) { closePop(); const { data, error } = await sb.rpc('open_dm', { p_other: b.dataset.chmsg }); if (error) return toast('No se pudo abrir el chat', I.info); await loadDms(); return openRoom({ type: 'dm', id: data }); }
-  if ((b = q('[data-chcopy]'))) { navigator.clipboard.writeText(b.dataset.chcopy); return toast('Código copiado: ' + b.dataset.chcopy, I.check); }
-  if ((b = q('[data-chaccept]'))) { const x = [C.me.id, b.dataset.chaccept].sort(); await sb.from('friends').update({ accepted: true }).match({ a: x[0], b: x[1] }); await loadFriends(); return render(); }
-  if ((b = q('[data-chdecline]')) || (b = q('[data-chunfriend]'))) { const o = b.dataset.chdecline || b.dataset.chunfriend; const x = [C.me.id, o].sort(); await sb.from('friends').delete().match({ a: x[0], b: x[1] }); await loadFriends(); return render(); }
-  if ((b = q('[data-chaddid]'))) { closePop(); const { error } = await sb.rpc('add_friend', { p_tag: b.dataset.chaddid }); if (error) return toast(error.message, I.info); await loadFriends(); toast('Solicitud enviada', I.check); return renderSoft(); }
-  if (q('[data-chinvite]')) { const s = C.servers.find(x => x.id === C.view.id); navigator.clipboard.writeText(s.invite); return toast(`Invitación copiada: ${s.invite}. Pasásela a tus amigos`, I.check); }
-  if (q('[data-chleave]')) { if (!confirm('¿Salir de este servidor?')) return; await sb.from('members').delete().match({ server_id: C.view.id, user_id: C.me.id }); await loadServers(); C.view = { type: 'home' }; C.room = null; return render(); }
-  if (q('[data-chnewch]')) return dialog('Nuevo canal', `<label class="ch-field"><span>Nombre del canal</span><input name="n" maxlength="32" placeholder="ej. ranked" autocomplete="off"></label>`, 'Crear', async f => {
+/* ---------- Perfiles ---------- */
+const MUT = new Map();
+async function loadMutuals(id) {
+  if (id === C.me.id || MUT.has(id)) return;
+  const { data } = await sb.rpc('mutuals', { p_other: id });
+  MUT.set(id, data || { friends: [], servers: [] });
+  if (data && data.friends) await loadProfiles(data.friends);
+}
+const bannerStyle = p => p.banner && /^https:/.test(p.banner) ? `background-image:url('${esc(p.banner)}')` : `background:${esc(p.accent || `hsl(${hue(p.id)} 55% 42%)`)}`;
+function profileCardHTML(p, side) {
+  const me = p.id === C.me.id, fr = C.friends.find(f => f.other === p.id), mut = MUT.get(p.id), o = liveOf(p.id);
+  const roles = C.view.type === 'server' ? rolesOf(p.id) : [];
+  const games = Array.isArray(p.games) ? p.games : [];
+  return `<div class="pf ${side ? 'side' : ''}" style="--ac:${esc(p.accent || `hsl(${hue(p.id)} 55% 50%)`)}">
+    <div class="pf-banner" style="${bannerStyle(p)}"></div>
+    <div class="pf-av">${avatar(p, 'xl')}${p.custom_status ? `<div class="pf-bubble">${emoText(esc(p.custom_status))}</div>` : ''}</div>
+    ${me ? '' : `<div class="pf-acts">${!fr ? `<button class="ch-icon round" data-chaddid="${esc(p.tag)}" title="Agregar amigo">${ic.addf}</button>` : !fr.accepted ? `<span class="pf-pend">Solicitud pendiente</span>` : ''}<button class="ch-icon round" data-pfmore="${p.id}" title="Más">${ic.dots}</button></div>`}
+    <div class="pf-body">
+      <h3>${esc(p.name)}</h3><div class="pf-tag">#${esc(p.tag)}${p.pronouns ? ` · ${esc(p.pronouns)}` : ''}</div>
+      ${o.voice ? `<div class="pf-box live">${o.sharing ? vIc.screen : vIc.vol}<div><b>${o.sharing ? 'Compartiendo su pantalla' : 'En una llamada'}</b><small>${o.voice !== 'dm' && C.servers.find(s => 'vs:' + s.id === o.voice) ? esc(C.servers.find(s => 'vs:' + s.id === o.voice).name) : 'Llamada privada'}</small></div></div>`
+        : p.game && C.online.has(p.id) ? `<div class="pf-box">${ic.pad}<div><small>Jugando</small><b>${esc(p.game)}</b></div></div>` : ''}
+      ${p.bio ? `<div class="pf-sec"><h4>Sobre mí</h4><p>${emoText(fmtBody(p.bio))}</p></div>` : ''}
+      ${roles.length ? `<div class="pf-sec"><h4>Rangos</h4><div class="pf-roles">${roles.map(r => `<span style="--rc:${esc(r.color || '#888')}"><i></i>${esc(r.name)}</span>`).join('')}</div></div>` : ''}
+      ${!me && mut ? `<div class="pf-sec mut">${mut.friends.length ? `<button class="pf-mut" data-pfmut="${p.id}"><span class="pf-stack">${mut.friends.slice(0, 3).map(id => avatar(prof(id), 'xxs')).join('')}</span>${mut.friends.length} ${mut.friends.length === 1 ? 'amigo' : 'amigos'} en común</button>` : ''}${mut.servers.length ? `<span class="pf-mut">${mut.servers.length} ${mut.servers.length === 1 ? 'servidor' : 'servidores'} en común</span>` : ''}</div>` : ''}
+      ${games.length ? `<div class="pf-sec"><h4>Colección de juegos</h4><div class="pf-games">${games.slice(0, side ? 6 : 8).map(g => `<div class="pf-game" title="${esc(g.name)} · ${g.h} h">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy">` : `<b>${esc(initials(g.name))}</b>`}</div>`).join('')}</div></div>` : ''}
+      <div class="pf-since">En Nexo desde ${new Date(p.created_at || Date.now()).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}</div>
+      ${me ? `<button class="btn btn-plain pf-edit" data-chprofile>${ic.edit}Editar perfil</button>` : side ? '' : `<form class="pf-msg" data-pfsend="${p.id}"><input placeholder="Mandale un mensaje a @${esc(p.name)}" maxlength="2000" autocomplete="off"></form>`}
+    </div></div>`;
+}
+async function userCard(id, at) {
+  let p = prof(id); if (!p) { await loadProfiles([id]); p = prof(id); } if (!p) return;
+  const side = at && at.closest && (at.closest('#chMembers') || at.closest('.ch-vlist')) ? 'at-left' : 'at-side';
+  popup(profileCardHTML(p), at, 'chpf ' + side);
+  if (id !== C.me.id && !MUT.has(id)) { await loadMutuals(id); const pop = $('#chPop'); if (pop && pop.querySelector('.pf')) { const keep = pop.style.cssText; pop.innerHTML = profileCardHTML(p); pop.style.cssText = keep; } }
+}
+// Tu perfil arriba de tu nombre, con el estado para cambiar ahí mismo
+function mePop(at) {
+  const p = C.me, o = liveOf(p.id);
+  const pop = popup(`<div class="pf me" style="--ac:${esc(p.accent || `hsl(${hue(p.id)} 55% 50%)`)}"><div class="pf-banner" style="${bannerStyle(p)}"></div>
+    <div class="pf-av">${avatar(p, 'xl')}<button class="pf-bubble add" data-pfstatus>${p.custom_status ? emoText(esc(p.custom_status)) : `${ic.plus}¿Qué estás haciendo?`}</button></div>
+    <div class="pf-body"><h3>${esc(p.name)}</h3><div class="pf-tag">#${esc(p.tag)}${p.pronouns ? ` · ${esc(p.pronouns)}` : ''}</div>
+      ${V.key ? `<div class="pf-box live">${V.screen ? vIc.screen : vIc.vol}<div><b>${V.screen ? 'Compartiendo tu pantalla' : 'En una llamada'}</b><small>${esc(V.label)}</small></div><button class="btn btn-plain sm" data-pfcall>Abrir llamada</button></div>` : p.game ? `<div class="pf-box">${ic.pad}<div><small>Jugando</small><b>${esc(p.game)}</b></div></div>` : ''}
+      <div class="pf-menu">
+        <button data-chprofile>${ic.edit}Editar perfil</button>
+        <div class="pf-sep"></div>
+        <div class="pf-status">${Object.entries(STATUS).map(([k, [n, cls]]) => `<button data-setstatus="${k}" class="${(p.status || 'online') === k ? 'on' : ''}"><i class="cv-dot ${cls}"></i><span>${n}<small>${{ online: '', idle: '', dnd: 'No te suenan los mensajes', invisible: 'Te ven desconectado' }[k]}</small></span></button>`).join('')}</div>
+        <div class="pf-sep"></div>
+        <button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar tu código de amigo</button>
+      </div></div></div>`, at, 'chpf at-up');
+  void o; return pop;
+}
+async function setStatus(s) {
+  const { data } = await sb.from('profiles').update({ status: s }).eq('id', C.me.id).select().single();
+  if (data) { C.me = data; C.profiles.set(data.id, data); }
+  trackMe(); renderSoft(); closePop();
+}
+function customStatusDialog() {
+  dialog('Tu estado', `<label class="ch-field"><span>¿Qué estás haciendo?</span><input name="s" maxlength="80" value="${esc(C.me.custom_status || '')}" placeholder="Ej: rankeando hasta las 3 🔥" autocomplete="off"></label>
+    <label class="ch-field"><span>Borrarlo después de</span><select name="t"><option value="0">No borrarlo</option><option value="4">4 horas</option><option value="24">Hoy</option></select></label>`, 'Guardar', async f => {
+    const s = f.s.value.trim() || null;
+    const { data, error } = await sb.from('profiles').update({ custom_status: s }).eq('id', C.me.id).select().single();
+    if (error) { oops('No se pudo guardar', error); return false; }
+    C.me = data; C.profiles.set(data.id, data); renderSoft();
+    const h = Number(f.t.value); if (s && h) localStorage.setItem('nexo-status-until', String(Date.now() + h * 36e5)); else localStorage.removeItem('nexo-status-until');
+  });
+}
+setInterval(() => { const u = Number(localStorage.getItem('nexo-status-until') || 0); if (u && Date.now() > u && C.me && C.me.custom_status) { localStorage.removeItem('nexo-status-until'); sb.from('profiles').update({ custom_status: null }).eq('id', C.me.id).select().single().then(({ data }) => { if (data) { C.me = data; C.profiles.set(data.id, data); renderSoft(); } }); } }, 60e3);
+async function squareImage(file, size = 256, w, h) {
+  const bmp = await createImageBitmap(file); const W = w || size, H = h || size;
+  const k = Math.max(W / bmp.width, H / bmp.height), sw = W / k, sh = H / k;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  c.getContext('2d').drawImage(bmp, (bmp.width - sw) / 2, (bmp.height - sh) / 2, sw, sh, 0, 0, W, H);
+  return new Promise(r => c.toBlob(r, 'image/webp', .9));
+}
+async function uploadBlob(blob, name) {
+  const path = `${C.me.id}/${name}-${Date.now()}.webp`;
+  const up = await sb.storage.from('chat').upload(path, blob, { contentType: 'image/webp' });
+  if (up.error) throw up.error;
+  return sb.storage.from('chat').getPublicUrl(path).data.publicUrl;
+}
+const pickFile = (accept = 'image/png,image/jpeg,image/gif,image/webp') => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => res(i.files[0] || null); i.click(); });
+const ACCENTS = ['#5865f2', '#e5484d', '#f76b15', '#f5d90a', '#46a758', '#12a594', '#0090ff', '#8e4ec6', '#d6409f', '#8d8d8d'];
+function profileDialog() {
+  closePop();
+  const p = C.me; const draft = { avatar: p.avatar, banner: p.banner, accent: p.accent };
+  const bg = dialog('Editar perfil', `<div class="pe">
+    <div class="pe-form">
+      <label class="ch-field"><span>Nombre</span><input name="n" maxlength="32" value="${esc(p.name)}" autocomplete="off"></label>
+      <label class="ch-field"><span>Pronombres</span><input name="pr" maxlength="24" value="${esc(p.pronouns || '')}" placeholder="Opcional" autocomplete="off"></label>
+      <div class="ch-field"><span>Foto de perfil</span><div class="pe-btns"><button type="button" class="btn btn-plain sm" data-pe="avatar">${ic.img}Elegir imagen</button><button type="button" class="btn btn-plain sm" data-peclear="avatar">Quitar</button></div></div>
+      <div class="ch-field"><span>Portada</span><div class="pe-btns"><button type="button" class="btn btn-plain sm" data-pe="banner">${ic.img}Elegir imagen</button><button type="button" class="btn btn-plain sm" data-peclear="banner">Quitar</button></div></div>
+      <div class="ch-field"><span>Color del perfil</span><div class="pe-colors">${ACCENTS.map(c => `<button type="button" style="--c:${c}" data-accent="${c}" class="${p.accent === c ? 'on' : ''}"></button>`).join('')}<label class="pe-custom" title="Otro color"><input type="color" name="ac" value="${esc(p.accent || '#5865f2')}"></label></div></div>
+      <label class="ch-field"><span>Estado personalizado</span><input name="cs" maxlength="80" value="${esc(p.custom_status || '')}" placeholder="¿Qué estás haciendo?" autocomplete="off"></label>
+      <label class="ch-field"><span>Sobre mí</span><textarea name="b" maxlength="190" rows="3" placeholder="Contá algo de vos">${esc(p.bio || '')}</textarea></label>
+      <label class="ch-check"><input type="checkbox" name="g" ${localStorage.getItem('nexo-share-games') !== '0' ? 'checked' : ''}><span>Mostrar mis juegos más jugados en el perfil</span></label>
+    </div>
+    <div class="pe-prev"><div class="ch-label">Vista previa</div><div id="pePrev"></div></div></div>`, 'Guardar', async f => {
+    const name = f.n.value.trim(); if (name.length < 2) { say('El nombre tiene que tener al menos 2 letras', I.info); return false; }
+    const upd = { name, pronouns: f.pr.value.trim() || null, bio: f.b.value.trim() || null, custom_status: f.cs.value.trim() || null, avatar: draft.avatar || null, banner: draft.banner || null, accent: draft.accent || null };
+    const { data, error } = await sb.from('profiles').update(upd).eq('id', C.me.id).select().single();
+    if (error) { oops(sqlErr(error) ? 'Falta correr chat2.sql en Supabase' : 'No se pudo guardar', error); return false; }
+    C.me = data; C.profiles.set(data.id, data);
+    localStorage.setItem('nexo-share-games', f.g.checked ? '1' : '0'); shareGames();
+    renderSoft(); if (C.room) renderMsgs(); say('Perfil guardado');
+  }, 'wide');
+  const f = bg.querySelector('form');
+  const prev = () => { const x = { ...C.me, name: f.n.value || C.me.name, pronouns: f.pr.value, bio: f.b.value, custom_status: f.cs.value, ...draft }; $('#pePrev').innerHTML = profileCardHTML(x, true).replace(/data-ch\w+(="[^"]*")?/g, ''); };
+  prev(); f.addEventListener('input', e => { if (e.target.name === 'ac') { draft.accent = e.target.value; f.querySelectorAll('[data-accent]').forEach(b => b.classList.remove('on')); } prev(); });
+  bg.addEventListener('click', async e => {
+    const a = e.target.closest('[data-accent]'); if (a) { draft.accent = a.dataset.accent; f.querySelectorAll('[data-accent]').forEach(b => b.classList.toggle('on', b === a)); return prev(); }
+    const c = e.target.closest('[data-peclear]'); if (c) { draft[c.dataset.peclear] = null; return prev(); }
+    const b = e.target.closest('[data-pe]'); if (!b) return;
+    const file = await pickFile(); if (!file) return;
+    if (file.size > 8 * 1024 * 1024) return say('Esa imagen pesa más de 8 MB', I.info);
+    b.disabled = true; const old = b.innerHTML; b.innerHTML = '<span class="ch-spin"></span>Subiendo…';
+    try {
+      const kind = b.dataset.pe;
+      if (file.type === 'image/gif') draft[kind] = (await uploadFile(file, 'image')).url;
+      else draft[kind] = await uploadBlob(kind === 'avatar' ? await squareImage(file, 256) : await squareImage(file, 0, 680, 240), kind);
+      prev();
+    } catch (err) { oops('No se pudo subir la imagen', err); }
+    b.disabled = false; b.innerHTML = old;
+  });
+}
+
+/* ---------- Ajustes del servidor (pantalla completa con pestañas) ---------- */
+const ROLE_COLORS = ['#e5484d', '#f76b15', '#f5d90a', '#46a758', '#12a594', '#0090ff', '#5865f2', '#8e4ec6', '#d6409f', '#a18072', '#8d8d8d'];
+const SS = { tab: 'general', role: null, dirty: null };
+function serverDialog(tab) {
+  closePop();
+  const s = curServer(); if (!s) return;
+  SS.tab = tab || (can(P.SERVER) ? 'general' : can(P.ROLES) ? 'roles' : 'members'); SS.role = null;
+  let el = $('#chSet'); if (el) el.remove();
+  el = document.createElement('div'); el.id = 'chSet'; el.className = 'ss'; document.body.append(el);
+  renderSet();
+}
+function closeSet() { const el = $('#chSet'); if (el) el.remove(); }
+function renderSet() {
+  const el = $('#chSet'), s = curServer(); if (!el || !s) return closeSet();
+  const tabs = [['general', 'General', P.SERVER], ['roles', 'Rangos', P.ROLES], ['members', 'Miembros', P.KICK | P.BAN | P.ROLES], ['channels', 'Canales', P.CHANNELS], ['invites', 'Invitaciones', P.SERVER | P.INVITE], ['bans', 'Baneos', P.BAN]].filter(t => can(t[2]));
+  if (!tabs.some(t => t[0] === SS.tab)) SS.tab = tabs[0] ? tabs[0][0] : 'general';
+  el.innerHTML = `<nav class="ss-nav"><div class="ss-nav-h">${esc(s.name)}</div>${tabs.map(([k, n]) => `<button class="${SS.tab === k ? 'on' : ''}" data-sstab="${k}">${n}</button>`).join('')}
+    ${s.owner === C.me.id ? `<div class="ss-sep"></div><button class="danger" data-ssdelete>${ic.trash}Borrar servidor</button>` : ''}</nav>
+    <section class="ss-main"><button class="ss-close" data-ssclose title="Cerrar (Esc)">${ic.x}<small>ESC</small></button><div class="ss-body" id="ssBody"></div></section>`;
+  const b = $('#ssBody');
+  ({ general: setGeneral, roles: setRoles, members: setMembers, channels: setChannels, invites: setInvites, bans: setBans })[SS.tab](b, s);
+}
+function setGeneral(b, s) {
+  b.innerHTML = `<h2>General</h2>
+    <div class="ss-gen"><div class="ss-icon" style="--h:${hue(s.id)}">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : `<b>${esc(initials(s.name))}</b>`}<button class="ss-icon-e" data-ssimg="icon" title="Cambiar ícono">${ic.img}</button></div>
+      <div class="ss-gen-f"><label class="ch-field"><span>Nombre del servidor</span><input id="ssName" maxlength="40" value="${esc(s.name)}"></label>
+      <div class="pe-btns">${s.icon ? `<button class="btn btn-plain sm" data-ssclear="icon">Quitar ícono</button>` : ''}</div></div></div>
+    <label class="ch-field"><span>Descripción</span><textarea id="ssDesc" maxlength="300" rows="3" placeholder="De qué se trata el servidor">${esc(s.description || '')}</textarea></label>
+    <div class="ch-field"><span>Portada (se ve arriba de los canales y de fondo del chat)</span><div class="ss-banner" style="${s.banner ? `background-image:url('${esc(s.banner)}')` : `--h:${hue(s.id)}`}"><button class="btn btn-plain sm" data-ssimg="banner">${ic.img}${s.banner ? 'Cambiar' : 'Elegir imagen'}</button>${s.banner ? `<button class="btn btn-plain sm" data-ssclear="banner">Quitar</button>` : ''}</div></div>
+    <div class="ss-save"><button class="btn btn-primary" data-sssave>Guardar cambios</button></div>`;
+}
+async function saveServer(upd) {
+  const s = curServer();
+  const { error } = await sb.from('servers').update(upd).eq('id', s.id);
+  if (error) return oops(sqlErr(error) ? 'Falta correr chat2.sql en Supabase' : 'No se pudo guardar', error), false;
+  await loadServers(); renderRail(); renderSide(); paintBg(); renderSet(); say('Cambios guardados'); return true;
+}
+function permToggles(perms, lockAdmin) {
+  return PERM_LIST.map(([k, n, d]) => `<label class="ss-perm ${k === 'ADMIN' ? 'warn' : ''}"><div><b>${n}</b><small>${d}</small></div><input type="checkbox" class="sw" data-perm="${P[k]}" ${perms & P[k] ? 'checked' : ''} ${lockAdmin && k === 'ADMIN' ? 'disabled' : ''}></label>`).join('');
+}
+function setRoles(b, s) {
+  const myTop = topPos(C.me.id);
+  const roles = C.roles;
+  const r = SS.role === 'everyone' ? null : roles.find(x => x.id === SS.role);
+  const editable = rr => rr && rr.position < myTop;
+  b.innerHTML = `<h2>Rangos</h2><p class="ss-p">Los rangos sirven para ordenar a la gente y darle permisos. Los de arriba mandan sobre los de abajo. Solo podés tocar los rangos que están debajo del tuyo.</p>
+    <div class="ss-roles"><div class="ss-rlist">
+      <button class="btn btn-primary sm" data-ssnewrole>${ic.plus}Crear rango</button>
+      ${roles.map((x, i) => `<div class="ss-ritem ${SS.role === x.id ? 'on' : ''}" data-ssrole="${x.id}"><i style="background:${esc(x.color || '#8d8d8d')}"></i><span>${esc(x.name)}</span><small>${C.mroles.filter(m => m.role_id === x.id).length}</small>${editable(x) ? `<span class="ss-rmove"><button class="ch-icon xs" data-ssmove="${x.id}" data-d="1" ${i === 0 ? 'disabled' : ''} title="Subir">${ic.up}</button><button class="ch-icon xs" data-ssmove="${x.id}" data-d="-1" ${i === roles.length - 1 ? 'disabled' : ''} title="Bajar">${ic.dn}</button></span>` : `<span class="ss-lock" title="Está a tu nivel o más arriba">${ic.shield}</span>`}</div>`).join('')}
+      <div class="ss-ritem ${SS.role === 'everyone' ? 'on' : ''}" data-ssrole="everyone"><i></i><span>@todos</span><small>base</small></div>
+    </div>
+    <div class="ss-redit">${SS.role === 'everyone' ? `<h3>@todos</h3><p class="ss-p">Lo que puede hacer cualquier persona del servidor, aunque no tenga ningún rango.</p><div class="ss-perms" data-sseveryone>${permToggles(Number(s.everyone_perms == null ? 239 : s.everyone_perms), true)}</div>`
+      : r ? `<div class="ss-rhead"><label class="ch-field"><span>Nombre del rango</span><input id="ssRName" maxlength="32" value="${esc(r.name)}" ${editable(r) ? '' : 'disabled'}></label>
+        <div class="ch-field"><span>Color</span><div class="pe-colors">${ROLE_COLORS.map(c => `<button type="button" style="--c:${c}" data-rcolor="${c}" class="${r.color === c ? 'on' : ''}" ${editable(r) ? '' : 'disabled'}></button>`).join('')}<label class="pe-custom"><input type="color" id="ssRColor" value="${esc(r.color || '#8d8d8d')}" ${editable(r) ? '' : 'disabled'}></label></div></div>
+        <label class="ss-perm"><div><b>Mostrar aparte en la lista de miembros</b><small>Los que tienen este rango aparecen en su propio grupo</small></div><input type="checkbox" class="sw" id="ssRHoist" ${r.hoist ? 'checked' : ''} ${editable(r) ? '' : 'disabled'}></label></div>
+        <h4 class="ss-h4">Permisos</h4><div class="ss-perms" data-ssrperms="${r.id}">${permToggles(Number(r.perms), false).replace(/<input /g, editable(r) ? '<input ' : '<input disabled ')}</div>
+        <h4 class="ss-h4">Miembros con este rango · ${C.mroles.filter(m => m.role_id === r.id).length}</h4>
+        <div class="ss-rmem">${C.mroles.filter(m => m.role_id === r.id).map(m => { const p = prof(m.user_id); return p ? `<div class="ss-mrow">${avatar(p, 'sm')}<b>${esc(p.name)}</b>${editable(r) ? `<button class="ch-icon xs" data-ssunrole="${m.user_id}" data-r="${r.id}" title="Sacarle el rango">${ic.x}</button>` : ''}</div>` : ''; }).join('') || '<p class="ch-empty-s">Nadie tiene este rango. Dáselo desde la pestaña Miembros.</p>'}</div>
+        ${editable(r) ? `<div class="ss-save"><button class="btn btn-plain danger" data-ssdelrole="${r.id}">${ic.trash}Borrar rango</button><button class="btn btn-primary" data-sssaverole="${r.id}">Guardar rango</button></div>` : ''}`
+      : '<div class="ss-pick">Elegí un rango de la izquierda para editarlo, o creá uno nuevo.</div>'}</div></div>`;
+}
+function setMembers(b, s) {
+  const myTop = topPos(C.me.id), assignable = C.roles.filter(r => r.position < myTop);
+  const list = [...C.members].sort((a, b2) => topPos(b2.user_id) - topPos(a.user_id));
+  b.innerHTML = `<h2>Miembros · ${list.length}</h2><input class="ch-search" id="ssMemQ" placeholder="Buscar miembros" autocomplete="off">
+    <div class="ss-mems">${list.map(m => { const p = prof(m.user_id); if (!p) return ''; const below = topPos(m.user_id) < myTop && m.user_id !== C.me.id;
+      return `<div class="ss-mem" data-name="${esc(p.name.toLowerCase())}">${avatar(p, 'sm')}<div class="ss-mem-n"><b ${nameColor(p.id)}>${esc(p.name)}${s.owner === p.id ? ' 👑' : ''}</b><small>Entró el ${new Date(m.joined_at || m.created_at || Date.now()).toLocaleDateString('es-AR')}</small></div>
+      <div class="ss-mem-r">${rolesOf(p.id).map(r => `<span class="ss-chip" style="--rc:${esc(r.color || '#8d8d8d')}"><i></i>${esc(r.name)}${can(P.ROLES) && r.position < myTop ? `<button data-ssunrole="${p.id}" data-r="${r.id}" title="Sacar">${ic.x}</button>` : ''}</span>`).join('')}
+        ${can(P.ROLES) && assignable.length ? `<button class="ss-chip add" data-ssgive="${p.id}" title="Dar rango">${ic.plus}</button>` : ''}</div>
+      ${below ? `<div class="ss-mem-a">${can(P.KICK) ? `<button class="btn btn-plain sm" data-sskick="${p.id}">Echar</button>` : ''}${can(P.BAN) ? `<button class="btn btn-plain sm danger" data-ssban="${p.id}">Banear</button>` : ''}</div>` : '<div class="ss-mem-a"></div>'}</div>`; }).join('')}</div>`;
+  $('#ssMemQ').addEventListener('input', e => { const v = e.target.value.toLowerCase(); b.querySelectorAll('.ss-mem').forEach(r => r.hidden = !r.dataset.name.includes(v)); });
+}
+function setChannels(b) {
+  b.innerHTML = `<h2>Canales</h2><p class="ss-p">Ordená los canales, cambiales el tema o ponles modo lento.</p>
+    <div class="ss-chs">${C.channels.map((c, i) => `<div class="ss-ch">${ic.hash}<b>${esc(c.name)}</b><small>${esc(c.topic || '')}</small>${c.slowmode ? `<span class="ss-chip">${ic.clock}${c.slowmode} s</span>` : ''}
+      <span class="ss-rmove"><button class="ch-icon xs" data-sschmove="${c.id}" data-d="-1" ${i === 0 ? 'disabled' : ''}>${ic.up}</button><button class="ch-icon xs" data-sschmove="${c.id}" data-d="1" ${i === C.channels.length - 1 ? 'disabled' : ''}>${ic.dn}</button></span><button class="btn btn-plain sm" data-chedch="${c.id}">Editar</button></div>`).join('')}</div>
+    <button class="btn btn-primary sm" data-chnewch>${ic.plus}Crear canal</button>`;
+}
+async function setInvites(b, s) {
+  b.innerHTML = `<h2>Invitaciones</h2><div class="ch-loading"><i></i><i></i><i></i></div>`;
+  const { data } = await sb.from('invites').select('*').eq('server_id', s.id).order('created_at', { ascending: false });
+  if (SS.tab !== 'invites' || !$('#ssBody')) return;
+  const live = (data || []).filter(i => (!i.expires_at || new Date(i.expires_at) > Date.now()) && (!i.max_uses || i.uses < i.max_uses));
+  await loadProfiles(live.map(i => i.created_by));
+  b.innerHTML = `<h2>Invitaciones activas · ${live.length}</h2><p class="ss-p">Las invitaciones vencidas o usadas del todo dejan de funcionar solas.</p>
+    <div class="ss-invs">${live.length ? `<div class="ss-inv h"><span>Creada por</span><span>Código</span><span>Usos</span><span>Vence</span><span></span></div>` + live.map(i => { const p = prof(i.created_by); return `<div class="ss-inv"><span>${avatar(p, 'xs')}${esc(p ? p.name : '')}</span><code>${esc(i.code)}</code><span>${i.uses}${i.max_uses ? ' / ' + i.max_uses : ''}</span><span>${i.expires_at ? untilText(i.expires_at) : 'Nunca'}</span><span>${i.created_by === C.me.id || can(P.SERVER) ? `<button class="ch-icon xs" data-ssdelinv="${esc(i.code)}" title="Anular">${ic.trash}</button>` : ''}</span></div>`; }).join('') : '<p class="ch-empty-s">No hay invitaciones activas.</p>'}</div>
+    ${can(P.INVITE) ? `<button class="btn btn-primary sm" data-chinvite>${ic.addf}Invitar gente</button>` : ''}`;
+}
+async function setBans(b, s) {
+  b.innerHTML = `<h2>Baneos</h2><div class="ch-loading"><i></i><i></i><i></i></div>`;
+  const { data } = await sb.from('bans').select('*').eq('server_id', s.id).order('created_at', { ascending: false });
+  if (SS.tab !== 'bans' || !$('#ssBody')) return;
+  await loadProfiles((data || []).map(x => x.user_id));
+  b.innerHTML = `<h2>Baneos · ${(data || []).length}</h2><p class="ss-p">La gente baneada no puede volver a entrar, ni con invitación.</p>
+    <div class="ss-mems">${(data || []).map(x => { const p = prof(x.user_id); return `<div class="ss-mem">${avatar(p, 'sm')}<div class="ss-mem-n"><b>${esc(p ? p.name : 'Alguien')}</b><small>${x.reason ? esc(x.reason) : 'Sin motivo'}</small></div><div></div><div class="ss-mem-a"><button class="btn btn-plain sm" data-ssunban="${x.user_id}">Desbanear</button></div></div>`; }).join('') || '<p class="ch-empty-s">No hay nadie baneado.</p>'}</div>`;
+}
+function channelDialog(id) {
+  const c = C.channels.find(x => x.id === id); if (!c) return;
+  dialog('Editar canal', `<label class="ch-field"><span>Nombre</span><input name="n" maxlength="32" value="${esc(c.name)}" autocomplete="off"></label>
+    <label class="ch-field"><span>Tema (se ve arriba del chat)</span><input name="t" maxlength="120" value="${esc(c.topic || '')}" placeholder="De qué se habla acá" autocomplete="off"></label>
+    <label class="ch-field"><span>Modo lento</span><select name="s">${[[0, 'Apagado'], [5, '5 segundos'], [10, '10 segundos'], [30, '30 segundos'], [60, '1 minuto'], [300, '5 minutos'], [900, '15 minutos']].map(([v, n]) => `<option value="${v}" ${Number(c.slowmode || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    ${C.channels.length > 1 ? `<button type="button" class="btn btn-plain danger sm" data-chdelch="${c.id}">${ic.trash}Borrar canal</button>` : ''}`, 'Guardar', async f => {
     const n = f.n.value.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9áéíóúñ_-]/g, ''); if (!n) return false;
-    const { error } = await sb.from('channels').insert({ server_id: C.view.id, name: n, position: C.channels.length }); if (error) { toast('No se pudo crear', I.info); return false; }
-    await loadServer(C.view.id); render();
+    const { error } = await sb.from('channels').update({ name: n, topic: f.t.value.trim() || null, slowmode: Number(f.s.value) }).eq('id', c.id);
+    if (error) { oops(sqlErr(error) ? 'Falta correr chat2.sql en Supabase' : 'No se pudo guardar', error); return false; }
+    await loadServer(C.view.id); renderSide(); renderHeader(); if ($('#chSet')) renderSet();
   });
-  if ((b = q('[data-chrole]'))) { closePop(); await sb.rpc('set_role', { p_server: C.view.id, p_user: b.dataset.chrole, p_role: b.dataset.r }); await loadServer(C.view.id); return renderMembers(); }
-  if ((b = q('[data-chkick]'))) { closePop(); if (!confirm('¿Echar a esta persona del servidor?')) return; await sb.from('members').delete().match({ server_id: C.view.id, user_id: b.dataset.chkick }); await loadServer(C.view.id); return renderMembers(); }
-  if ((b = q('[data-chuser]'))) return userCard(b.dataset.chuser, b);
-  if ((b = q('.ch-msg .cv.msg, .ch-msg-h b'))) { const id = b.closest('.ch-msg') && C.msgs.find(m => m.id === Number(b.closest('.ch-msg').dataset.mid)); if (id) return userCard(id.author, b); }
-  if ((b = q('[data-chreact]'))) return toggleReact(Number(b.dataset.chreact), b.dataset.e);
-  if ((b = q('[data-chpick]'))) return emojiPicker(b, em => toggleReact(Number(b.dataset.chpick), em));
-  if ((b = q('[data-chreply]'))) { C.reply = Number(b.dataset.chreply); C.editing = null; renderComposer(); return $('#chInput').focus(); }
-  if (q('[data-chnoreply]')) { C.reply = null; return renderComposer(); }
-  if (q('[data-chnoedit]')) { C.editing = null; $('#chInput').value = ''; return renderComposer(); }
-  if ((b = q('[data-chedit]'))) { const m = C.msgs.find(x => x.id === Number(b.dataset.chedit)); C.editing = m.id; C.reply = null; renderComposer(); const box = $('#chInput'); box.value = m.body; autoGrow(box); return box.focus(); }
-  if ((b = q('[data-chdelete]'))) { if (!e.shiftKey && !confirm('¿Borrar este mensaje?')) return; const id = Number(b.dataset.chdelete); await sb.from('messages').delete().eq('id', id); C.msgs = C.msgs.filter(m => m.id !== id); return renderMsgs(); }
-  if ((b = q('[data-chjump]'))) { const el = document.querySelector(`.ch-msg[data-mid="${b.dataset.chjump}"]`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); } return; }
-  if (q('[data-chimg]')) { closePop(); return $('#chFile').click(); }
-  if ((b = q('[data-chemoji]'))) return emojiPicker(b, em => { const box = $('#chInput'); const s = box.selectionStart || box.value.length; box.value = box.value.slice(0, s) + em + box.value.slice(s); box.focus(); box.selectionStart = box.selectionEnd = s + em.length; });
-  if (q('[data-chsend]')) return send();
-  if ((b = q('[data-chzoom]'))) { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${esc(b.src)}" alt="">`; lb.onclick = () => lb.remove(); document.body.append(lb); }
+}
+// Menú del nombre del servidor (como en Discord)
+function serverMenu(at) {
+  const s = curServer(); if (!s) return;
+  const canSet = can(P.SERVER) || can(P.ROLES) || can(P.KICK) || can(P.BAN) || can(P.CHANNELS);
+  popup(`<div class="ch-ctx wide">${can(P.INVITE) ? `<button data-chinvite class="accent">${ic.addf}Invitar gente</button>` : ''}
+    ${canSet ? `<button data-chsrvset>${ic.gear}Ajustes del servidor</button>` : ''}
+    ${can(P.CHANNELS) ? `<button data-chnewch>${ic.plus}Crear canal</button>` : ''}
+    <button data-chsrvinfo>${ic.users}Ver miembros</button>
+    ${s.owner !== C.me.id ? `<div class="pf-sep"></div><button class="danger" data-chleave>${ic.out}Salir del servidor</button>` : ''}</div>`, at);
+  const p = $('#chPop'), r = at.getBoundingClientRect(); p.style.left = r.left + 'px'; p.style.top = (r.bottom + 6) + 'px'; p.style.width = r.width + 'px';
+}
+document.addEventListener('click', async e => {
+  if (!e.target.closest('#chSet')) return;
+  const q = s => e.target.closest(s); let b;
+  const s = curServer(); if (!s) return;
+  if (q('[data-ssclose]')) return closeSet();
+  if ((b = q('[data-sstab]'))) { SS.tab = b.dataset.sstab; return renderSet(); }
+  if (q('[data-ssdelete]')) { if (!await askConfirm('Borrar servidor', `Se borra <b>${esc(s.name)}</b> con todos sus canales y mensajes, para todos. No se puede deshacer.`, 'Borrar servidor')) return; const { error } = await sb.from('servers').delete().eq('id', s.id); if (error) return oops('No se pudo borrar', error); closeSet(); await loadServers(); C.view = { type: 'home' }; C.room = null; render(); return say('Servidor borrado'); }
+  if (q('[data-sssave]')) return saveServer({ name: $('#ssName').value.trim() || s.name, description: $('#ssDesc').value.trim() || null });
+  if ((b = q('[data-ssclear]'))) return saveServer({ [b.dataset.ssclear]: null });
+  if ((b = q('[data-ssimg]'))) { const f = await pickFile(); if (!f) return; if (f.size > 8 * 1024 * 1024) return say('Esa imagen pesa más de 8 MB', I.info); try { const url = f.type === 'image/gif' ? (await uploadFile(f, 'image')).url : await uploadBlob(b.dataset.ssimg === 'icon' ? await squareImage(f, 256) : await squareImage(f, 0, 960, 360), 'srv-' + b.dataset.ssimg); return saveServer({ [b.dataset.ssimg]: url }); } catch (err) { return oops('No se pudo subir', err); } }
+  // Rangos
+  if (q('[data-ssnewrole]')) { const pos = Math.min(topPos(C.me.id) - 1, (C.roles[0] ? C.roles[0].position : 0) + 1); const { data, error } = await sb.from('roles').insert({ server_id: s.id, name: 'Rango nuevo', color: ROLE_COLORS[C.roles.length % ROLE_COLORS.length], position: Math.max(1, pos), perms: 0 }).select().single(); if (error) return oops(sqlErr(error) ? 'Falta correr chat2.sql en Supabase' : 'No se pudo crear', error); await loadServer(s.id); SS.role = data.id; return renderSet(); }
+  if ((b = q('[data-ssrole]')) && !q('[data-ssmove]')) { SS.role = b.dataset.ssrole; return renderSet(); }
+  if ((b = q('[data-rcolor]'))) { $('#ssRColor').value = b.dataset.rcolor; b.parentElement.querySelectorAll('[data-rcolor]').forEach(x => x.classList.toggle('on', x === b)); return; }
+  if ((b = q('[data-sssaverole]'))) { const box = $('#chSet').querySelector('[data-ssrperms]'); const perms = [...box.querySelectorAll('[data-perm]')].reduce((a, i) => a | (i.checked ? Number(i.dataset.perm) : 0), 0);
+    const { error } = await sb.from('roles').update({ name: $('#ssRName').value.trim() || 'Rango', color: $('#ssRColor').value, hoist: $('#ssRHoist').checked, perms }).eq('id', b.dataset.sssaverole);
+    if (error) return oops('No se pudo guardar', error); await loadServer(s.id); renderSet(); renderMembers(); return say('Rango guardado'); }
+  if ((b = q('[data-ssdelrole]'))) { const r = C.roles.find(x => x.id === b.dataset.ssdelrole); if (!await askConfirm('Borrar rango', `Se borra el rango <b>${esc(r.name)}</b> y se lo saca a todos los que lo tienen.`, 'Borrar')) return; await sb.from('roles').delete().eq('id', r.id); SS.role = null; await loadServer(s.id); renderSet(); return renderMembers(); }
+  if ((b = q('[data-ssmove]'))) { const i = C.roles.findIndex(x => x.id === b.dataset.ssmove), j = i - Number(b.dataset.d); const a = C.roles[i], o = C.roles[j]; if (!a || !o) return; if (o.position >= topPos(C.me.id)) return say('No podés subirlo por encima de tu propio rango', I.info);
+    const pa = a.position, po = o.position === pa ? pa + Number(b.dataset.d) : o.position; await Promise.all([sb.from('roles').update({ position: po }).eq('id', a.id), sb.from('roles').update({ position: pa }).eq('id', o.id)]); await loadServer(s.id); return renderSet(); }
+  if ((b = q('[data-ssunrole]'))) { await sb.from('member_roles').delete().match({ user_id: b.dataset.ssunrole, role_id: b.dataset.r }); await loadServer(s.id); renderSet(); return renderMembers(); }
+  if ((b = q('[data-ssgive]'))) { const uid = b.dataset.ssgive, has = new Set(C.mroles.filter(m => m.user_id === uid).map(m => m.role_id)); const opts = C.roles.filter(r => r.position < topPos(C.me.id) && !has.has(r.id));
+    if (!opts.length) return say('No hay más rangos para darle', I.info);
+    const p = popup(`<div class="ch-ctx">${opts.map(r => `<button data-ssgiveto="${uid}" data-r="${r.id}"><i class="ss-dot" style="background:${esc(r.color || '#8d8d8d')}"></i>${esc(r.name)}</button>`).join('')}</div>`, b);
+    return p.addEventListener('click', async ev => { const x = ev.target.closest('[data-ssgiveto]'); if (!x) return; closePop(); const { error } = await sb.from('member_roles').insert({ server_id: s.id, user_id: uid, role_id: x.dataset.r }); if (error) return oops('No se pudo dar el rango', error); await loadServer(s.id); renderSet(); renderMembers(); }); }
+  // Permisos de @todos: se guardan al toque
+  if ((b = q('[data-sseveryone] [data-perm]'))) { const box = b.closest('[data-sseveryone]'); const perms = [...box.querySelectorAll('[data-perm]')].reduce((a, i) => a | (i.checked ? Number(i.dataset.perm) : 0), 0); const { error } = await sb.from('servers').update({ everyone_perms: perms }).eq('id', s.id); if (error) return oops('No se pudo guardar', error); await loadServers(); return say('Permisos de @todos guardados'); }
+  if ((b = q('[data-sskick]'))) { const p = prof(b.dataset.sskick); if (!await askConfirm('Echar del servidor', `¿Echar a <b>${esc(p.name)}</b>? Puede volver a entrar si lo invitan.`, 'Echar')) return; const { error } = await sb.from('members').delete().match({ server_id: s.id, user_id: p.id }); if (error) return oops('No se pudo echar', error); await loadServer(s.id); renderSet(); return renderMembers(); }
+  if ((b = q('[data-ssban]'))) { const p = prof(b.dataset.ssban); banDialog(p); return; }
+  if ((b = q('[data-ssunban]'))) { await sb.from('bans').delete().match({ server_id: s.id, user_id: b.dataset.ssunban }); return renderSet(); }
+  if ((b = q('[data-ssdelinv]'))) { await sb.from('invites').delete().eq('code', b.dataset.ssdelinv); return renderSet(); }
+  if ((b = q('[data-sschmove]'))) { const i = C.channels.findIndex(c => c.id === b.dataset.sschmove), j = i + Number(b.dataset.d); const list = [...C.channels]; [list[i], list[j]] = [list[j], list[i]]; await Promise.all(list.map((c, k) => c.position !== k ? sb.from('channels').update({ position: k }).eq('id', c.id) : null)); await loadServer(s.id); renderSide(); return renderSet(); }
 });
-document.addEventListener('submit', async e => {
-  if (e.target.id !== 'chAddF') return; e.preventDefault();
-  const tag = $('#chAddTag').value.trim(); if (!tag) return;
-  const { error } = await sb.rpc('add_friend', { p_tag: tag });
-  if (error) return toast(/no existe/.test(error.message) ? 'No hay nadie con ese código' : /sos vos/.test(error.message) ? 'Ese es tu propio código' : 'No se pudo: ' + error.message, I.info);
-  await loadFriends(); toast('Solicitud enviada', I.check); render();
-});
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'chName') login(e.target.value); });
-window.addEventListener('focus', () => { if (st.tab === 'chat' && C.room && C.msgs.length) { lastRead[roomKey()] = C.msgs[C.msgs.length - 1].id; saveRead(); C.unread.delete(roomKey()); badge(); renderSoft(); } });
+function banDialog(p) {
+  const s = curServer();
+  dialog(`Banear a ${esc(p.name)}`, `<p class="ch-dlg-p">Lo saca del servidor y no puede volver a entrar, ni con invitación. Lo podés desbanear desde Ajustes → Baneos.</p>
+    <label class="ch-field"><span>Motivo (opcional)</span><input name="r" maxlength="200" autocomplete="off"></label>`, 'Banear', async f => {
+    const { error } = await sb.rpc('ban_member', { p_server: s.id, p_user: p.id, p_reason: f.r.value.trim() || null });
+    if (error) { oops('No se pudo banear', error); return false; }
+    await loadServer(s.id); renderMembers(); if ($('#chSet')) renderSet(); say(`${p.name} fue baneado`);
+  });
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#chSet') && !$('#chDlg') && !$('#chAsk')) { closeSet(); } });
 
-/* ---------- Llamadas de voz y pantalla compartida (WebRTC; Supabase solo pasa los avisos) ---------- */
-const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+/* ---------- Llamadas: voz, cámara y pantalla compartida (WebRTC; Supabase solo pasa los avisos) ---------- */
+const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun1.l.google.com:19302' }];
 const prefs = JSON.parse(localStorage.getItem('nexo-voice') || '{"muted":false,"deaf":false}');
-const V = { key: null, label: '', stream: null, peers: new Map(), chans: new Map(), list: new Map(), metas: new Map(), muted: prefs.muted, deaf: prefs.deaf, ring: null, incoming: null, ctx: null, meters: new Map(), tone: null, calling: null, screen: null, videos: new Map(), watching: null };
+// Ajustes del micrófono y del sonido
+const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gate: 18, vols: {}, sounds: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
+const saveVP = () => localStorage.setItem('nexo-voice-prefs', JSON.stringify(VP));
+const V = { key: null, label: '', raw: null, stream: null, gateNode: null, peers: new Map(), chans: new Map(), list: new Map(), metas: new Map(), muted: prefs.muted, deaf: prefs.deaf, ring: null, incoming: null, ctx: null, meters: new Map(), levels: new Map(), tone: null, calling: null, screen: null, cam: null, videos: new Map(), watching: null, view: false, focus: null };
 const savePrefs = () => localStorage.setItem('nexo-voice', JSON.stringify({ muted: V.muted, deaf: V.deaf }));
 const vIc = {
   phone: '<svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
@@ -575,6 +1228,10 @@ const vIc = {
   screen: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M12 13V7M9 10l3-3 3 3"/></svg>',
   screenOff: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M9.5 7.5l5 5M14.5 7.5l-5 5"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  cam: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/></svg>',
+  camOff: '<svg viewBox="0 0 24 24"><path d="M15.5 13.5v2a2.5 2.5 0 0 1-2.5 2.5H5a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 5 6h1M10 6h3a2.5 2.5 0 0 1 2.5 2.5v2l6-3.5v10M3 3l18 18"/></svg>',
+  grid: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>',
+  min: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
 };
 function voiceChan(key) {
   if (V.chans.has(key)) return V.chans.get(key);
@@ -588,74 +1245,109 @@ function voiceChan(key) {
       if (before.some(id => id !== C.me.id && !ids.includes(id))) blip(false);
       syncPeers(ids);
     }
-    renderSide(); renderVoiceDock(); renderHeader();
+    renderSide(); renderVoiceDock(); renderHeader(); renderMembers();
   });
   ch.on('broadcast', { event: 'sig' }, ({ payload: p }) => { if (V.key === key && p && p.to === C.me.id) onSignal(p); });
+  // Saludo al entrar: la conexión arranca sin esperar a que se actualice la lista de presentes
+  ch.on('broadcast', { event: 'hello' }, ({ payload: p }) => {
+    if (V.key !== key || !p || p.id === C.me.id || (p.to && p.to !== C.me.id)) return;
+    if (C.me.id < p.id) { if (!V.peers.has(p.id)) makePeer(p.id); }
+    else if (!p.to) ch.send({ type: 'broadcast', event: 'hello', payload: { id: C.me.id, to: p.id } });
+  });
   ch._ready = new Promise(res => ch.subscribe(s => { if (s === 'SUBSCRIBED') res(); }));
   V.chans.set(key, ch);
   return ch;
 }
 function dropChan(key) { const ch = V.chans.get(key); if (ch && V.key !== key) { sb.removeChannel(ch); V.chans.delete(key); V.list.delete(key); } }
-const myMeta = () => ({ id: C.me.id, muted: V.muted, deaf: V.deaf, sharing: !!V.screen, at: Date.now() });
-function pushMeta() { const ch = V.key && V.chans.get(V.key); if (ch) ch.track(myMeta()); }
-async function joinVoice(key, label) {
+const myMeta = () => ({ id: C.me.id, muted: V.muted, deaf: V.deaf, sharing: !!V.screen, cam: !!V.cam, camId: V.cam ? V.cam.id : null, screenId: V.screen ? V.screen.id : null, at: Date.now() });
+function pushMeta() { const ch = V.key && V.chans.get(V.key); if (ch) ch.track(myMeta()); trackMe(); }
+const audioConstraints = () => ({ deviceId: VP.input ? { ideal: VP.input } : undefined, echoCancellation: VP.ec, noiseSuppression: VP.ns, autoGainControl: VP.agc, channelCount: 1 });
+// El micrófono pasa por una "puerta": si el sonido es más bajo que la sensibilidad elegida, no se manda
+async function openMic() {
+  const raw = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(), video: false });
+  const ctx = V.ctx = V.ctx || new AudioContext(); if (ctx.state === 'suspended') ctx.resume();
+  const src = ctx.createMediaStreamSource(raw), gain = ctx.createGain(), dest = ctx.createMediaStreamDestination(), an = ctx.createAnalyser();
+  an.fftSize = 512; src.connect(an); src.connect(gain).connect(dest);
+  V.raw = raw; V.gateNode = { gain, an, buf: new Uint8Array(512), open: 0 };
+  return dest.stream;
+}
+setInterval(() => {
+  const g = V.gateNode; if (!g || !V.key) return;
+  g.an.getByteTimeDomainData(g.buf); let s = 0; for (const v of g.buf) s += (v - 128) ** 2;
+  const lvl = Math.min(100, Math.sqrt(s / g.buf.length) * 4); V.levels.set('me', lvl);
+  const th = VP.auto ? 8 : VP.gate;
+  if (lvl >= th) g.open = Date.now();
+  const on = Date.now() - g.open < 350;
+  g.gain.gain.setTargetAtTime(on ? 1 : 0, V.ctx.currentTime, on ? .005 : .06);
+}, 40);
+async function joinVoice(key, label, withCam) {
   if (V.key === key) return;
   if (V.key) await leaveVoice();
-  try { V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); }
-  catch { return toast('No pude usar el micrófono. Fijate que esté conectado y que Windows deje usarlo', I.info); }
-  V.key = key; V.label = label;
+  const sid = key.startsWith('vs:') ? key.slice(3) : null;
+  if (sid && !can(P.VOICE, sid)) return say('No tenés permiso para entrar a la voz de este servidor', I.info);
+  const ch = voiceChan(key);
+  let stream;
+  try { [stream] = await Promise.all([openMic(), ch._ready]); }
+  catch { return say('No pude usar el micrófono. Fijate que esté conectado y que Windows deje usarlo', I.info); }
+  V.key = key; V.label = label; V.stream = stream;
   V.stream.getAudioTracks().forEach(t => t.enabled = !V.muted);
-  meter(C.me.id, V.stream);
-  const ch = voiceChan(key); await ch._ready;
+  meter(C.me.id, V.raw);
   await ch.track(myMeta());
-  blip(true); renderVoiceDock(); renderSoft();
+  ch.send({ type: 'broadcast', event: 'hello', payload: { id: C.me.id } });
+  syncPeers(Object.keys(ch.presenceState()));
+  blip(true); renderVoiceDock(); renderSoft(); trackMe();
+  if (withCam) toggleCam();
 }
 async function leaveVoice(quiet) {
   if (!V.key) return;
   const key = V.key;
   if (V.screen) stopShare(true);
+  if (V.cam) stopCam(true);
   V.key = null;
   for (const id of [...V.peers.keys()]) closePeer(id);
-  if (V.stream) V.stream.getTracks().forEach(t => t.stop()); V.stream = null;
-  V.meters.clear(); V.videos.clear(); closeStage();
+  [V.stream, V.raw].forEach(s => s && s.getTracks().forEach(t => t.stop())); V.stream = V.raw = null; V.gateNode = null;
+  V.meters.clear(); V.videos.clear(); closeStage(); closeCallView();
   const ch = V.chans.get(key); if (ch) { try { await ch.untrack(); } catch {} }
   if (!(C.view.type === 'server' && key === 'vs:' + C.view.id)) dropChan(key);
   if (V.calling) { ringSend(V.calling.other, 'cancel', { dm: V.calling.dm }); clearTimeout(V.calling.t); V.calling = null; }
   stopTone(); if (!quiet) blip(false);
-  renderVoiceDock(); renderSoft();
+  renderVoiceDock(); renderSoft(); trackMe();
 }
 function syncPeers(ids) {
   for (const id of ids) if (id !== C.me.id && !V.peers.has(id) && C.me.id < id) makePeer(id);
-  for (const id of [...V.peers.keys()]) if (!ids.includes(id)) closePeer(id);
+  for (const id of [...V.peers.keys()]) if (!ids.includes(id) && V.peers.get(id).born < Date.now() - 4000) closePeer(id);
   if (V.calling && ids.includes(V.calling.other)) { clearTimeout(V.calling.t); V.calling = null; stopTone(); }
 }
-// Negociación "educada": los dos pueden renegociar (por ej. al compartir pantalla) sin pisarse
+// Negociación "educada": los dos pueden renegociar (al prender cámara o compartir pantalla) sin pisarse
 function makePeer(id) {
+  if (!V.stream) return null;
   const pc = new RTCPeerConnection({ iceServers: ICE });
-  const peer = { pc, audio: new Audio(), queue: [], making: false, ignore: false, polite: C.me.id > id, screenSender: null };
-  peer.audio.autoplay = true; peer.audio.muted = V.deaf;
+  const peer = { pc, audio: new Audio(), queue: [], making: false, ignore: false, polite: C.me.id > id, screenSender: null, camSender: null, born: Date.now() };
+  peer.audio.autoplay = true; peer.audio.muted = V.deaf; peer.audio.volume = Math.min(1, (VP.vols[id] == null ? 100 : VP.vols[id]) / 100);
+  try { if (VP.output && peer.audio.setSinkId) peer.audio.setSinkId(VP.output); } catch {}
   V.peers.set(id, peer);
   V.stream.getTracks().forEach(t => pc.addTrack(t, V.stream));
   if (V.screen) peer.screenSender = pc.addTrack(V.screen.getVideoTracks()[0], V.screen);
+  if (V.cam) peer.camSender = pc.addTrack(V.cam.getVideoTracks()[0], V.cam);
   pc.onicecandidate = e => { if (e.candidate) sig(id, { cand: e.candidate.toJSON() }); };
   pc.ontrack = e => {
     if (e.track.kind === 'audio') { peer.audio.srcObject = e.streams[0] || new MediaStream([e.track]); peer.audio.play().catch(() => {}); meter(id, peer.audio.srcObject); return; }
     const s = e.streams[0] || new MediaStream([e.track]);
-    V.videos.set(id, s);
-    const gone = () => { if (V.videos.get(id) === s) { V.videos.delete(id); if (V.watching === id) closeStage(); renderVoiceDock(); } };
-    e.track.onended = gone; e.track.onmute = gone; e.track.onunmute = () => { V.videos.set(id, s); renderVoiceDock(); };
-    renderVoiceDock();
+    const vids = V.videos.get(id) || new Map(); vids.set(s.id, s); V.videos.set(id, vids);
+    const gone = () => { const m = V.videos.get(id); if (m && m.get(s.id) === s) { m.delete(s.id); if (V.watching === id && !screenOf(id)) closeStage(); renderVoiceDock(); renderCallView(); } };
+    e.track.onended = gone; e.track.onmute = gone; e.track.onunmute = () => { const m = V.videos.get(id) || new Map(); m.set(s.id, s); V.videos.set(id, m); renderVoiceDock(); renderCallView(); };
+    renderVoiceDock(); renderCallView();
   };
   pc.onnegotiationneeded = async () => {
     try { peer.making = true; await pc.setLocalDescription(); sig(id, { sdp: pc.localDescription.toJSON() }); } catch {} finally { peer.making = false; }
   };
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed') { closePeer(id); if (C.me.id < id) setTimeout(() => V.key && (V.list.get(V.key) || []).includes(id) && !V.peers.has(id) && makePeer(id), 1500); }
+    if (pc.connectionState === 'failed') { closePeer(id); if (C.me.id < id) setTimeout(() => V.key && (V.list.get(V.key) || []).includes(id) && !V.peers.has(id) && makePeer(id), 1200); }
     renderVoiceDock();
   };
   return peer;
 }
-function closePeer(id) { const p = V.peers.get(id); if (!p) return; try { p.pc.close(); } catch {} p.audio.srcObject = null; V.peers.delete(id); V.meters.delete(id); V.videos.delete(id); if (V.watching === id) closeStage(); }
+function closePeer(id) { const p = V.peers.get(id); if (!p) return; try { p.pc.close(); } catch {} p.audio.srcObject = null; V.peers.delete(id); V.meters.delete(id); V.videos.delete(id); if (V.watching === id) closeStage(); renderCallView(); }
 function sig(to, data) { const ch = V.chans.get(V.key); if (ch) ch.send({ type: 'broadcast', event: 'sig', payload: { to, from: C.me.id, ...data } }); }
 async function onSignal(p) {
   let peer = V.peers.get(p.from);
@@ -671,18 +1363,44 @@ async function onSignal(p) {
       for (const c of peer.queue.splice(0)) await pc.addIceCandidate(c).catch(() => {});
       if (p.sdp.type === 'offer') { await pc.setLocalDescription(); sig(p.from, { sdp: pc.localDescription.toJSON() }); }
     } else if (p.cand) {
-      if (pc.remoteDescription) await pc.addIceCandidate(p.cand).catch(() => { if (!peer.ignore) {} });
+      if (pc.remoteDescription) await pc.addIceCandidate(p.cand).catch(() => {});
       else peer.queue.push(p.cand);
     }
   } catch {}
+}
+// Qué video es cámara y cuál pantalla: lo dice el aviso de presencia de cada uno
+const vidsOf = id => id === C.me.id ? new Map([V.cam && [V.cam.id, V.cam], V.screen && [V.screen.id, V.screen]].filter(Boolean)) : (V.videos.get(id) || new Map());
+function camOf(id) { const m = id === C.me.id ? { camId: V.cam && V.cam.id } : V.metas.get(id) || {}; const v = vidsOf(id); return (m.camId && v.get(m.camId)) || (!m.screenId && m.cam && v.size ? [...v.values()][0] : null); }
+function screenOf(id) { const m = id === C.me.id ? { screenId: V.screen && V.screen.id } : V.metas.get(id) || {}; const v = vidsOf(id); return (m.screenId && v.get(m.screenId)) || (!m.camId && m.sharing && v.size ? [...v.values()][0] : null); }
+// Cámara
+async function toggleCam() {
+  if (!V.key) return;
+  if (V.cam) return stopCam();
+  const sid = V.key.startsWith('vs:') ? V.key.slice(3) : null;
+  if (sid && !can(P.VIDEO, sid)) return say('No tenés permiso para prender la cámara acá', I.info);
+  try { V.cam = await navigator.mediaDevices.getUserMedia({ video: { deviceId: VP.camera ? { ideal: VP.camera } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false }); }
+  catch { V.cam = null; return say('No pude usar la cámara. Fijate que esté conectada y que no la use otro programa', I.info); }
+  const track = V.cam.getVideoTracks()[0]; track.contentHint = 'motion'; track.onended = () => stopCam();
+  pushMeta();
+  for (const peer of V.peers.values()) peer.camSender = peer.pc.addTrack(track, V.cam);
+  renderVoiceDock(); openCallView();
+}
+function stopCam(quiet) {
+  if (!V.cam) return;
+  V.cam.getTracks().forEach(t => t.stop());
+  for (const peer of V.peers.values()) if (peer.camSender) { try { peer.pc.removeTrack(peer.camSender); } catch {} peer.camSender = null; }
+  V.cam = null;
+  if (!quiet) { pushMeta(); renderVoiceDock(); renderCallView(); }
 }
 // Pantalla compartida: elegís pantalla o ventana con miniaturas
 async function pickShare() {
   if (!V.key) return;
   if (V.screen) return stopShare();
+  const sid = V.key.startsWith('vs:') ? V.key.slice(3) : null;
+  if (sid && !can(P.VIDEO, sid)) return say('No tenés permiso para compartir pantalla acá', I.info);
   let list = [];
   try { list = await api.screenSources(); } catch {}
-  if (!list.length) return toast('No encontré pantallas para compartir', I.info);
+  if (!list.length) return say('No encontré pantallas para compartir', I.info);
   closePop();
   const bg = document.createElement('div'); bg.className = 'ch-dlg-bg'; bg.id = 'chDlg';
   bg.innerHTML = `<div class="ch-dlg wide"><h3>Compartir pantalla</h3><p class="ch-dlg-p">Elegí qué quieren ver los demás de la llamada.</p>
@@ -699,30 +1417,61 @@ async function startShare(sourceId) {
   try {
     await api.screenPick(sourceId);
     V.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
-  } catch { V.screen = null; return toast('No se pudo compartir la pantalla', I.info); }
+  } catch { V.screen = null; return say('No se pudo compartir la pantalla', I.info); }
   const track = V.screen.getVideoTracks()[0];
   track.contentHint = 'detail';
   track.onended = () => stopShare();
+  pushMeta();
   for (const peer of V.peers.values()) peer.screenSender = peer.pc.addTrack(track, V.screen);
-  pushMeta(); renderVoiceDock(); toast('Estás compartiendo tu pantalla', I.check);
+  renderVoiceDock(); renderCallView(); say('Estás compartiendo tu pantalla');
 }
 function stopShare(quiet) {
   if (!V.screen) return;
   V.screen.getTracks().forEach(t => t.stop());
   for (const peer of V.peers.values()) if (peer.screenSender) { try { peer.pc.removeTrack(peer.screenSender); } catch {} peer.screenSender = null; }
   V.screen = null; if (V.watching === C.me.id) closeStage();
-  if (!quiet) { pushMeta(); renderVoiceDock(); }
+  if (!quiet) { pushMeta(); renderVoiceDock(); renderCallView(); }
 }
 function openStage(id) {
-  const s = id === C.me.id ? V.screen : V.videos.get(id); if (!s) return;
+  const s = screenOf(id); if (!s) return;
   closeStage(); V.watching = id;
   const p = prof(id);
   const el = document.createElement('div'); el.className = 'vc-stage'; el.id = 'vcStage';
-  el.innerHTML = `<div class="vc-stage-h">${avatar(p, 'xs')}<b>${esc(p ? p.name : '')}</b><span>${id === C.me.id ? 'Tu pantalla' : 'está compartiendo su pantalla'}</span><button class="ch-icon" data-vcfull title="Pantalla completa">${vIc.full}</button><button class="ch-icon" data-vcclose title="Cerrar">${ic.x}</button></div><video autoplay playsinline ${id === C.me.id ? 'muted' : ''}></video>`;
+  el.innerHTML = `<div class="vc-stage-h">${avatar(p, 'xs')}<b>${esc(p ? p.name : '')}</b><span class="vc-stage-t">${id === C.me.id ? 'Tu pantalla' : 'está compartiendo su pantalla'}</span><button class="ch-icon" data-vcfull title="Pantalla completa">${vIc.full}</button><button class="ch-icon" data-vcclose title="Cerrar (Esc)">${ic.x}</button></div><video autoplay playsinline muted></video>`;
   document.body.append(el);
   const v = el.querySelector('video'); v.srcObject = s; v.muted = true; v.play().catch(() => {});
 }
 function closeStage() { const el = $('#vcStage'); if (el) el.remove(); V.watching = null; }
+// Vista de la llamada: todos en cuadritos, con cámara o con su foto
+function openCallView() { if (!V.key) return; V.view = true; renderCallView(); }
+function closeCallView() { V.view = false; V.focus = null; const el = $('#vcView'); if (el) el.remove(); }
+function renderCallView() {
+  let el = $('#vcView');
+  if (!V.view || !V.key) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'vcView'; el.className = 'vc-view'; document.body.append(el); }
+  const people = voicePeople(V.key);
+  const tiles = [];
+  for (const p of people) {
+    tiles.push({ id: p.id + ':cam', p, stream: camOf(p.id), kind: 'cam' });
+    const sc = screenOf(p.id); if (sc) tiles.push({ id: p.id + ':screen', p, stream: sc, kind: 'screen' });
+  }
+  const focus = V.focus && tiles.find(t => t.id === V.focus);
+  const key = tiles.map(t => t.id + (t.stream ? t.stream.id : '')).join('|') + '#' + (focus ? focus.id : '');
+  if (el._key !== key) {
+    el._key = key;
+    const tile = t => `<div class="vc-tile ${t.kind} ${t.stream ? 'video' : ''} ${focus && focus.id === t.id ? 'focus' : ''}" data-vtile="${t.id}" data-vuser="${t.p.id}" style="--h:${hue(t.p.id)}">
+      ${t.stream ? `<video autoplay playsinline muted ${t.p.id === C.me.id && t.kind === 'cam' ? 'class="mirror"' : ''}></video>` : `<div class="vc-tile-av">${avatar(t.p, 'xl')}</div>`}
+      <span class="vc-tile-n">${t.kind === 'screen' ? vIc.screen : ''}${esc(t.p.name)}${t.p.id === C.me.id ? ' (vos)' : ''}${vBadges(t.p.id, true)}</span></div>`;
+    el.innerHTML = `<div class="vc-view-h"><span class="vc-sig ok"><i></i><i></i><i></i></span><b>${esc(V.label)}</b><small>${people.length} en la llamada</small><button class="ch-icon" data-vcviewclose title="Achicar">${vIc.min}</button></div>
+      <div class="vc-tiles n${Math.min(tiles.length, 9)} ${focus ? 'has-focus' : ''}">${focus ? `<div class="vc-focus">${tile(focus)}</div><div class="vc-strip">${tiles.filter(t => t !== focus).map(tile).join('')}</div>` : tiles.map(tile).join('')}</div>
+      <div class="vc-view-ctl">${ctlButtons()}<button class="vc-btn hang" data-vchang title="Colgar">${vIc.hang}</button></div>`;
+    el.querySelectorAll('[data-vtile]').forEach(d => { const t = tiles.find(x => x.id === d.dataset.vtile), v = d.querySelector('video'); if (v && t.stream) { v.srcObject = t.stream; v.play().catch(() => {}); } });
+  } else {
+    el.querySelector('.vc-view-ctl').innerHTML = ctlButtons() + `<button class="vc-btn hang" data-vchang title="Colgar">${vIc.hang}</button>`;
+    el.querySelectorAll('[data-vtile]').forEach(d => { const n = d.querySelector('.vc-tile-n'); const id = d.dataset.vuser; n.querySelectorAll('.vc-st').forEach(x => x.remove()); n.insertAdjacentHTML('beforeend', vBadges(id, true)); });
+  }
+}
+const ctlButtons = () => `<button class="vc-btn ${V.muted ? 'muted' : ''}" data-vcmute title="${V.muted ? 'Activar micrófono' : 'Silenciar'}">${V.muted ? vIc.micOff : vIc.mic}</button><button class="vc-btn ${V.deaf ? 'muted' : ''}" data-vcdeaf title="${V.deaf ? 'Volver a escuchar' : 'Ensordecer'}">${V.deaf ? vIc.headOff : vIc.head}</button><button class="vc-btn ${V.cam ? 'on' : ''}" data-vccam title="${V.cam ? 'Apagar cámara' : 'Prender cámara'}">${V.cam ? vIc.cam : vIc.camOff}</button><button class="vc-btn ${V.screen ? 'live' : ''}" data-vcshare title="${V.screen ? 'Dejar de compartir' : 'Compartir pantalla'}">${V.screen ? vIc.screenOff : vIc.screen}</button>`;
 // Quién está hablando: mide el volumen de cada voz
 function meter(id, stream) {
   try {
@@ -734,17 +1483,18 @@ function meter(id, stream) {
 setInterval(() => {
   if (!V.key) return;
   for (const [id, m] of V.meters) {
-    m.an.getByteTimeDomainData(m.buf); let s = 0; for (const v of m.buf) s += (v - 128) ** 2;
-    const on = Math.sqrt(s / m.buf.length) > 4 && !(id === C.me.id && V.muted);
-    document.querySelectorAll(`[data-vuser="${id}"]`).forEach(el => el.classList.toggle('speaking', on));
+    let on;
+    if (id === C.me.id) on = V.gateNode && Date.now() - V.gateNode.open < 350 && !V.muted;
+    else { m.an.getByteTimeDomainData(m.buf); let s = 0; for (const v of m.buf) s += (v - 128) ** 2; on = Math.sqrt(s / m.buf.length) > 3; }
+    document.querySelectorAll(`[data-vuser="${id}"]`).forEach(el => el.classList.toggle('speaking', !!on));
   }
 }, 120);
-function setMute(v) { V.muted = v; if (!v && V.deaf) { V.deaf = false; V.peers.forEach(p => p.audio.muted = false); } if (V.stream) V.stream.getAudioTracks().forEach(t => t.enabled = !v); savePrefs(); pushMeta(); renderVoiceDock(); renderMeBar(); }
-function setDeaf(v) { V.deaf = v; V.peers.forEach(p => p.audio.muted = v); V.muted = v ? true : false; if (V.stream) V.stream.getAudioTracks().forEach(t => t.enabled = !V.muted); savePrefs(); pushMeta(); renderVoiceDock(); renderMeBar(); }
+function setMute(v) { V.muted = v; if (!v && V.deaf) { V.deaf = false; V.peers.forEach(p => p.audio.muted = false); } if (V.stream) V.stream.getAudioTracks().forEach(t => t.enabled = !v); if (VP.sounds) note(v ? [520, 390] : [390, 520], .08, .06); savePrefs(); pushMeta(); renderVoiceDock(); renderMeBar(); renderCallView(); }
+function setDeaf(v) { V.deaf = v; V.peers.forEach(p => p.audio.muted = v); V.muted = v ? true : false; if (V.stream) V.stream.getAudioTracks().forEach(t => t.enabled = !V.muted); if (VP.sounds) note(v ? [440, 330] : [330, 440], .08, .06); savePrefs(); pushMeta(); renderVoiceDock(); renderMeBar(); renderCallView(); }
 // Sonidos cortitos (hechos acá, sin archivos)
 function note(freqs, len = .16, vol = .1) { try { V.ctx = V.ctx || new AudioContext(); const t0 = V.ctx.currentTime; freqs.forEach((f, i) => { const o = V.ctx.createOscillator(), g = V.ctx.createGain(), t = t0 + i * len * .8; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(g).connect(V.ctx.destination); o.start(t); o.stop(t + len + .02); }); } catch {} }
-const blip = up => note(up ? [523, 784] : [659, 440], .14);
-const ping = () => { if (C.me && C.me.status !== 'dnd') note([880, 1175], .12, .06); };
+const blip = up => VP.sounds && note(up ? [523, 784] : [659, 440], .14);
+const ping = () => { if (VP.sounds && C.me && C.me.status !== 'dnd') note([880, 1175], .12, .06); };
 function startTone() { stopTone(); let n = 0; const beep = () => { note(n++ % 2 ? [784, 659] : [659, 784], .18, .08); }; beep(); V.tone = setInterval(beep, 1600); }
 function stopTone() { clearInterval(V.tone); V.tone = null; }
 // Timbre: cada uno escucha su propio canal para que le puedan llamar
@@ -753,50 +1503,120 @@ function listenRing() {
   V.ring = sb.channel('nexo-ring-' + C.me.id).on('broadcast', { event: 'ring' }, async ({ payload: p }) => {
     if (!p) return;
     if (p.kind === 'call') { if (V.key === 'vd:' + p.dm) return; await loadProfiles([p.from]); if (!C.dms.some(d => d.id === p.dm)) await loadDms(); V.incoming = p; if (C.me.status !== 'dnd') startTone(); renderIncoming(); clearTimeout(V.incT); V.incT = setTimeout(() => { if (V.incoming && V.incoming.dm === p.dm) { V.incoming = null; stopTone(); renderIncoming(); } }, 35000);
-      try { const a = prof(p.from); new Notification((a ? a.name : 'Alguien') + ' te está llamando', { body: 'Abrí Nexo para atender' }); } catch {} }
+      voiceChan('vd:' + p.dm); // se prepara la sala para que atender sea instantáneo
+      try { const a = prof(p.from); new Notification((a ? a.name : 'Alguien') + (p.cam ? ' te hace una videollamada' : ' te está llamando'), { body: 'Abrí Nexo para atender' }); } catch {} }
     else if (p.kind === 'cancel') { if (V.incoming && V.incoming.dm === p.dm) { V.incoming = null; stopTone(); renderIncoming(); } }
-    else if (p.kind === 'decline') { if (V.calling && V.calling.dm === p.dm) { const a = prof(p.from); toast(`${a ? a.name : 'La otra persona'} no puede atender ahora`, I.info); stopTone(); V.calling = null; leaveVoice(); } }
+    else if (p.kind === 'decline') { if (V.calling && V.calling.dm === p.dm) { const a = prof(p.from); say(`${a ? a.name : 'La otra persona'} no puede atender ahora`, I.info); stopTone(); V.calling = null; leaveVoice(); } }
   }).subscribe();
 }
 function ringSend(to, kind, extra) {
   const c = sb.channel('nexo-ring-' + to);
   c.subscribe(s => { if (s === 'SUBSCRIBED') { c.send({ type: 'broadcast', event: 'ring', payload: { kind, from: C.me.id, ...extra } }); setTimeout(() => sb.removeChannel(c), 2500); } });
 }
-async function callDm(dmId) {
+async function callDm(dmId, cam) {
   const d = C.dms.find(x => x.id === dmId); if (!d) return;
   const p = prof(d.other);
-  await joinVoice('vd:' + dmId, p ? p.name : 'Llamada'); if (V.key !== 'vd:' + dmId) return;
-  if ((V.list.get(V.key) || []).includes(d.other)) return;
-  V.calling = { dm: dmId, other: d.other, t: setTimeout(() => { if (V.calling && V.calling.dm === dmId) { toast(`${p ? p.name : 'La otra persona'} no atendió`, I.info); leaveVoice(); } }, 35000) };
-  ringSend(d.other, 'call', { dm: dmId }); startTone(); renderVoiceDock();
+  ringSend(d.other, 'call', { dm: dmId, cam: !!cam }); startTone(); // suena del otro lado mientras acá se prende el micrófono
+  V.calling = { dm: dmId, other: d.other, t: setTimeout(() => { if (V.calling && V.calling.dm === dmId) { say(`${p ? p.name : 'La otra persona'} no atendió`, I.info); leaveVoice(); } }, 35000) };
+  await joinVoice('vd:' + dmId, p ? p.name : 'Llamada', cam);
+  if (V.key !== 'vd:' + dmId) { stopTone(); clearTimeout(V.calling && V.calling.t); V.calling = null; return; }
+  if ((V.list.get(V.key) || []).includes(d.other)) { stopTone(); clearTimeout(V.calling.t); V.calling = null; }
+  renderVoiceDock();
 }
 function renderIncoming() {
   let el = $('#vcIn');
   if (!V.incoming) { if (el) el.remove(); return; }
   const a = prof(V.incoming.from);
   if (!el) { el = document.createElement('div'); el.id = 'vcIn'; el.className = 'vc-in'; document.body.append(el); }
-  el.innerHTML = `<div class="vc-in-ring">${avatar(a, 'lg')}</div><b>${esc(a ? a.name : 'Alguien')}</b><small>te está llamando…</small>
-    <div class="vc-in-a"><button class="vc-btn hang" data-vcdecline title="Rechazar">${vIc.hang}</button><button class="vc-btn ok" data-vcaccept title="Atender">${vIc.phone}</button></div>`;
+  el.innerHTML = `<div class="vc-in-ring">${avatar(a, 'lg')}</div><b>${esc(a ? a.name : 'Alguien')}</b><small>${V.incoming.cam ? 'te hace una videollamada…' : 'te está llamando…'}</small>
+    <div class="vc-in-a"><button class="vc-btn hang" data-vcdecline title="Rechazar">${vIc.hang}</button><button class="vc-btn ok" data-vcaccept title="Atender con voz">${vIc.phone}</button><button class="vc-btn ok" data-vcaccept="cam" title="Atender con cámara">${vIc.cam}</button></div>`;
 }
 function voicePeople(key) { return (V.list.get(key) || []).map(prof).filter(Boolean); }
-const vBadges = id => { const m = V.metas.get(id) || {}; return (m.deaf ? `<i class="vc-st">${vIc.headOff}</i>` : m.muted ? `<i class="vc-st">${vIc.micOff}</i>` : '') + (m.sharing ? '<i class="vc-live">EN VIVO</i>' : ''); };
+const vBadges = (id, noLive) => { const m = id === C.me.id && V.key ? myMeta() : V.metas.get(id) || {}; return (m.deaf ? `<i class="vc-st">${vIc.headOff}</i>` : m.muted ? `<i class="vc-st">${vIc.micOff}</i>` : '') + (m.cam && !noLive ? `<i class="vc-st cam">${vIc.cam}</i>` : '') + (m.sharing && !noLive ? '<i class="vc-live">EN VIVO</i>' : ''); };
 function renderVoiceDock() {
   let el = $('#vcDock');
   if (!V.key) { if (el) el.remove(); document.body.classList.remove('in-call'); return; }
   if (!el) { el = document.createElement('div'); el.id = 'vcDock'; el.className = 'vc-dock'; document.body.append(el); }
   document.body.classList.add('in-call');
   const people = voicePeople(V.key), alone = people.length <= 1;
-  const state = V.calling ? 'Llamando…' : alone ? 'Esperando a que entre alguien' : [...V.peers.values()].some(p => p.pc.connectionState === 'connected') ? 'Voz conectada' : 'Conectando…';
-  const shares = [...V.videos.keys()].map(prof).filter(Boolean);
-  el.innerHTML = `<div class="vc-top"><span class="vc-sig ${state === 'Voz conectada' ? 'ok' : ''}"><i></i><i></i><i></i></span><div><b>${esc(state)}</b><small>${esc(V.label)}</small></div><button class="ch-icon" data-vchang title="Colgar">${vIc.hang}</button></div>
+  const connected = [...V.peers.values()].some(p => p.pc.connectionState === 'connected');
+  const state = V.calling ? 'Llamando…' : alone ? 'Esperando a que entre alguien' : connected ? 'Voz conectada' : 'Conectando…';
+  const shares = people.filter(p => p.id !== C.me.id && screenOf(p.id));
+  const cams = people.filter(p => p.id !== C.me.id && camOf(p.id));
+  el.innerHTML = `<div class="vc-top"><span class="vc-sig ${state === 'Voz conectada' ? 'ok' : ''}"><i></i><i></i><i></i></span><div><b>${esc(state)}</b><small>${esc(V.label)}</small></div><button class="ch-icon" data-vcopen title="Abrir llamada">${vIc.grid}</button><button class="ch-icon" data-vchang title="Colgar">${vIc.hang}</button></div>
     <div class="vc-ppl">${people.map(p => `<span class="vc-p" data-vuser="${p.id}" title="${esc(p.name)}">${avatar(p, 'sm')}${vBadges(p.id)}</span>`).join('')}</div>
     ${shares.map(p => `<button class="vc-watch" data-vcwatch="${p.id}">${vIc.screen}<span><b>${esc(p.name)}</b> comparte su pantalla</span><em>Ver</em></button>`).join('')}
+    ${cams.length && !V.view ? `<button class="vc-watch" data-vcopen>${vIc.cam}<span><b>${esc(cams.map(p => p.name).slice(0, 2).join(', '))}</b> ${cams.length > 1 ? 'tienen' : 'tiene'} la cámara prendida</span><em>Ver</em></button>` : ''}
     ${V.screen ? `<button class="vc-watch mine" data-vcwatch="${C.me.id}">${vIc.screen}<span>Estás compartiendo tu pantalla</span><em>Ver</em></button>` : ''}
-    <div class="vc-ctl"><button class="vc-btn ${V.muted ? 'muted' : ''}" data-vcmute>${V.muted ? vIc.micOff : vIc.mic}</button><button class="vc-btn ${V.deaf ? 'muted' : ''}" data-vcdeaf>${V.deaf ? vIc.headOff : vIc.head}</button><button class="vc-btn ${V.screen ? 'live' : ''}" data-vcshare title="${V.screen ? 'Dejar de compartir' : 'Compartir pantalla'}">${V.screen ? vIc.screenOff : vIc.screen}</button></div>`;
+    <div class="vc-ctl">${ctlButtons()}</div>`;
+  renderCallView();
 }
 function renderMeBar() {
-  document.querySelectorAll('[data-vcmute]').forEach(b => { b.classList.toggle('muted', V.muted); b.innerHTML = V.muted ? vIc.micOff : vIc.mic; b.title = V.muted ? 'Activar micrófono' : 'Silenciar micrófono'; });
-  document.querySelectorAll('[data-vcdeaf]').forEach(b => { b.classList.toggle('muted', V.deaf); b.innerHTML = V.deaf ? vIc.headOff : vIc.head; b.title = V.deaf ? 'Volver a escuchar' : 'Ensordecer'; });
+  document.querySelectorAll('.ch-me [data-vcmute]').forEach(b => { b.classList.toggle('muted', V.muted); b.innerHTML = V.muted ? vIc.micOff : vIc.mic; b.title = V.muted ? 'Activar micrófono' : 'Silenciar micrófono'; });
+  document.querySelectorAll('.ch-me [data-vcdeaf]').forEach(b => { b.classList.toggle('muted', V.deaf); b.innerHTML = V.deaf ? vIc.headOff : vIc.head; b.title = V.deaf ? 'Volver a escuchar' : 'Ensordecer'; });
+}
+// Volumen de cada persona (clic derecho en alguien de la llamada)
+function setUserVol(id, v) { VP.vols[id] = v; saveVP(); const p = V.peers.get(id); if (p) p.audio.volume = Math.min(1, v / 100); }
+
+/* ---------- Ajustes de voz, video y chat ---------- */
+async function voiceSettings() {
+  closePop();
+  let devs = []; try { devs = await navigator.mediaDevices.enumerateDevices(); } catch {}
+  const opt = (kind, cur) => `<option value="">Predeterminado de Windows</option>` + devs.filter(d => d.kind === kind && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications').map(d => `<option value="${esc(d.deviceId)}" ${cur === d.deviceId ? 'selected' : ''}>${esc(d.label || 'Dispositivo')}</option>`).join('');
+  const bg = dialog('Voz, video y chat', `<div class="vs">
+    <div class="ch-row2"><label class="ch-field"><span>Micrófono</span><select name="in">${opt('audioinput', VP.input)}</select></label><label class="ch-field"><span>Parlantes o auriculares</span><select name="out">${opt('audiooutput', VP.output)}</select></label></div>
+    <div class="ch-field"><span>Sensibilidad del micrófono</span>
+      <label class="ss-perm slim"><div><b>Ajustar sola</b><small>Nexo decide cuándo estás hablando</small></div><input type="checkbox" class="sw" name="auto" ${VP.auto ? 'checked' : ''}></label>
+      <div class="vs-meter ${VP.auto ? 'auto' : ''}"><div class="vs-lvl" id="vsLvl"></div><input type="range" name="gate" min="0" max="60" value="${VP.gate}" ${VP.auto ? 'disabled' : ''}></div>
+      <small class="vs-hint">Hablá y mirá la barra: lo que queda a la izquierda de la marca no se manda.</small></div>
+    <div class="vs-test"><button type="button" class="btn btn-plain sm" data-vstest>${vIc.mic}Probar micrófono</button><small>Te escuchás a vos mismo para ver cómo sonás.</small></div>
+    <div class="ch-field"><span>Procesamiento de voz</span>
+      <label class="ss-perm slim"><div><b>Supresión de ruido</b><small>Saca ventiladores, teclado y ruido de fondo</small></div><input type="checkbox" class="sw" name="ns" ${VP.ns ? 'checked' : ''}></label>
+      <label class="ss-perm slim"><div><b>Cancelación de eco</b><small>Que no se escuche lo que sale de tus parlantes</small></div><input type="checkbox" class="sw" name="ec" ${VP.ec ? 'checked' : ''}></label>
+      <label class="ss-perm slim"><div><b>Volumen automático</b><small>Sube o baja tu voz para que se escuche pareja</small></div><input type="checkbox" class="sw" name="agc" ${VP.agc ? 'checked' : ''}></label></div>
+    <div class="ch-row2"><label class="ch-field"><span>Cámara</span><select name="cam">${opt('videoinput', VP.camera)}</select></label><div class="vs-cam"><video id="vsCam" muted playsinline></video><button type="button" class="btn btn-plain sm" data-vscam>${vIc.cam}Ver cámara</button></div></div>
+    <div class="ch-field"><span>Chat</span>
+      <label class="ss-perm slim"><div><b>Sonidos</b><small>Mensajes nuevos, entrar y salir de llamadas</small></div><input type="checkbox" class="sw" name="snd" ${VP.sounds ? 'checked' : ''}></label>
+      ${gifKey() ? `<div class="ss-perm slim"><div><b>GIFs de GIPHY</b><small>La clave está guardada</small></div><button type="button" class="btn btn-plain sm" data-gifreset>Cambiar clave</button></div>` : ''}
+      <div class="ss-perm slim"><div><b>Emojis propios</b><small>Poné imágenes PNG en la carpeta <code>emoji\\chat</code> de los datos de Nexo (por ejemplo 1f602.png) y se usan en vez de los emojis normales. Hay ${Object.keys(C.emo).length} cargados.</small></div></div></div>
+  </div>`, 'Guardar', f => {
+    const changed = VP.input !== f.in.value || VP.ns !== f.ns.checked || VP.ec !== f.ec.checked || VP.agc !== f.agc.checked;
+    Object.assign(VP, { input: f.in.value, output: f.out.value, camera: f.cam.value, auto: f.auto.checked, gate: Number(f.gate.value), ns: f.ns.checked, ec: f.ec.checked, agc: f.agc.checked, sounds: f.snd.checked }); saveVP();
+    V.peers.forEach(p => { try { if (p.audio.setSinkId) p.audio.setSinkId(VP.output || ''); } catch {} });
+    if (changed && V.key) restartMic();
+    say('Ajustes guardados');
+  }, 'wide');
+  // Medidor en vivo
+  const f = bg.querySelector('form'); let test = null, echo = null, cam = null;
+  const stopAll = () => { [test, cam].forEach(s => s && s.getTracks().forEach(t => t.stop())); if (echo) { echo.pause(); echo.srcObject = null; } clearInterval(tick); };
+  try { test = await navigator.mediaDevices.getUserMedia({ audio: { ...audioConstraints(), deviceId: f.in.value ? { exact: f.in.value } : undefined } }); } catch {}
+  let an, buf = new Uint8Array(512);
+  const hook = () => { try { V.ctx = V.ctx || new AudioContext(); an = V.ctx.createAnalyser(); an.fftSize = 512; V.ctx.createMediaStreamSource(test).connect(an); } catch {} };
+  if (test) hook();
+  const tick = setInterval(() => {
+    if (!document.body.contains(bg)) return stopAll();
+    if (!an) return; an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2;
+    const lvl = Math.min(100, Math.sqrt(s / buf.length) * 4), th = f.auto.checked ? 8 : Number(f.gate.value);
+    const el = $('#vsLvl'); if (el) { el.style.width = (lvl / 60 * 100) + '%'; el.classList.toggle('open', lvl >= th); }
+  }, 50);
+  f.addEventListener('change', async e => {
+    if (e.target.name === 'auto') { f.gate.disabled = e.target.checked; f.querySelector('.vs-meter').classList.toggle('auto', e.target.checked); }
+    if (['in', 'ns', 'ec', 'agc'].includes(e.target.name)) { if (test) test.getTracks().forEach(t => t.stop()); try { test = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: f.in.value ? { exact: f.in.value } : undefined, noiseSuppression: f.ns.checked, echoCancellation: f.ec.checked, autoGainControl: f.agc.checked } }); hook(); if (echo) echo.srcObject = test; } catch {} }
+    if (e.target.name === 'out' && echo && echo.setSinkId) echo.setSinkId(f.out.value || '').catch(() => {});
+  });
+  bg.addEventListener('click', async e => {
+    if (e.target.closest('[data-vstest]')) { const b = e.target.closest('[data-vstest]'); if (echo) { echo.pause(); echo.srcObject = null; echo = null; b.innerHTML = `${vIc.mic}Probar micrófono`; return; } if (!test) return say('No pude usar el micrófono', I.info); echo = new Audio(); echo.srcObject = test; if (f.out.value && echo.setSinkId) echo.setSinkId(f.out.value).catch(() => {}); echo.play(); b.innerHTML = `${ic.x}Dejar de probar`; return; }
+    if (e.target.closest('[data-vscam]')) { const v = $('#vsCam'); if (cam) { cam.getTracks().forEach(t => t.stop()); cam = null; v.srcObject = null; v.parentElement.classList.remove('on'); return; } try { cam = await navigator.mediaDevices.getUserMedia({ video: { deviceId: f.cam.value ? { exact: f.cam.value } : undefined } }); v.srcObject = cam; v.play(); v.parentElement.classList.add('on'); } catch { say('No pude usar la cámara', I.info); } return; }
+    if (e.target.closest('[data-gifreset]')) { localStorage.removeItem('nexo-giphy'); e.target.closest('.ss-perm').remove(); say('Clave de GIPHY borrada'); }
+  });
+}
+async function restartMic() {
+  try {
+    const old = [V.stream, V.raw]; const s = await openMic(); V.stream = s;
+    const t = s.getAudioTracks()[0]; t.enabled = !V.muted;
+    for (const p of V.peers.values()) { const snd = p.pc.getSenders().find(x => x.track && x.track.kind === 'audio'); if (snd) await snd.replaceTrack(t); }
+    old.forEach(x => x && x.getTracks().forEach(tr => tr.stop())); meter(C.me.id, V.raw);
+  } catch { say('No pude cambiar el micrófono', I.info); }
 }
 document.addEventListener('click', e => {
   const q = s => e.target.closest(s);
@@ -804,102 +1624,148 @@ document.addEventListener('click', e => {
   if (q('[data-vcdeaf]')) return setDeaf(!V.deaf);
   if (q('[data-vchang]')) { stopTone(); return leaveVoice(); }
   if (q('[data-vcshare]')) return pickShare();
+  if (q('[data-vccam]')) return toggleCam();
+  if (q('[data-vcopen]') || q('[data-pfcall]')) { closePop(); return openCallView(); }
+  if (q('[data-vcviewclose]')) return closeCallView();
+  let t = q('[data-vtile]'); if (t) { V.focus = V.focus === t.dataset.vtile ? null : t.dataset.vtile; return renderCallView(); }
   let w = q('[data-vcwatch]'); if (w) return openStage(w.dataset.vcwatch);
   if (q('[data-vcclose]')) return closeStage();
   if (q('[data-vcfull]')) { const v = $('#vcStage'); return document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen(); }
-  if (q('[data-vcaccept]')) { const p = V.incoming; V.incoming = null; stopTone(); renderIncoming(); setTab('chat'); openRoom({ type: 'dm', id: p.dm }); const a = prof(p.from); return joinVoice('vd:' + p.dm, a ? a.name : 'Llamada'); }
+  if ((t = q('[data-vcaccept]'))) { const p = V.incoming; V.incoming = null; stopTone(); renderIncoming(); setTab('chat'); openRoom({ type: 'dm', id: p.dm }); const a = prof(p.from); return joinVoice('vd:' + p.dm, a ? a.name : 'Llamada', t.dataset.vcaccept === 'cam'); }
   if (q('[data-vcdecline]')) { const p = V.incoming; V.incoming = null; stopTone(); renderIncoming(); return ringSend(p.from, 'decline', { dm: p.dm }); }
-  const b = q('[data-chcall]'); if (b) return callDm(b.dataset.chcall);
-  const v = q('[data-chvoice]'); if (v) { const s = C.servers.find(x => x.id === v.dataset.chvoice); return V.key === 'vs:' + s.id ? null : joinVoice('vs:' + s.id, 'Sala de voz · ' + s.name); }
+  const b = q('[data-chcall]'); if (b) return callDm(b.dataset.chcall, b.dataset.cam === '1');
+  const v = q('[data-chvoice]'); if (v) { const s = C.servers.find(x => x.id === v.dataset.chvoice); return V.key === 'vs:' + s.id ? openCallView() : joinVoice('vs:' + s.id, 'Sala de voz · ' + s.name); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#vcStage') && !document.fullscreenElement) closeStage(); });
 
-/* ---------- Comodidades: fotos desde archivo, emojis, menciones, clic derecho, arrastrar ---------- */
-async function squareImage(file, size = 256) {
-  const bmp = await createImageBitmap(file); const s = Math.min(bmp.width, bmp.height);
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  c.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, size, size);
-  return new Promise(r => c.toBlob(r, 'image/webp', .9));
-}
-async function uploadBlob(blob, name) {
-  const path = `${C.me.id}/${name}-${Date.now()}.webp`;
-  const up = await sb.storage.from('chat').upload(path, blob, { contentType: 'image/webp' });
-  if (up.error) throw up.error;
-  return sb.storage.from('chat').getPublicUrl(path).data.publicUrl;
-}
-const pickFile = () => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg,image/gif,image/webp'; i.onchange = () => res(i.files[0] || null); i.click(); });
-function profileDialog() {
-  const p = C.me; let blob = null, cleared = false;
-  dialog('Tu perfil', `<div class="ch-prof"><button type="button" class="ch-avpick" data-avpick title="Cambiar foto">${avatar(p, 'lg')}<span>${ic.img}Cambiar</span></button><div><b>${esc(p.name)}</b><small>Tu código para que te agreguen: <button type="button" class="ch-code" data-chcopy="${esc(p.tag)}">${esc(p.tag)}${ic.link}</button></small>${p.avatar ? '<button type="button" class="ch-linkbtn" data-avclear>Quitar foto</button>' : ''}</div></div>
-    <label class="ch-field"><span>Nombre</span><input name="name" maxlength="32" value="${esc(p.name)}"></label>
-    <label class="ch-field"><span>Estado</span><select name="status">${[['online', 'En línea'], ['idle', 'Ausente'], ['dnd', 'No molestar (sin sonidos)'], ['invisible', 'Invisible']].map(([k, n]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label class="ch-field"><span>Sobre vos</span><input name="bio" maxlength="190" value="${esc(p.bio || '')}" placeholder="Main de Sova, jugador de las 3 AM…"></label>`, 'Guardar', async f => {
-    const upd = { name: f.name.value.trim().slice(0, 32), status: f.status.value, bio: f.bio.value.trim() || null };
-    if (upd.name.length < 2) { toast('El nombre necesita al menos 2 letras', I.info); return false; }
-    try { if (blob) upd.avatar = await uploadBlob(blob, 'avatar'); else if (cleared) upd.avatar = null; }
-    catch { toast('No se pudo subir la foto', I.info); return false; }
-    const { data, error } = await sb.from('profiles').update(upd).eq('id', p.id).select().single();
-    if (error) { toast('No se pudo guardar', I.info); return false; }
-    C.me = data; C.profiles.set(data.id, data); render(); if (C.room) renderMsgs(); toast('Perfil guardado', I.check);
-  });
-  const dlg = $('#chDlg');
-  dlg.addEventListener('click', async e => {
-    if (e.target.closest('[data-avpick]')) {
-      const f = await pickFile(); if (!f) return;
-      if (f.size > 8 * 1024 * 1024) return toast('La foto pesa más de 8 MB', I.info);
-      blob = await squareImage(f); cleared = false;
-      dlg.querySelector('.ch-avpick .cv').innerHTML = `<img src="${URL.createObjectURL(blob)}" alt="">`;
-    }
-    if (e.target.closest('[data-avclear]')) { blob = null; cleared = true; dlg.querySelector('.ch-avpick .cv').innerHTML = `<b>${esc(initials(p.name))}</b>`; }
-  });
-}
-function serverDialog() {
-  const s = C.servers.find(x => x.id === C.view.id); if (!s) return; let blob = null;
-  dialog('Ajustes del servidor', `<div class="ch-prof"><button type="button" class="ch-avpick srv" data-srvpick title="Cambiar ícono"><span class="ch-srv big" style="--h:${hue(s.id)}">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : `<b>${esc(initials(s.name))}</b>`}</span><span>${ic.img}Cambiar</span></button><div><b>${esc(s.name)}</b><small>Invitación: <button type="button" class="ch-code" data-chcopy="${esc(s.invite)}">${esc(s.invite)}${ic.link}</button></small></div></div>
-    <label class="ch-field"><span>Nombre del servidor</span><input name="name" maxlength="40" value="${esc(s.name)}"></label>
-    ${s.role === 'owner' ? '<button type="button" class="ch-linkbtn danger" data-srvdel>Borrar el servidor para siempre</button>' : ''}`, 'Guardar', async f => {
-    const upd = { name: f.name.value.trim().slice(0, 40) };
-    if (upd.name.length < 2) { toast('El nombre necesita al menos 2 letras', I.info); return false; }
-    try { if (blob) upd.icon = await uploadBlob(blob, 'servidor'); } catch { toast('No se pudo subir el ícono', I.info); return false; }
-    const { error } = await sb.from('servers').update(upd).eq('id', s.id);
-    if (error) { toast('No se pudo guardar', I.info); return false; }
-    await loadServers(); render(); toast('Servidor actualizado', I.check);
-  });
-  const dlg = $('#chDlg');
-  dlg.addEventListener('click', async e => {
-    if (e.target.closest('[data-srvpick]')) { const f = await pickFile(); if (!f) return; blob = await squareImage(f); dlg.querySelector('.ch-srv.big').innerHTML = `<img src="${URL.createObjectURL(blob)}" alt="">`; }
-    if (e.target.closest('[data-srvdel]')) {
-      if (!confirm(`¿Borrar "${s.name}" con todos sus canales y mensajes? No se puede deshacer.`)) return;
-      const { error } = await sb.from('servers').delete().eq('id', s.id); if (error) return toast('No se pudo borrar', I.info);
-      dlg.remove(); await loadServers(); C.view = { type: 'home' }; C.room = null; render(); toast('Servidor borrado', I.check);
-    }
-  });
-}
-// Emojis por categoría, con buscador y recientes
+/* ---------- Clics ---------- */
+document.addEventListener('click', async e => {
+  const t = e.target;
+  if (!t.closest('#chPop') && !t.closest('[data-chpick],[data-chemoji],[data-chgif],[data-chuser],[data-chplus],[data-chmepop],[data-chsrvmenu],[data-ssgive],[data-chfriendmenu],[data-pfmore]')) closePop();
+  if (!t.closest('#chatView, #chPop, #chDlg, #chSet')) return;
+  const q = s => t.closest(s);
+  let b;
+  if (q('#chJoin')) return login($('#chName').value);
+  if (q('#chRetry')) { C.err = ''; C.started = false; return start(); }
+  if (q('[data-chhome]')) { if (C.view.type === 'server') dropChan('vs:' + C.view.id); saveDraft(); C.view = { type: 'home' }; C.room = null; return render(); }
+  if ((b = q('[data-chsrv]'))) { closePop(); return openView({ type: 'server', id: b.dataset.chsrv }); }
+  if (q('[data-chnew]')) return newServerDialog();
+  if (q('[data-chmepop]')) return $('#chPop .pf.me') ? closePop() : mePop(q('[data-chmepop]'));
+  if (q('[data-chprofile]')) return profileDialog();
+  if ((b = q('[data-setstatus]'))) return setStatus(b.dataset.setstatus);
+  if (q('[data-pfstatus]')) { closePop(); return customStatusDialog(); }
+  if (q('[data-chsettings]')) return voiceSettings();
+  if (q('[data-chsrvset]')) { closePop(); return serverDialog(); }
+  if (q('[data-chsrvinfo]')) { closePop(); return document.querySelector('#chMembers').scrollIntoView({ behavior: 'smooth' }); }
+  if ((b = q('[data-chsrvmenu]'))) return $('#chPop .ch-ctx.wide') ? closePop() : serverMenu(b);
+  if ((b = q('[data-hometab]'))) { C.homeTab = b.dataset.hometab; renderMain(); if (C.homeTab === 'add') { const i = $('#chAddTag'); if (i) i.focus(); } return; }
+  if ((b = q('[data-chplus]'))) {
+    const canF = C.room.type === 'dm' || can(P.FILES), canP = C.room.type === 'dm' || can(P.POLLS);
+    return popup(`<div class="ch-ctx">${canF ? `<button data-chimg>${ic.file}Subir archivos</button>` : ''}${canP ? `<button data-chpoll>${ic.poll}Crear encuesta</button>` : ''}<button data-chsched>${ic.clock}Programar mensaje</button>${C.view.type === 'server' && can(P.INVITE) ? `<button data-chinvite>${ic.addf}Invitar gente</button>` : ''}</div>`, b);
+  }
+  if (q('[data-chpoll]')) { closePop(); return pollDialog(); }
+  if (q('[data-chsched]')) { closePop(); return schedDialog(); }
+  if (q('[data-chfriends]')) { saveDraft(); C.room = null; return render(); }
+  if ((b = q('[data-chedch]'))) { e.stopPropagation(); return channelDialog(b.dataset.chedch); }
+  if ((b = q('[data-chdelch]'))) {
+    const c = C.channels.find(x => x.id === b.dataset.chdelch); if (!c) return;
+    if (!await askConfirm('Borrar canal', `Se borra <b>#${esc(c.name)}</b> con todos sus mensajes. No se puede deshacer.`, 'Borrar canal')) return;
+    const { error } = await sb.from('channels').delete().eq('id', c.id); if (error) return oops('No se pudo borrar', error);
+    const d = $('#chDlg'); if (d) d.remove();
+    await loadServer(C.view.id); if (C.room && C.room.id === c.id) { C.room = null; if (C.channels[0]) return openRoom({ type: 'channel', id: C.channels[0].id }); } if ($('#chSet')) renderSet(); return render();
+  }
+  if ((b = q('[data-chch]'))) return openRoom({ type: 'channel', id: b.dataset.chch });
+  if ((b = q('[data-chdm]'))) return openRoom({ type: 'dm', id: b.dataset.chdm });
+  if ((b = q('[data-chmsg]'))) { closePop(); const { data, error } = await sb.rpc('open_dm', { p_other: b.dataset.chmsg }); if (error) return say('No se pudo abrir el chat', I.info); if (!C.dms.some(d => d.id === data)) await loadDms(); return openRoom({ type: 'dm', id: data }); }
+  if ((b = q('[data-chcopy]'))) { navigator.clipboard.writeText(b.dataset.chcopy); return say('Código copiado: ' + b.dataset.chcopy); }
+  if ((b = q('[data-chaccept]'))) { const x = [C.me.id, b.dataset.chaccept].sort(); await sb.from('friends').update({ accepted: true }).match({ a: x[0], b: x[1] }); await loadFriends(); return render(); }
+  if ((b = q('[data-chdecline]'))) { const x = [C.me.id, b.dataset.chdecline].sort(); await sb.from('friends').delete().match({ a: x[0], b: x[1] }); await loadFriends(); return render(); }
+  if ((b = q('[data-chunfriend]'))) { closePop(); const p = prof(b.dataset.chunfriend); if (!await askConfirm('Sacar de amigos', `¿Sacar a <b>${esc(p ? p.name : '')}</b> de tus amigos?`, 'Sacar')) return; const x = [C.me.id, p.id].sort(); await sb.from('friends').delete().match({ a: x[0], b: x[1] }); await loadFriends(); return render(); }
+  if ((b = q('[data-chfriendmenu]')) || (b = q('[data-pfmore]'))) { e.stopPropagation(); const id = b.dataset.chfriendmenu || b.dataset.pfmore, p = prof(id), fr = C.friends.find(f => f.other === id && f.accepted);
+    const inCall = V.key && (V.list.get(V.key) || []).includes(id) && id !== C.me.id;
+    return popup(`<div class="ch-ctx"><button data-chmsg="${id}">${ic.mail}Mandar mensaje</button><button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar su código</button>${inCall ? `<div class="ch-ctx-vol"><span>Volumen</span><input type="range" min="0" max="100" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>` : ''}${fr ? `<div class="pf-sep"></div><button class="danger" data-chunfriend="${id}">${ic.x}Sacar de amigos</button>` : ''}</div>`, b); }
+  if ((b = q('[data-chaddid]'))) { closePop(); const { error } = await sb.rpc('add_friend', { p_tag: b.dataset.chaddid }); if (error) return say(error.message, I.info); await loadFriends(); say('Solicitud enviada'); return renderSoft(); }
+  if (q('[data-chinvite]')) { closePop(); return inviteDialog(); }
+  if ((b = q('[data-chjoininv]'))) return joinInvite(b.dataset.chjoininv, b);
+  if (q('[data-chleave]')) { closePop(); const s = curServer(); if (!await askConfirm('Salir del servidor', `¿Salir de <b>${esc(s.name)}</b>? Para volver vas a necesitar una invitación.`, 'Salir')) return; await sb.from('members').delete().match({ server_id: s.id, user_id: C.me.id }); if (V.key === 'vs:' + s.id) leaveVoice(); await loadServers(); C.view = { type: 'home' }; C.room = null; return render(); }
+  if (q('[data-chnewch]')) { closePop(); return dialog('Nuevo canal', `<label class="ch-field"><span>Nombre del canal</span><input name="n" maxlength="32" placeholder="ej. ranked" autocomplete="off"></label>`, 'Crear', async f => {
+    const n = f.n.value.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9áéíóúñ_-]/g, ''); if (!n) return false;
+    const { data, error } = await sb.from('channels').insert({ server_id: C.view.id, name: n, position: C.channels.length }).select().single(); if (error) { oops('No se pudo crear', error); return false; }
+    await loadServer(C.view.id); if ($('#chSet')) renderSet(); openRoom({ type: 'channel', id: data.id });
+  }); }
+  if ((b = q('[data-chuser]'))) { if (t.closest('#chPop')) return; return userCard(b.dataset.chuser, b); }
+  if ((b = q('.ch-msg .cv.msg'))) { const m = C.msgs.find(x => x.id === Number(b.closest('.ch-msg').dataset.mid)); if (m) return userCard(m.author, b); }
+  if ((b = q('[data-chreact]'))) return toggleReact(Number(b.dataset.chreact), b.dataset.e);
+  if ((b = q('[data-chpick]'))) return emojiPicker(b, em => toggleReact(Number(b.dataset.chpick), em));
+  if ((b = q('[data-vote]'))) return vote(Number(b.dataset.vote), Number(b.dataset.o));
+  if ((b = q('[data-vplay]'))) return playVoice(b.closest('.ch-voice'));
+  if ((b = q('.ch-wave'))) { const c = b.closest('.ch-voice'); if (AP.id === c.dataset.voice && AP.el && AP.el.duration) { const r = b.getBoundingClientRect(); AP.el.currentTime = (e.clientX - r.left) / r.width * AP.el.duration; } else playVoice(c); return; }
+  if ((b = q('[data-chreply]'))) { closePop(); C.reply = Number(b.dataset.chreply); C.editing = null; updateBars(); return $('#chInput').focus(); }
+  if (q('[data-chnoreply]')) { C.reply = null; updateBars(); return $('#chInput').focus(); }
+  if (q('[data-chnoedit]')) { C.editing = null; $('#chInput').value = C.drafts[roomKey()] = ''; updateBars(); return $('#chInput').focus(); }
+  if ((b = q('[data-chedit]'))) { closePop(); const m = C.msgs.find(x => x.id === Number(b.dataset.chedit)); if (m) startEdit(m); return; }
+  if ((b = q('[data-chdelete]'))) { closePop(); if (!e.shiftKey && !await askConfirm('Borrar mensaje', '¿Seguro que querés borrar este mensaje? No se puede deshacer.<br><small>Tip: con Shift apretado se borra sin preguntar.</small>', 'Borrar')) return; const id = Number(b.dataset.chdelete); const { error } = await sb.from('messages').delete().eq('id', id); if (error) return oops('No se pudo borrar', error); C.msgs = C.msgs.filter(m => m.id !== id); return renderMsgs(); }
+  if ((b = q('[data-chjump]'))) { const el = document.querySelector(`.ch-msg[data-mid="${b.dataset.chjump}"]`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); } return; }
+  if (q('[data-chimg]')) { closePop(); return $('#chFile').click(); }
+  if ((b = q('[data-unattach]'))) { C.attach.splice(Number(b.dataset.unattach), 1); renderTray(); return $('#chInput').focus(); }
+  if ((b = q('[data-chemoji]'))) return emojiPicker(b, em => { const box = $('#chInput'); const s = box.selectionStart || box.value.length; box.value = box.value.slice(0, s) + em + box.value.slice(s); C.drafts[roomKey()] = box.value; box.focus(); box.selectionStart = box.selectionEnd = s + em.length; });
+  if ((b = q('[data-chgif]'))) return $('#chPop .ch-gifs') ? closePop() : gifPicker(b);
+  if (q('[data-chrec]')) return startRec();
+  if ((b = q('[data-recstop]'))) return stopRec(b.dataset.recstop === '1');
+  if (q('[data-chsend]')) return send();
+  if ((b = q('[data-chzoom]'))) { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${esc(b.src)}" alt=""><a class="lb-open" href="${esc(b.src)}" target="_blank" rel="noreferrer">Abrir original</a>`; lb.onclick = ev => { if (!ev.target.closest('a')) lb.remove(); }; document.body.append(lb); }
+});
+document.addEventListener('input', e => { const v = e.target.closest('[data-uvol]'); if (v) setUserVol(v.dataset.uvol, Number(v.value)); });
+document.addEventListener('submit', async e => {
+  if (e.target.matches('[data-pfsend]')) {
+    e.preventDefault(); const f = e.target, txt = f.querySelector('input').value.trim(); if (!txt) return;
+    const { data: dm, error } = await sb.rpc('open_dm', { p_other: f.dataset.pfsend }); if (error) return oops('No se pudo mandar', error);
+    const r = await sb.from('messages').insert({ dm_id: dm, author: C.me.id, body: txt }); if (r.error) return oops('No se pudo mandar', r.error);
+    closePop(); if (!C.dms.some(d => d.id === dm)) await loadDms(); return openRoom({ type: 'dm', id: dm });
+  }
+  if (e.target.id !== 'chAddF') return; e.preventDefault();
+  const tag = $('#chAddTag').value.trim(); if (!tag) return;
+  const { error } = await sb.rpc('add_friend', { p_tag: tag });
+  if (error) return say(/no existe/.test(error.message) ? 'No hay nadie con ese código' : /sos vos/.test(error.message) ? 'Ese es tu propio código' : 'No se pudo: ' + error.message, I.info);
+  await loadFriends(); say('Solicitud enviada'); $('#chAddTag').value = ''; render();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'chName') login(e.target.value); });
+// Si escribís en cualquier lado del chat, va al cuadro de texto (como en Discord)
+document.addEventListener('keydown', e => {
+  if (st.tab !== 'chat' || !C.room || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+  if (e.target.closest('input, textarea, select, [contenteditable]') || $('#chDlg') || $('#chSet') || $('#chAsk') || $('#chPop')) return;
+  const box = $('#chInput'); if (box && !box.disabled) box.focus();
+});
+window.addEventListener('focus', () => { if (st.tab === 'chat') markRead(); });
+
+/* ---------- Emojis ---------- */
 const EMO = {
-  'Caras': '😀😃😄😁😆😅🤣😂🙂🙃😉😊😇🥰😍🤩😘😋😛😜🤪😝🤑🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈👿💀☠️💩🤡👹👺👻👽👾🤖😺😹😻🙈🙉🙊',
-  'Gestos': '👋🤚🖐️✋🖖👌🤌🤏✌️🤞🤟🤘🤙👈👉👆👇☝️👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏💪🫡🫶👀🧠💅🤳',
-  'Corazones': '❤️🧡💛💚💙💜🖤🤍🤎💔❣️💕💞💓💗💖💘💝💯💢💥💫💦💨🔥✨⭐🌟⚡🌈',
-  'Juegos': '🎮🕹️👾🎯🎲🧩♟️🏆🥇🥈🥉🏅🎖️⚔️🗡️🛡️🏹💣🔫🪓🚀🛸⚽🏀🏈⚾🎾🏐🏉🎱🏓🥊🏁🏎️',
-  'Comida': '🍕🍔🍟🌭🥪🌮🌯🥗🍝🍜🍣🍩🍪🎂🍰🧁🍫🍬🍿🥤🧃☕🍺🍻🥂🍷🧉🥩🍗🥑',
-  'Cosas': '🎉🎊🎁🎈🎧🎤🎵🎶📸📹💻🖥️⌨️🖱️📱💡💰💸⏰⌛📌📎✅❌⚠️❓❗💤🆗🆒🆕🔔🔇',
+  'Caras': '😀😃😄😁😆😅🤣😂🙂🙃🫠😉😊😇🥰😍🤩😘😋😛😜🤪😝🤑🤗🤭🫢🤫🤔🫡🤐🤨😐😑😶🫥😏😒🙄😬🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳🥸😎🤓🧐😕🫤😟🙁😮😯😲😳🥺🥹😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈👿💀☠️💩🤡👹👺👻👽👾🤖😺😸😹😻😼😽🙀😿😾🙈🙉🙊',
+  'Gestos': '👋🤚🖐️✋🖖🫱🫲👌🤌🤏✌️🤞🫰🤟🤘🤙👈👉👆🖕👇☝️🫵👍👎✊👊🤛🤜👏🙌🫶👐🤲🤝🙏✍️💅🤳💪🦾👀👁️👅👄🧠🫀',
+  'Corazones': '❤️🧡💛💚🩵💙💜🖤🩶🤍🤎💔❣️💕💞💓💗💖💘💝💟💯💢💥💫💦💨🕳️💬💭💤🔥✨⭐🌟⚡🌈☀️🌙',
+  'Juegos': '🎮🕹️👾🎯🎲🧩♟️🃏🀄🎰🏆🥇🥈🥉🏅🎖️⚔️🗡️🛡️🏹💣🔫🪓🪃🚀🛸⚽🏀🏈⚾🎾🏐🏉🎱🏓🏸🥊🥋⛳🏁🏎️🛹🎳',
+  'Animales': '🐶🐱🐭🐹🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🐦🦆🦅🦉🦇🐺🐗🐴🦄🐝🐛🦋🐌🐞🐢🐍🦖🦕🐙🦑🦀🐠🐬🐳🦈🐊🐘🦒🦘🐾🌵🌲🌴🍀🌸🌻🌹',
+  'Comida': '🍕🍔🍟🌭🥪🌮🌯🥙🥗🍝🍜🍲🍣🍱🍤🍙🍩🍪🎂🍰🧁🍫🍬🍭🍿🥤🧃☕🍵🍺🍻🥂🍷🥃🧉🥩🍗🍖🥓🍳🥑🍎🍌🍉🍇🍓🍒🍑🥭🍍',
+  'Cosas': '🎉🎊🎁🎈🎀🎧🎤🎵🎶🎸🥁📸📹🎬📺💻🖥️⌨️🖱️📱☎️💡🔦💰💸💳⏰⌛📌📎✂️🔑🔒🔓🔨🛠️💊🚗✈️🏠🌍🗺️',
+  'Símbolos': '✅❌❎⚠️❓❗‼️⁉️💤🆗🆒🆕🆓🆙🔝🔔🔕🔇🔊📢♻️✔️➕➖➗✖️💲🔴🟠🟡🟢🔵🟣⚫⚪🟥🟩🟦⬆️⬇️⬅️➡️🔄🔃',
 };
-const EMO_WORDS = { risa: '😂🤣😆😹😅', amor: '❤️😍🥰😘💕💖', fuego: '🔥', triste: '😢😭😞🥺😔', enojo: '😡😠🤬😤', ok: '👌👍✅🆗', juego: '🎮🕹️👾', gg: '🏆🎉👏🥇', muerto: '💀☠️', pensar: '🤔🧐', fiesta: '🥳🎉🎊', comida: '🍕🍔🍟🌮', frio: '🥶', calor: '🥵', sueño: '😴💤🥱', sorpresa: '😮😲😱🤯', hola: '👋', chau: '👋', fuerza: '💪', ojos: '👀', plata: '💰💸🤑', mate: '🧉', birra: '🍺🍻', corazon: '❤️💖💕', facha: '😎', asco: '🤢🤮', miedo: '😨😱😰', gracias: '🙏', aplauso: '👏', tiro: '🔫🎯', vomito: '🤮', fantasma: '👻', robot: '🤖', payaso: '🤡', cohete: '🚀', copa: '🏆', estrella: '⭐🌟✨', no: '❌👎', si: '✅👍' };
-const seg = s => [...new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(s)].map(x => x.segment);
+const EMO_WORDS = { risa: '😂🤣😆😹😅😁', jaja: '😂🤣😆', amor: '❤️😍🥰😘💕💖', fuego: '🔥', triste: '😢😭😞🥺😔🥹', llorar: '😭😢🥹', enojo: '😡😠🤬😤', ok: '👌👍✅🆗', juego: '🎮🕹️👾', gg: '🏆🎉👏🥇', muerto: '💀☠️', pensar: '🤔🧐', fiesta: '🥳🎉🎊', comida: '🍕🍔🍟🌮', frio: '🥶', calor: '🥵', sueño: '😴💤🥱', sorpresa: '😮😲😱🤯', hola: '👋', chau: '👋', fuerza: '💪', ojos: '👀', plata: '💰💸🤑', mate: '🧉', birra: '🍺🍻', corazon: '❤️💖💕🧡💛💚💙💜', facha: '😎', asco: '🤢🤮', miedo: '😨😱😰', gracias: '🙏', aplauso: '👏', tiro: '🔫🎯', fantasma: '👻', robot: '🤖', payaso: '🤡', cohete: '🚀', copa: '🏆', estrella: '⭐🌟✨', no: '❌👎', si: '✅👍', perro: '🐶', gato: '🐱😺', saludo: '🫡👋', derretir: '🫠', cara: '😀🙂', manos: '🙌👏🤝🙏', musica: '🎵🎶🎧', auto: '🚗🏎️', tiempo: '⏰⌛', idea: '💡', rojo: '🔴🟥❤️', verde: '🟢🟩💚', azul: '🔵🟦💙' };
 const recentEmo = () => JSON.parse(localStorage.getItem('nexo-emo') || '[]');
 function emojiPicker(at, onPick) {
   const rec = recentEmo();
   const cats = rec.length ? { 'Recientes': rec.join(''), ...EMO } : EMO;
+  const cell = e => `<button data-chem="${e}" title="${e}">${emoImg(e, 'ch-emo big')}</button>`;
   const grid = (filter) => {
-    if (filter) { const f = filter.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); const hits = [...new Set(Object.entries(EMO_WORDS).filter(([k]) => k.startsWith(f) || f.startsWith(k)).flatMap(([, v]) => seg(v)))]; return hits.length ? `<div class="ch-emo-grid">${hits.map(e => `<button data-chem="${e}">${e}</button>`).join('')}</div>` : '<p class="ch-empty-s">No encontré ese emoji</p>'; }
-    return Object.entries(cats).map(([n, s]) => `<div class="ch-emo-cat" data-cat="${n}">${n}</div><div class="ch-emo-grid">${seg(s).map(e => `<button data-chem="${e}">${e}</button>`).join('')}</div>`).join('');
+    if (filter) { const f = filter.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); const hits = [...new Set(Object.entries(EMO_WORDS).filter(([k]) => k.startsWith(f) || f.startsWith(k)).flatMap(([, v]) => seg(v)))]; return hits.length ? `<div class="ch-emo-grid">${hits.map(cell).join('')}</div>` : '<p class="ch-empty-s">No encontré ese emoji</p>'; }
+    return Object.entries(cats).map(([n, s]) => `<div class="ch-emo-cat" data-cat="${n}">${n}</div><div class="ch-emo-grid">${seg(s).map(cell).join('')}</div>`).join('');
   };
-  const p = popup(`<div class="ch-emojis"><input class="ch-emo-q" placeholder="Buscar: risa, fuego, gg…" autocomplete="off"><div class="ch-emo-tabs">${Object.keys(cats).map(n => `<button data-emotab="${n}" title="${n}">${seg(cats[n])[0]}</button>`).join('')}</div><div class="ch-emo-body">${grid()}</div></div>`, at);
-  const q = p.querySelector('.ch-emo-q'), body = p.querySelector('.ch-emo-body'); setTimeout(() => q.focus(), 30);
+  const p = popup(`<div class="ch-emojis"><input class="ch-emo-q" placeholder="Buscar: risa, fuego, gg…" autocomplete="off"><div class="ch-emo-tabs">${Object.keys(cats).map(n => `<button data-emotab="${n}" title="${n}">${emoImg(seg(cats[n])[0])}</button>`).join('')}</div><div class="ch-emo-body">${grid()}</div><div class="ch-emo-foot" id="chEmoFoot"><span></span><b>Elegí un emoji</b></div></div>`, at);
+  const q = p.querySelector('.ch-emo-q'), body = p.querySelector('.ch-emo-body'), foot = $('#chEmoFoot'); setTimeout(() => q.focus(), 30);
   q.addEventListener('input', () => { body.innerHTML = grid(q.value.trim()); });
   q.addEventListener('keydown', e => { if (e.key === 'Enter') { const b = body.querySelector('[data-chem]'); if (b) b.click(); } if (e.key === 'Escape') closePop(); });
+  body.addEventListener('mouseover', e => { const b = e.target.closest('[data-chem]'); if (!b) return; const word = Object.entries(EMO_WORDS).find(([, v]) => seg(v).includes(b.dataset.chem)); foot.innerHTML = `<span>${emoImg(b.dataset.chem, 'ch-emo big')}</span><b>${word ? ':' + word[0] + ':' : ''}</b>`; });
   p.addEventListener('click', e => {
-    const t = e.target.closest('[data-emotab]'); if (t) { const c = body.querySelector(`[data-cat="${t.dataset.emotab}"]`); if (c) body.scrollTop = c.offsetTop - body.offsetTop; return; }
+    const t = e.target.closest('[data-emotab]'); if (t) { const c = body.querySelector(`[data-cat="${t.dataset.emotab}"]`); if (c) body.scrollTo({ top: c.offsetTop - body.offsetTop, behavior: 'smooth' }); return; }
     const b = e.target.closest('[data-chem]'); if (!b) return;
     const r = [b.dataset.chem, ...recentEmo().filter(x => x !== b.dataset.chem)].slice(0, 18); localStorage.setItem('nexo-emo', JSON.stringify(r));
     onPick(b.dataset.chem); if (!e.shiftKey) closePop();
@@ -914,16 +1780,18 @@ function mentionAC(box) {
   const q = m[2].toLowerCase();
   let ids = C.view.type === 'server' ? C.members.map(x => x.user_id) : (() => { const d = C.room && C.dms.find(x => x.id === C.room.id); return d ? [d.other] : []; })();
   AC.list = ids.filter(id => id !== C.me.id).map(prof).filter(p => p && p.name.toLowerCase().startsWith(q)).slice(0, 8);
+  if (C.view.type === 'server' && can(P.EVERYONE) && 'todos'.startsWith(q)) AC.list.push({ id: 'todos', name: 'todos', tag: 'avisa a todo el servidor', everyone: true });
   AC.start = before.length - m[2].length - 1; AC.i = Math.min(AC.i, Math.max(0, AC.list.length - 1));
   if (!AC.list.length) { if (el) el.remove(); return; }
   const box2 = $('#chCompose'); let ac = el; if (!ac) { ac = document.createElement('div'); ac.id = 'chAc'; ac.className = 'ch-ac'; box2.prepend(ac); }
-  ac.innerHTML = `<div class="ch-label">Miembros</div>${AC.list.map((p, i) => `<button class="${i === AC.i ? 'on' : ''}" data-acpick="${i}">${avatar(p, 'xs')}<b>${esc(p.name)}</b><small>#${esc(p.tag)}</small></button>`).join('')}`;
+  ac.innerHTML = `<div class="ch-label">Miembros</div>${AC.list.map((p, i) => `<button class="${i === AC.i ? 'on' : ''}" data-acpick="${i}">${p.everyone ? `<span class="cv xs ev">@</span>` : avatar(p, 'xs')}<b>${esc(p.name)}</b><small>${p.everyone ? esc(p.tag) : '#' + esc(p.tag)}</small></button>`).join('')}`;
 }
 function acPick(i) {
   const box = $('#chInput'), p = AC.list[i]; if (!box || !p) return;
   const after = box.value.slice(box.selectionStart);
   box.value = box.value.slice(0, AC.start) + '@' + p.name.replace(/\s+/g, '') + ' ' + after;
   const pos = AC.start + p.name.replace(/\s+/g, '').length + 2; box.selectionStart = box.selectionEnd = pos;
+  C.drafts[roomKey()] = box.value;
   AC.list = []; const el = $('#chAc'); if (el) el.remove(); box.focus();
 }
 function acKey(e) {
@@ -934,35 +1802,53 @@ function acKey(e) {
   return false;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-acpick]'); if (b) acPick(Number(b.dataset.acpick)); });
-// Clic derecho en un mensaje
+// Clic derecho: en un mensaje, en una persona o en un canal
 document.addEventListener('contextmenu', e => {
-  const el = e.target.closest('.ch-msg'); if (!el || !C.me) return;
+  if (!C.me || !e.target.closest('#chatView, #vcDock, #vcView')) return;
+  const at = { getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY, right: e.clientX, width: 0 }) };
+  const place = p => { p.style.left = Math.min(innerWidth - p.offsetWidth - 10, e.clientX) + 'px'; p.style.top = Math.min(innerHeight - p.offsetHeight - 10, e.clientY) + 'px'; };
+  const u = e.target.closest('[data-chuser],[data-vuser]');
+  if (u && !e.target.closest('.ch-msg-b .ch-text')) {
+    e.preventDefault(); const id = u.dataset.chuser || u.dataset.vuser, p = prof(id); if (!p) return;
+    const me = id === C.me.id, inCall = V.key && (V.list.get(V.key) || []).includes(id) && !me, s = curServer();
+    const kick = s && !me && topPos(id) < topPos(C.me.id);
+    place(popup(`<div class="ch-ctx"><button data-chuser="${id}" data-ctxprof>${ic.users}Ver perfil</button>${me ? '' : `<button data-chmsg="${id}">${ic.mail}Mandar mensaje</button>`}<button data-ctxmention="${esc(p.name)}">@ Mencionar</button><button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar código</button>
+      ${inCall ? `<div class="ch-ctx-vol"><span>Volumen de ${esc(p.name)}</span><input type="range" min="0" max="100" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>` : ''}
+      ${kick && can(P.KICK) ? `<div class="pf-sep"></div><button class="danger" data-ctxkick="${id}">${ic.out}Echar</button>` : ''}${kick && can(P.BAN) ? `<button class="danger" data-ctxban="${id}">${ic.ban}Banear</button>` : ''}</div>`, at));
+    return;
+  }
+  const chEl = e.target.closest('[data-chch]');
+  if (chEl) { e.preventDefault(); const c = C.channels.find(x => x.id === chEl.dataset.chch); place(popup(`<div class="ch-ctx"><button data-ctxread="${c.id}">✓ Marcar como leído</button>${can(P.CHANNELS) ? `<button data-chedch="${c.id}">${ic.gear}Editar canal</button>${C.channels.length > 1 ? `<button class="danger" data-chdelch="${c.id}">${ic.trash}Borrar canal</button>` : ''}` : ''}</div>`, at)); return; }
+  const el = e.target.closest('.ch-msg'); if (!el) return;
   e.preventDefault();
   const m = C.msgs.find(x => x.id === Number(el.dataset.mid)); if (!m) return;
-  const mine = m.author === C.me.id, srv = C.view.type === 'server' && C.servers.find(s => s.id === C.view.id);
-  const canDel = mine || (srv && (srv.role === 'owner' || srv.role === 'admin'));
-  const at = { getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY, width: 0 }) };
-  const p = popup(`<div class="ch-ctx"><div class="ch-ctx-q">${QUICK.map(x => `<button data-chreact="${m.id}" data-e="${x}">${x}</button>`).join('')}</div>
+  const mine = m.author === C.me.id, canDel = mine || (C.room.type === 'channel' && can(P.MSGS));
+  const fileUrl = m.image || (m.file && m.file.url);
+  place(popup(`<div class="ch-ctx"><div class="ch-ctx-q">${QUICK.map(x => `<button data-chreact="${m.id}" data-e="${x}">${emoImg(x)}</button>`).join('')}</div>
     <button data-chreply="${m.id}">${ic.reply}Responder</button>
-    ${m.body ? `<button data-ctxcopy="${m.id}">${ic.link}Copiar texto</button>` : ''}
-    ${m.image ? `<button data-ctximg="${m.id}">${ic.img}Copiar link de la imagen</button>` : ''}
-    <button data-chuser="${m.author}" data-ctxuser>${ic.users}Ver perfil</button>
+    ${m.body ? `<button data-ctxcopy="${m.id}">${ic.copy}Copiar texto</button>` : ''}
+    ${fileUrl ? `<button data-ctxlink="${m.id}">${ic.link}Copiar link del archivo</button>` : ''}
+    <button data-chuser="${m.author}" data-ctxprof>${ic.users}Ver perfil</button>
     ${mine && m.body ? `<button data-chedit="${m.id}">${ic.edit}Editar</button>` : ''}
-    ${canDel ? `<button class="danger" data-chdelete="${m.id}">${ic.trash}Borrar mensaje</button>` : ''}</div>`, at);
-  p.style.left = Math.min(innerWidth - p.offsetWidth - 10, e.clientX) + 'px';
-  p.style.top = Math.min(innerHeight - p.offsetHeight - 10, e.clientY) + 'px';
-  p.addEventListener('click', ev => {
-    const c = ev.target.closest('[data-ctxcopy]'); if (c) { navigator.clipboard.writeText(m.body); toast('Texto copiado', I.check); }
-    const im = ev.target.closest('[data-ctximg]'); if (im) { navigator.clipboard.writeText(m.image); toast('Link copiado', I.check); }
-    if (!ev.target.closest('[data-chuser]')) setTimeout(closePop, 0);
-  });
+    ${canDel ? `<div class="pf-sep"></div><button class="danger" data-chdelete="${m.id}">${ic.trash}Borrar mensaje</button>` : ''}</div>`, at));
 });
-// Arrastrar una imagen al chat
+document.addEventListener('click', async e => {
+  const q = s => e.target.closest(s); let b;
+  if (!q('#chPop')) return;
+  if ((b = q('[data-ctxcopy]'))) { const m = C.msgs.find(x => x.id === Number(b.dataset.ctxcopy)); navigator.clipboard.writeText(m.body); say('Texto copiado'); return closePop(); }
+  if ((b = q('[data-ctxlink]'))) { const m = C.msgs.find(x => x.id === Number(b.dataset.ctxlink)); navigator.clipboard.writeText(m.image || m.file.url); say('Link copiado'); return closePop(); }
+  if ((b = q('[data-ctxprof]'))) { e.stopImmediatePropagation(); const id = b.dataset.chuser; const r = b.closest('#chPop').getBoundingClientRect(); closePop(); return userCard(id, { getBoundingClientRect: () => r, closest: () => null }); }
+  if ((b = q('[data-ctxmention]'))) { closePop(); const box = $('#chInput'); if (box) { box.value += (box.value && !box.value.endsWith(' ') ? ' ' : '') + '@' + b.dataset.ctxmention.replace(/\s+/g, '') + ' '; C.drafts[roomKey()] = box.value; box.focus(); } return; }
+  if ((b = q('[data-ctxread]'))) { closePop(); const k = 'ch:' + b.dataset.ctxread; C.unread.delete(k); const { data } = await sb.from('messages').select('id').eq('channel_id', b.dataset.ctxread).order('id', { ascending: false }).limit(1); if (data && data[0]) lastRead[k] = data[0].id; saveRead(); badge(); renderSide(); renderRail(); return; }
+  if ((b = q('[data-ctxkick]'))) { closePop(); const p = prof(b.dataset.ctxkick); if (!await askConfirm('Echar del servidor', `¿Echar a <b>${esc(p.name)}</b>?`, 'Echar')) return; const { error } = await sb.from('members').delete().match({ server_id: C.view.id, user_id: p.id }); if (error) return oops('No se pudo echar', error); await loadServer(C.view.id); return renderMembers(); }
+  if ((b = q('[data-ctxban]'))) { closePop(); return banDialog(prof(b.dataset.ctxban)); }
+}, true);
+// Arrastrar archivos al chat: quedan en la bandeja y se mandan con Enter
 document.addEventListener('dragover', e => { if (!C.room || st.tab !== 'chat' || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); const m = $('#chMain'); if (m) m.classList.add('drop'); });
 document.addEventListener('dragleave', e => { if (e.relatedTarget) return; const m = $('#chMain'); if (m) m.classList.remove('drop'); });
-document.addEventListener('drop', e => { const m = $('#chMain'); if (m) m.classList.remove('drop'); if (!C.room || st.tab !== 'chat') return; e.preventDefault(); const f = [...e.dataTransfer.files].find(x => x.type.startsWith('image/')); if (f) sendImage(f); else toast('Por ahora solo se pueden mandar imágenes', I.info); });
+document.addEventListener('drop', e => { const m = $('#chMain'); if (m) m.classList.remove('drop'); if (!C.room || st.tab !== 'chat' || !e.dataTransfer.files.length) return; e.preventDefault(); addAttach([...e.dataTransfer.files]); });
 
-window.__chat = { C, V, render, renderMsgs, renderVoiceDock, renderIncoming, joinVoice, leaveVoice, openView, login, sb, pickShare, startShare, stopShare, openStage, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC };
+window.__chat = { C, V, VP, P, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
 window.addEventListener('beforeunload', () => { if (V.key) leaveVoice(true); });
 
 /* ---------- La pestaña ---------- */
@@ -974,12 +1860,12 @@ setTab = function (tab) {
   document.body.classList.toggle('in-chat', tab === 'chat');
   document.querySelector('#chatBtn').classList.toggle('on', tab === 'chat');
   if (tab === 'chat') {
-    start().then(() => { if (C.me && C.room && C.msgs.length) { lastRead[roomKey()] = C.msgs[C.msgs.length - 1].id; saveRead(); C.unread.delete(roomKey()); badge(); } });
+    start().then(() => { if (C.me) markRead(); const b = $('#chInput'); if (b) b.focus(); });
     if (!v.firstElementChild) render();
-  }
+  } else closePop();
 };
 PLACEHOLDER.chat = 'Buscar juegos'; SEARCH_TIP.chat = 'Buscar en tu biblioteca';
-PAD_ATTRS.push('data-chsrv', 'data-chhome', 'data-chch', 'data-chdm', 'data-chnew', 'data-chfriends', 'data-chmsg', 'data-chuser');
+PAD_ATTRS.push('data-chsrv', 'data-chhome', 'data-chch', 'data-chdm', 'data-chnew', 'data-chfriends', 'data-chmsg', 'data-chuser', 'data-hometab', 'data-chjoininv');
 // Si ya entraste alguna vez, el chat se conecta solo para avisarte de mensajes nuevos
-setTimeout(async () => { const { data: { session } } = await sb.auth.getSession(); if (session) start(); }, 5000);
+setTimeout(async () => { const { data: { session } } = await sb.auth.getSession(); if (session) start(); }, 4000);
 })();

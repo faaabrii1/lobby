@@ -828,6 +828,17 @@ ipcMain.handle('emoji-own', () => {
   } catch {}
   return out;
 });
+// Emojis propios para el chat: <datos>/emoji/chat/1f602.png (código del emoji). Nexo no trae ninguno: los pone cada uno.
+ipcMain.handle('emoji-chat', () => {
+  const dir = path.join(dataDir(), 'emoji', 'chat'), out = {};
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const help = path.join(dir, 'LEEME.txt');
+    if (!fs.existsSync(help)) fs.writeFileSync(help, 'Poné acá imágenes PNG de emojis y el chat de Nexo las usa en lugar de los emojis normales.\r\nEl nombre de cada archivo es el código del emoji en minúscula, por ejemplo:\r\n  1f602.png   (cara llorando de risa)\r\n  2764-fe0f.png   (corazón rojo)\r\n  1f44d.png   (pulgar arriba)\r\nSolo las ves vos en tu Nexo.\r\n');
+    for (const f of fs.readdirSync(dir)) { const m = f.toLowerCase().match(/^([0-9a-f]{2,6}(?:[-_][0-9a-f]{2,6})*)\.(png|webp)$/); if (m) out[m[1].replace(/_/g, '-')] = require('url').pathToFileURL(path.join(dir, f)).href; }
+  } catch {}
+  return out;
+});
 const n111 = require('./nexo111')({ ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken(), steamAchievements, getAchDisk: () => achDisk, shotMode });
 require('./nexo110')({ ipcMain, getGames: () => games, getDb: () => db, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken() });
 ipcMain.handle('playing-now', () => { try { return ex.playing().map(id => { const g = games.find(x => x.id === id); return g ? { id, name: g.name, source: g.source } : null; }).filter(Boolean); } catch { return []; } });

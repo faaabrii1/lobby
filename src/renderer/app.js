@@ -3911,7 +3911,7 @@ function dlRing(p) {
   return `<svg class="dl-ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="${r}" class="bg"/><circle cx="20" cy="20" r="${r}" class="fg" style="stroke-dasharray:${c.toFixed(1)};stroke-dashoffset:${(c * (1 - p)).toFixed(1)}"/></svg>`;
 }
 function dlItemHTML(it) {
-  const p = it.total ? it.done / it.total : 0, pct = Math.floor(p * 100), unknown = !it.total;
+  const p = it.total ? dlShown(it) / it.total : 0, pct = Math.floor(p * 100), unknown = !it.total;
   const live = it.state === 'downloading' || it.state === 'installing';
   const sub = unknown ? 'Epic no informa cuánto falta' : `${fmtBytes(it.done)} de ${fmtBytes(it.total)}`;
   return `<div class="dl-item ${it.state}${unknown ? ' unknown' : ''}${it.state === 'queued' ? ' compact' : ''}${dl.seen.has(it.key) ? '' : ' new'}" data-dlkey="${esc(it.key)}">
@@ -3952,13 +3952,13 @@ function renderDownloads() {
   for (const it of list) {
     const card = document.querySelector(`.item[data-id="${CSS.escape(it.key)}"] .item-frame`); if (!card) continue;
     let b = card.querySelector('.item-dl'); if (!b) { card.insertAdjacentHTML('beforeend', '<div class="item-dl"><i></i><span></span></div>'); b = card.querySelector('.item-dl'); }
-    b.classList.toggle('unknown', !it.total); b.querySelector('i').style.width = (it.total ? it.done / it.total * 100 : 100) + '%';
-    b.querySelector('span').textContent = it.total ? `${Math.floor(it.done / it.total * 100)}%` : '';
+    b.classList.toggle('unknown', !it.total); b.querySelector('i').style.width = (it.total ? dlShown(it) / it.total * 100 : 100) + '%';
+    b.querySelector('span').textContent = it.total ? `${Math.floor(dlShown(it) / it.total * 100)}%` : '';
   }
   if (!list.length) { if (dock) { dock.classList.add('out'); setTimeout(() => dock.remove(), 300); } document.body.classList.remove('has-dl'); return; }
   if (!dock) { dock = document.createElement('div'); dock.id = 'dlDock'; dock.className = 'dl-dock'; document.body.append(dock); }
   document.body.classList.add('has-dl');
-  const known = list.filter(x => x.total), tot = known.reduce((a, x) => a + x.total, 0), done = known.reduce((a, x) => a + x.done, 0);
+  const known = list.filter(x => x.total), tot = known.reduce((a, x) => a + x.total, 0), done = known.reduce((a, x) => a + dlShown(x), 0);
   const speed = list.reduce((a, x) => a + (x.speed || 0), 0), p = tot ? done / tot : 0;
   dock.classList.toggle('min', dl.min);
   const sig = list.map(x => x.key + x.state + (x.total ? 1 : 0) + (x.speed ? 1 : 0) + (x.eta != null ? 1 : 0)).join('|') + dl.min;
@@ -3968,8 +3968,8 @@ function renderDownloads() {
     dock.querySelector('.dl-head-t small').textContent = speed ? fmtSpeed(speed) : list.every(x => x.state === 'paused') ? 'En pausa' : 'Esperando a la tienda…';
     for (const it of list) {
       const el = dock.querySelector(`[data-dlkey="${CSS.escape(it.key)}"]`); if (!el) continue;
-      const q = el.querySelector('.dl-pct span'); if (q) q.textContent = Math.floor(it.done / it.total * 100);
-      el.querySelector('.dl-bar i').style.width = (it.total ? it.done / it.total * 100 : 100).toFixed(2) + '%';
+      const q = el.querySelector('.dl-pct span'); if (q) q.textContent = Math.floor(dlShown(it) / it.total * 100);
+      el.querySelector('.dl-bar i').style.width = (it.total ? dlShown(it) / it.total * 100 : 100).toFixed(2) + '%';
       const tmp = document.createElement('div'); tmp.innerHTML = dlItemHTML(it); el.querySelector('.dl-nums').innerHTML = tmp.querySelector('.dl-nums').innerHTML;
     }
     if (!dl.min) list.forEach(dlGraph);
@@ -3982,7 +3982,36 @@ function renderDownloads() {
   if (!dl.min) list.forEach(dlGraph);
   list.forEach(x => dl.seen.add(x.key));
 }
+// Avance suave: entre una lectura y la otra se estima con la velocidad, sin pasarse ni volver para atrás
+const dlSmooth = new Map(); // clave -> { shown, real, at, speed }
+function dlShown(it) { const s = dlSmooth.get(it.key); return s ? s.shown : it.done; }
+function dlTick() {
+  if (!dl.list.length) return;
+  const now = performance.now(), dock = $('#dlDock');
+  let tot = 0, done = 0;
+  for (const it of dl.list) {
+    if (!it.total) continue;
+    const s = dlSmooth.get(it.key); if (!s) continue;
+    const live = it.state === 'downloading' || it.state === 'installing';
+    const guess = live ? s.real + s.speed * Math.min(8, (now - s.at) / 1000) : s.real;
+    const target = Math.min(it.total, Math.max(s.real, guess));
+    s.shown = Math.max(s.shown, s.shown + (target - s.shown) * .18);
+    tot += it.total; done += s.shown;
+    const p = s.shown / it.total;
+    if (dock) { const el = dock.querySelector(`[data-dlkey="${CSS.escape(it.key)}"]`); if (el) { el.querySelector('.dl-bar i').style.width = (p * 100).toFixed(3) + '%'; const q = el.querySelector('.dl-pct span'); if (q) q.textContent = Math.floor(p * 100); } }
+    const card = document.querySelector(`.item[data-id="${CSS.escape(it.key)}"] .item-dl`); if (card) { card.querySelector('i').style.width = (p * 100).toFixed(3) + '%'; card.querySelector('span').textContent = Math.floor(p * 100) + '%'; }
+  }
+  if (dock && tot) { const r = dock.querySelector('.dl-ring .fg'); if (r) r.style.strokeDashoffset = (2 * Math.PI * 17 * (1 - done / tot)).toFixed(2); const t = dock.querySelector('.dl-ring-t'); if (t) t.textContent = Math.floor(done / tot * 100) + '%'; }
+}
+(function dlLoop() { dlTick(); setTimeout(() => requestAnimationFrame(dlLoop), 50); })();
 api.onDownloads(({ list, gone }) => {
+  const now = performance.now();
+  for (const it of list) {
+    const s = dlSmooth.get(it.key);
+    if (!s) dlSmooth.set(it.key, { shown: it.done, real: it.done, at: now, speed: it.speed || 0 });
+    else { if (it.done !== s.real || !it.speed) { s.real = Math.max(it.done, 0); s.at = now; } s.speed = it.speed || 0; if (it.done < s.shown - it.total * .02) s.shown = it.done; }
+  }
+  for (const k of [...dlSmooth.keys()]) if (!list.some(it => it.key === k)) dlSmooth.delete(k);
   for (const it of list) {
     const h = dl.hist[it.key] || (dl.hist[it.key] = []);
     h.push(it.speed || 0); if (h.length > 120) h.shift();
