@@ -816,6 +816,18 @@ const ex = require('./extras')({ ipcMain, shell, Notification, readJSON, writeJS
 var mo = require('./more')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, toSpanish,
   launchById, overwolfApps, readJSON, writeJSON, iconPath: path.join(__dirname, 'assets', 'icon.png'), shotMode, playing: () => ex.playing() });
 require('./nexo112')({ ipcMain, getJSON, readJSON, writeJSON });
+// Emojis propios: si el usuario pone PNG en <datos>/emoji con estos nombres, el Replay usa esos
+const EMOJI_KEYS = { clapper: '🎬', soccer: '⚽', note: '🎵', tv: '📺', plane: '✈️', sleep: '😴', trophy: '🏆', heart: '💛', fire: '🔥', boom: '💥', brain: '🧠', dagger: '🗡️', brick: '🧱', compass: '🧭', game: '🎮', crown: '👑' };
+ipcMain.handle('emoji-own', () => {
+  const dir = path.join(dataDir(), 'emoji'), out = {};
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const help = path.join(dir, 'LEEME.txt');
+    if (!fs.existsSync(help)) fs.writeFileSync(help, 'Poné acá imágenes PNG con estos nombres y el Replay las usa en lugar de los emojis que trae Nexo:\r\n\r\n' + Object.entries(EMOJI_KEYS).map(([k, e]) => `${k}.png   ${e}`).join('\r\n') + '\r\n\r\nLo ideal: cuadradas, con fondo transparente, de 160x160 o más.\r\n');
+    for (const k of Object.keys(EMOJI_KEYS)) { const f = path.join(dir, k + '.png'); if (fs.existsSync(f)) out[k] = require('url').pathToFileURL(f).href + '?v=' + Math.round(fs.statSync(f).mtimeMs); }
+  } catch {}
+  return out;
+});
 const n111 = require('./nexo111')({ ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken(), steamAchievements, getAchDisk: () => achDisk, shotMode });
 require('./nexo110')({ ipcMain, getGames: () => games, getDb: () => db, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken() });
 const n18 = require('./nexo18')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, shotMode });

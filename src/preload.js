@@ -98,5 +98,6 @@ contextBridge.exposeInMainWorld('lobby', {
   steamChat: id => call('steam-chat', id),
   onOverlay: fn => ipcRenderer.on('overlay', (_e, v) => fn(v)),
   onGotoUpdates: fn => ipcRenderer.on('goto-updates', () => fn()),
+  emojiOwn: () => call('emoji-own'),
   onMaximized: fn => ipcRenderer.on('maximized', (_e, v) => fn(v)),
 });

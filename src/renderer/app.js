@@ -3436,8 +3436,12 @@ const floaters = (covers, spots) => `<div class="r-floats" aria-hidden="true">${
 const sticker = (html, cls = '', style = '') => `<span class="r-sticker ${cls}" style="${style}">${html}</span>`;
 const coverOf = name => { const t = rec.d && rec.d.topGames.find(x => x.name === name); if (t && t.cover) return t.cover; const g = st.games.find(x => x.name === name); return g ? g.cover || '' : ''; };
 // Emojis 3D de Microsoft (Fluent Emoji, licencia MIT): se ven iguales en cualquier PC
-const emo = k => `<img class="r-emo" src="emoji/${k}.png" alt="" draggable="false">`;
+// Si pusiste tus propias imágenes en la carpeta de datos de Nexo (emoji/), se usan esas
+let REC_EMO = {};
+const emoSrc = k => REC_EMO[k] || `emoji/${k}.png`;
+const emo = k => `<img class="r-emo" src="${emoSrc(k)}" alt="" draggable="false">`;
 const TROPHY_IMG = new Image(); TROPHY_IMG.src = 'emoji/trophy.png';
+const loadOwnEmoji = async () => { try { REC_EMO = (await api.emojiOwn()) || {}; TROPHY_IMG.src = emoSrc('trophy'); } catch { REC_EMO = {}; } };
 const CLASS_EMOJI = { 'El Cazador de Trofeos': 'trophy', 'El Fiel': 'heart', 'El Imparable': 'fire', 'Pura Acción': 'boom', 'El Estratega': 'brain', 'El Aventurero': 'dagger', 'El Constructor': 'brick', 'El Explorador': 'compass' };
 // Intervalos de cada pantalla: se limpian al cambiar de pantalla
 const recEvery = (ms, fn) => { const id = setInterval(fn, ms); rec.timers.push(id); return id; };
@@ -3791,6 +3795,7 @@ gl_FragColor=vec4(col,1.);}`;
 
 /* ---------- Abrir, moverse y cerrar ---------- */
 async function openRec() {
+  await loadOwnEmoji();
   if (rec.open) return;
   rec.open = true; rec.i = 0; rec.quizDone = false; rec.parts = []; rec.slides = [];
   const el = document.createElement('div'); el.id = 'rec'; el.className = 'rec';
