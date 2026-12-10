@@ -119,6 +119,7 @@ function steam(steamPath) {
     const root = [...roots].find(r => exists(path.join(r, 'config', 'loginusers.vdf')));
     steamInfo.libcache = root ? path.join(root, 'userdata', String(BigInt(user.id64) - 76561197960265728n), 'config', 'librarycache') : null;
   }
+  steamInfo.libs = [...libs];
   steamInfo.installed = new Set();
   for (const lib of libs) {
     const dir = path.join(lib, 'steamapps');

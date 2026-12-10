@@ -1279,69 +1279,224 @@ document.addEventListener('click', e => {
 });
 
 /* ---------- Joystick (Xbox, PlayStation y otros) ---------- */
-const pad = { prev: [], held: {}, last: 0, active: false };
-function padFocusables() {
-  const root = !$('#modal').hidden ? $('#modalBox') : !$('#menu').hidden ? $('#menu') : st.detailId ? $('#detail') : document;
-  return [...root.querySelectorAll('.item, button, [data-open], [tabindex="0"], select, textarea, input')]
-    .filter(el => { if (el.disabled || el.closest('[hidden]')) return false; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden'; });
+// Botones con la numeración estándar de los navegadores:
+// 0 A/✕ · 1 B/○ · 2 X/□ · 3 Y/△ · 4 LB · 5 RB · 6 LT · 7 RT · 8 View/Share · 9 Menu/Options · 12-15 cruceta
+const pad = { prev: {}, next: {}, held: {}, active: false, loop: false, scrollV: 0, memo: {} };
+const PAD_REPEAT = { first: 320, start: 140, min: 60, accel: 0.82 };
+
+// Qué parte de la pantalla manda ahora (lo que está más arriba)
+function padRoot() {
+  if (big.open) return null;
+  if (!$('#modal').hidden) return $('#modalBox');
+  if (!$('#menu').hidden) return $('#menu');
+  if ($('#pfPop')) return $('#pfPop');
+  if (st.detailId) return $('#detail');
+  return document;
 }
+function padFocusables(root = padRoot()) {
+  if (!root) return [];
+  return [...root.querySelectorAll('.item, button, [data-open], select, input[type="range"], input[type="checkbox"], textarea, [tabindex="0"]')]
+    .filter(el => {
+      if (el.disabled || el.closest('[hidden], .win-ctrls')) return false;
+      // El botón "Jugar" de adentro de cada tarjeta se usa con X: no es una parada aparte
+      if (el.closest('.item') && !el.classList.contains('item')) return false;
+      if (el.matches('input[type="checkbox"]') && el.closest('label')) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) return false;
+      const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0';
+    });
+}
+// Navegación espacial: primero lo que está "en línea" con el elemento actual, después lo más cercano
 function padMove(dx, dy) {
+  if (big.open) { if (dx) bigGo(big.i + dx); return; }
   const list = padFocusables(); if (!list.length) return;
-  const cur = document.activeElement && list.includes(document.activeElement) ? document.activeElement : null;
-  if (!cur) { const first = list.find(el => el.classList.contains('item')) || list[0]; first.focus(); return first.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-  const a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  const cur = list.includes(document.activeElement) ? document.activeElement : null;
+  if (!cur) return padFocus(padStart(list));
+  const a = cur.getBoundingClientRect();
   let best = null, bestScore = Infinity;
   for (const el of list) {
-    if (el === cur) continue;
-    const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
-    const ddx = bx - ax, ddy = by - ay;
-    if (dx && Math.sign(ddx) !== dx) continue; if (dy && Math.sign(ddy) !== dy) continue;
-    if (dx && Math.abs(ddx) < 4) continue; if (dy && Math.abs(ddy) < 4) continue;
-    const main = dx ? Math.abs(ddx) : Math.abs(ddy), side = dx ? Math.abs(ddy) : Math.abs(ddx);
-    const score = main + side * 2.2;
+    if (el === cur || el.contains(cur) || cur.contains(el)) continue;
+    const b = el.getBoundingClientRect();
+    // Distancia de borde a borde en la dirección pedida
+    const main = dx > 0 ? b.left - a.right : dx < 0 ? a.left - b.right : dy > 0 ? b.top - a.bottom : a.top - b.bottom;
+    if (main < -Math.min(a.width, a.height) * 0.5) continue; // está para el otro lado
+    const overlap = dx ? Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) : Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    const centerOff = dx ? Math.abs((b.top + b.height / 2) - (a.top + a.height / 2)) : Math.abs((b.left + b.width / 2) - (a.left + a.width / 2));
+    const inLine = overlap > 0;
+    const score = Math.max(0, main) + (inLine ? centerOff * 0.3 : 4000 + centerOff * 2);
     if (score < bestScore) { bestScore = score; best = el; }
   }
-  if (best) { best.focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); }
+  if (best) padFocus(best); else padBump(dx, dy);
 }
+// Si no hay a dónde ir, un pequeño rebote avisa que es el borde
+function padBump(dx, dy) {
+  const el = document.activeElement; if (!el || reduced()) return;
+  el.animate([{ transform: 'translate(0,0)' }, { transform: `translate(${dx * 6}px,${dy * 6}px)` }, { transform: 'translate(0,0)' }], { duration: 220, easing: 'ease-out' });
+}
+function padStart(list) {
+  const remembered = pad.memo[padKey()];
+  if (remembered && list.includes(remembered)) return remembered;
+  if (st.detailId) return list.find(el => el.matches('[data-play]')) || list[0];
+  if (!$('#modal').hidden) return list.find(el => el.matches('.btn-primary')) || list[0];
+  const view = st.tab === 'lib' ? $('#libView') : $('#' + { owned: 'ownedView', store: 'storeView', activity: 'activityView', pc: 'pcView' }[st.tab]);
+  const inView = list.filter(el => view && view.contains(el));
+  const firstVisible = inView.find(el => { const r = el.getBoundingClientRect(); return r.top >= 60 && r.bottom <= innerHeight; });
+  return (st.tab === 'lib' && (inView.find(el => el.matches('#grid .item') && el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight) || inView.find(el => el.matches('#featured [data-play]')))) || firstVisible || inView[0] || list[0];
+}
+const padKey = () => !$('#modal').hidden ? 'modal' : st.detailId ? 'detail' : 'tab:' + st.tab;
+const padSig = el => !el || !el.getAttribute ? null : el.id ? '#' + el.id : ['data-id', 'data-open', 'data-play', 'data-tab', 'data-view', 'data-store', 'data-col', 'data-friend', 'data-invite', 'data-pf', 'data-m', 'data-bi', 'data-gfolder', 'data-uninst'].map(a => el.hasAttribute(a) ? a + '=' + el.getAttribute(a) : '').join('') + '|' + el.className;
+function padFocus(el) {
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  padMark(el);
+  pad.sig = padSig(el);
+  pad.memo[padKey()] = el;
+  // Que lo elegido quede cómodo a la vista (centrado si es una tarjeta)
+  const sc = el.closest('#detail, #modalBox, #main');
+  if (sc) {
+    const r = el.getBoundingClientRect(), s = sc.getBoundingClientRect();
+    const top = sc === $('#main') ? s.top + 70 : s.top + 20;
+    if (r.top < top || r.bottom > s.bottom - 30) {
+      const target = el.classList.contains('item') ? sc.scrollTop + r.top - s.top - (s.height - r.height) / 2 : sc.scrollTop + (r.top < top ? r.top - top : r.bottom - s.bottom + 30);
+      sc.scrollTo({ top: target, behavior: reduced() ? 'auto' : 'smooth' });
+    }
+  }
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  padHints();
+}
+const padGameId = () => { const el = document.activeElement; return (el && el.closest && el.closest('[data-id]') && el.closest('[data-id]').dataset.id) || st.detailId || (el && el.dataset && el.dataset.open) || null; };
+function padRumble(ms = 120, strong = 0.25, weak = 0.5) {
+  const gp = padGamepad(); const v = gp && gp.vibrationActuator;
+  try { v && v.playEffect && v.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); } catch {}
+}
+function padBack() {
+  if (big.open) return closeBig();
+  const lb = document.querySelector('.lightbox'); if (lb) return lb.remove();
+  if ($('#pfPop')) { closePlatforms(); return padFocus($('#pfBtn')); }
+  if (!$('#menu').hidden) { closeMenu(); return padRestore(); }
+  if (!$('#modal').hidden) { closeModal(); return padRestore(); }
+  if (st.detailId) { const id = st.detailId; closeDetail(); setTimeout(() => padFocus(document.querySelector(`.item[data-id="${CSS.escape(id)}"]`) || padStart(padFocusables())), 240); return; }
+  if (st.tab !== 'lib') return setTab('lib');
+  if (st.q) { $('#q').value = ''; st.q = ''; syncClear(); renderGrid(); }
+}
+function padRestore() { setTimeout(() => { const list = padFocusables(); padFocus(list.includes(pad.memo[padKey()]) ? pad.memo[padKey()] : padStart(list)); }, 60); }
 function padPress(btn) {
+  if (btn === 8) return big.open ? closeBig() : openBig();
+  if (big.open) {
+    if (btn === 0) { padRumble(); bigPlay(); } else if (btn === 1) closeBig(); else if (btn === 3) bigFav();
+    else if (btn === 4 || btn === 6) bigGo(big.i - 5); else if (btn === 5 || btn === 7) bigGo(big.i + 5);
+    else if (btn === 14) bigGo(big.i - 1); else if (btn === 15) bigGo(big.i + 1);
+    return;
+  }
   const el = document.activeElement;
-  const tabs = ['lib', 'owned', 'store', 'activity', 'pc'];
+  const has = el && el !== document.body && padFocusables().includes(el);
+  if (btn >= 12 && btn <= 15) {
+    // Izquierda/derecha cambian el valor de un deslizador o de una lista desplegable
+    if ((btn === 14 || btn === 15) && has && el.matches('input[type="range"]')) { el.value = +el.value + (btn === 15 ? 1 : -1) * (+el.step || 1) * 2; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return; }
+    return padMove(btn === 14 ? -1 : btn === 15 ? 1 : 0, btn === 12 ? -1 : btn === 13 ? 1 : 0);
+  }
   if (btn === 0) { // A: abrir / tocar
-    if (el && el.classList.contains('item') && el.dataset.id) return openDetail(el.dataset.id, el);
-    if (el && el !== document.body) el.click();
-  } else if (btn === 1) { // B: volver
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-  } else if (btn === 2) { // X: jugar
-    const id = (el && el.closest('[data-id]') && el.closest('[data-id]').dataset.id) || st.detailId; if (id) play(id);
-  } else if (btn === 3) { // Y: favorito
-    const id = (el && el.closest('[data-id]') && el.closest('[data-id]').dataset.id) || st.detailId; if (id) { const g = byId(id); api.override(id, { fav: !g.fav }).then(update); toast(g.fav ? 'Quitado de favoritos' : 'Agregado a favoritos', I.star); }
-  } else if (btn === 4 || btn === 5) { // LB / RB: pestañas
+    if (!has) return padFocus(padStart(padFocusables()));
+    if (el.classList.contains('item') && el.dataset.id) { openDetail(el.dataset.id, el); return setTimeout(() => padFocus(padStart(padFocusables())), 120); }
+    if (el.tagName === 'SELECT') { el.selectedIndex = (el.selectedIndex + 1) % el.options.length; el.dispatchEvent(new Event('change', { bubbles: true })); return toast(el.options[el.selectedIndex].text, I.check); }
+    if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'range')) return; // escribir necesita teclado
+    el.click();
+    // Si el clic abrió algo (ventana, menú, ficha), el foco pasa adentro
+    setTimeout(() => { if (!padFocusables().includes(document.activeElement)) padFocus(padStart(padFocusables())); }, 160);
+  } else if (btn === 1) padBack();
+  else if (btn === 2) { const id = padGameId(); if (id && byId(id)) { padRumble(); play(id); } }
+  else if (btn === 3) { const id = padGameId(); const g = id && byId(id); if (g) { api.override(id, { fav: !g.fav }).then(update).then(() => { const again = document.querySelector(`.item[data-id="${CSS.escape(id)}"]`); if (again && !st.detailId) padFocus(again); }); toast(g.fav ? 'Quitado de favoritos' : 'Agregado a favoritos', I.star); } }
+  else if (btn === 4 || btn === 5) { // LB / RB: pestañas
+    if (!$('#modal').hidden || st.detailId) return;
+    const tabs = ['lib', 'owned', 'store', 'activity', 'pc'];
     const i = tabs.indexOf(st.tab); setTab(tabs[(i + (btn === 5 ? 1 : -1) + tabs.length) % tabs.length]);
-  } else if (btn === 9) openRoulette(); // Start: ruleta
-  else if (btn === 12) padMove(0, -1); else if (btn === 13) padMove(0, 1); else if (btn === 14) padMove(-1, 0); else if (btn === 15) padMove(1, 0);
+    setTimeout(() => padFocus(padStart(padFocusables())), 380);
+  } else if (btn === 6 || btn === 7) { // LT / RT: una pantalla para arriba o abajo
+    const sc = !$('#modal').hidden ? $('#modalBox') : st.detailId ? $('#detail') : $('#main');
+    sc.scrollBy({ top: (btn === 7 ? 1 : -1) * sc.clientHeight * 0.8, behavior: reduced() ? 'auto' : 'smooth' });
+    setTimeout(() => { const list = padFocusables(); const vis = list.filter(e => { const r = e.getBoundingClientRect(); return r.top > 80 && r.bottom < innerHeight - 20; }); if (vis.length) padFocus(btn === 7 ? vis[0] : vis[vis.length - 1]); }, reduced() ? 20 : 380);
+  } else if (btn === 9) { // Menu/Options: opciones del juego elegido (o la ruleta si no hay ninguno)
+    const id = padGameId();
+    if (id && byId(id) && $('#modal').hidden) { const r = (document.activeElement || document.body).getBoundingClientRect(); openMenu(id, Math.min(r.left + 20, innerWidth - 260), Math.min(r.top + 40, innerHeight - 320)); setTimeout(() => padFocus(padFocusables()[0]), 30); }
+    else openRoulette();
+  }
+}
+const padGamepad = () => [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(g => g && g.connected);
+function padMark(el) { document.querySelectorAll('.pad-focus').forEach(x => x !== el && x.classList.remove('pad-focus')); if (el) el.classList.add('pad-focus'); }
+function padSetActive(on) {
+  if (pad.active === on) return;
+  pad.active = on; document.body.classList.toggle('pad', on);
+  padHints();
+}
+// Barra de ayuda abajo: qué hace cada botón en este momento
+function padHints() {
+  let bar = $('#padHints');
+  if (!pad.active || big.open) { if (bar) bar.classList.remove('on'); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'padHints'; bar.className = 'pad-hints'; document.body.append(bar); }
+  const el = document.activeElement, game = padGameId() && byId(padGameId());
+  const k = (b, t) => `<span><i class="pb pb-${b}">${{ a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', st: '☰', vw: '⧉', lt: 'LT', rt: 'RT' }[b]}</i>${t}</span>`;
+  const parts = [];
+  if (el && el.classList && el.classList.contains('item')) parts.push(k('a', 'Ver'), k('x', 'Jugar'), k('y', game && game.fav ? 'Quitar favorito' : 'Favorito'), k('st', 'Opciones'));
+  else if (el && el.tagName === 'SELECT') parts.push(k('a', 'Cambiar'));
+  else parts.push(k('a', 'Elegir'));
+  if (st.detailId && game && !(el && el.classList && el.classList.contains('item'))) parts.push(k('x', 'Jugar'), k('y', game.fav ? 'Quitar favorito' : 'Favorito'));
+  parts.push(k('b', !$('#modal').hidden || !$('#menu').hidden ? 'Cerrar' : st.detailId ? 'Volver' : st.tab !== 'lib' ? 'Biblioteca' : 'Atrás'));
+  if ($('#modal').hidden && !st.detailId) parts.push(k('lb', '') + k('rb', 'Pestañas'));
+  parts.push(k('vw', 'Pantalla grande'));
+  bar.innerHTML = parts.join('');
+  bar.classList.add('on');
 }
 function padLoop(now) {
-  const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
-  if (gp) {
-    if (!pad.active) { pad.active = true; document.body.classList.add('pad'); toast('Joystick conectado: A abre, B vuelve, X juega, LB/RB cambian de pestaña', I.play); }
-    gp.buttons.forEach((b, i) => {
-      const down = b.pressed;
-      if (down && !pad.prev[i]) { pad.held[i] = now + 380; padPress(i); }
-      else if (down && i >= 12 && i <= 15 && now > pad.held[i]) { pad.held[i] = now + 110; padPress(i); }
-      pad.prev[i] = down;
-    });
-    const [lx, ly] = [gp.axes[0] || 0, gp.axes[1] || 0];
-    if (Math.max(Math.abs(lx), Math.abs(ly)) > 0.55 && now - pad.last > 170) {
-      pad.last = now;
-      if (Math.abs(lx) > Math.abs(ly)) padMove(Math.sign(lx), 0); else padMove(0, Math.sign(ly));
+  const gp = padGamepad();
+  if (!gp) { pad.loop = false; padSetActive(false); return; }
+  let any = false;
+  gp.buttons.forEach((b, i) => {
+    const down = b.pressed || b.value > 0.6;
+    if (down) any = true;
+    if (down && !pad.prev[i]) {
+      padSetActive(true);
+      pad.held[i] = PAD_REPEAT.start; pad.next[i] = now + PAD_REPEAT.first;
+      padPress(i);
+    } else if (down && i >= 12 && i <= 15 && now >= pad.next[i]) {
+      // Mantener apretado repite cada vez más rápido
+      pad.held[i] = Math.max(PAD_REPEAT.min, pad.held[i] * PAD_REPEAT.accel); pad.next[i] = now + pad.held[i];
+      padPress(i);
     }
-    const ry = gp.axes[3] || 0;
-    if (Math.abs(ry) > 0.2) { const sc = st.detailId ? $('#detail') : $('#main'); sc.scrollTop += ry * 22; }
-  } else if (pad.active) { pad.active = false; document.body.classList.remove('pad'); }
+    pad.prev[i] = down;
+  });
+  // Palanca izquierda = cruceta (con la misma repetición)
+  const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0, mag = Math.max(Math.abs(lx), Math.abs(ly));
+  const dir = mag > 0.5 ? (Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? 15 : 14) : (ly > 0 ? 13 : 12)) : null;
+  if (dir !== null) {
+    any = true; padSetActive(true);
+    if (pad.stickDir !== dir) { pad.stickDir = dir; pad.stickDelay = PAD_REPEAT.start; pad.stickNext = now + PAD_REPEAT.first; padPress(dir); }
+    else if (now >= pad.stickNext) { pad.stickDelay = Math.max(PAD_REPEAT.min, pad.stickDelay * PAD_REPEAT.accel) * (mag > 0.9 ? 0.85 : 1); pad.stickNext = now + pad.stickDelay; padPress(dir); }
+  } else pad.stickDir = null;
+  // Palanca derecha: desplazamiento suave, más rápido cuanto más la inclinás
+  const ry = gp.axes[3] || 0;
+  if (Math.abs(ry) > 0.18 && !big.open) {
+    padSetActive(true);
+    const sc = !$('#modal').hidden ? $('#modalBox') : st.detailId ? $('#detail') : $('#main');
+    const v = Math.sign(ry) * Math.pow((Math.abs(ry) - 0.18) / 0.82, 1.6) * 28;
+    sc.scrollTop += v;
+  }
+  if (any && !document.hasFocus()) { /* la ventana no está al frente: Chromium igual entrega el joystick */ }
   requestAnimationFrame(padLoop);
 }
-addEventListener('gamepadconnected', () => { if (!pad.loop) { pad.loop = true; requestAnimationFrame(padLoop); } });
-addEventListener('mousemove', () => { if (document.body.classList.contains('pad') && pad.active) document.body.classList.remove('pad'); }, { passive: true });
+function padStartLoop() { if (!pad.loop && padGamepad()) { pad.loop = true; requestAnimationFrame(padLoop); } }
+addEventListener('gamepadconnected', e => { toast(`Joystick conectado${/xbox|xinput/i.test(e.gamepad.id) ? '' : /054c|dualsense|dualshock|wireless controller/i.test(e.gamepad.id) ? ' (PlayStation)' : ''}: tocá cualquier botón para empezar`, I.play); padStartLoop(); });
+addEventListener('gamepaddisconnected', () => { if (!padGamepad()) { padSetActive(false); toast('Joystick desconectado', I.info); } });
+// Al volver a la ventana, retomar si ya había un joystick enchufado
+addEventListener('focus', padStartLoop);
+setTimeout(padStartLoop, 1500);
+// Al usar el mouse se esconde el marco del joystick; vuelve apenas tocás un botón
+addEventListener('mousemove', e => { if (pad.active && (Math.abs(e.movementX) + Math.abs(e.movementY) > 3)) padSetActive(false); }, { passive: true });
+// Con el joystick activo, lo que se abre recibe el foco solo
+new MutationObserver(() => {
+  if (!pad.active || big.open) return;
+  clearTimeout(pad.obsT);
+  pad.obsT = setTimeout(() => { const list = padFocusables(); if (list.length && !list.includes(document.activeElement)) { const same = list.find(e => padSig(e) === pad.sig); if (same) { same.focus({ preventScroll: true }); padMark(same); padHints(); } else padFocus(padStart(list)); } else padHints(); }, 140);
+}).observe(document.body, { attributes: true, attributeFilter: ['hidden'], subtree: true, childList: true });
 
 /* ---------- Clima y hora ---------- */
 const WXI = {
@@ -1443,7 +1598,8 @@ setInterval(loadWx, 10 * 60e3);
 I.chevron = '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';
 
 /* ---------- Abrir plataformas ---------- */
-const PF_ORDER = ['steam', 'epic', 'xbox', 'ea', 'ubisoft', 'rockstar', 'roblox', 'curseforge'];
+const PF_ORDER = ['steam', 'epic', 'xbox', 'ea', 'ubisoft', 'rockstar', 'roblox', 'curseforge', 'dsx'];
+STORES.dsx = STORES.dsx || { name: 'DSX', logo: 'stores/dsx.svg', via: 'DSX' };
 STORES.curseforge = STORES.curseforge || { name: 'CurseForge', logo: 'stores/curseforge.svg', via: 'CurseForge' };
 let pfState = null;
 async function togglePlatforms() {
@@ -1732,17 +1888,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'Home') bigGo(0); else if (k === 'End') bigGo(big.list.length - 1);
   else if (k === 'Enter') bigPlay(); else if (k === 'Escape') closeBig(); else if (k === 'f' || k === 'F') bigFav();
 }, true);
-// El joystick maneja la pantalla grande cuando está abierta; el botón View/Back (el de las dos ventanitas) la abre y la cierra
-const _padPress18 = padPress;
-padPress = function (btn) {
-  if (btn === 8) return big.open ? closeBig() : openBig();
-  if (!big.open) return _padPress18(btn);
-  if (btn === 0) bigPlay(); else if (btn === 1) closeBig(); else if (btn === 3) bigFav();
-  else if (btn === 4) bigGo(big.i - 5); else if (btn === 5) bigGo(big.i + 5);
-  else if (btn === 14) bigGo(big.i - 1); else if (btn === 15) bigGo(big.i + 1);
-};
-const _padMove18 = padMove;
-padMove = function (dx, dy) { if (!big.open) return _padMove18(dx, dy); if (dx) bigGo(big.i + dx); };
+
 
 /* ---------- Clics de lo nuevo ---------- */
 document.addEventListener('click', e => {

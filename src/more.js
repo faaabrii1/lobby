@@ -272,6 +272,9 @@ module.exports = function more(ctx) {
     return ow ? { exe: ow.exe, args: ow.args.split(' ') } : null;
   }
   PLATFORMS.curseforge = { site: 'https://www.curseforge.com/download/app' };
+  // DSX (DualSenseX): se compra e instala desde Steam; se abre con Steam para que tome la licencia
+  const dsxExe = () => firstFile([...(steamInfo.libs || []).map(l => path.join(l, 'steamapps/common/DSX/DSX.exe')), path.join(PF86, 'Steam/steamapps/common/DSX/DSX.exe')]);
+  PLATFORMS.dsx = { exe: dsxExe, url: 'steam://rungameid/1812620', site: 'https://store.steampowered.com/app/1812620/' };
   async function xboxInstalled() {
     try { return fs.readdirSync(path.join(LOCAL, 'Packages')).some(d => d.startsWith('Microsoft.GamingApp_')); } catch { return false; }
   }
@@ -295,6 +298,7 @@ module.exports = function more(ctx) {
       spawn('explorer.exe', ['shell:AppsFolder\\' + p.aumid], { detached: true, stdio: 'ignore' }).unref();
       return { ok: true };
     }
+    if (k === 'dsx') { if (dsxExe()) { shell.openExternal(p.url); return { ok: true }; } shell.openExternal(p.site); return { ok: true, site: true }; }
     const exe = p.exe && p.exe();
     if (exe) { spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).unref(); return { ok: true }; }
     if (p.url && (!p.proto || await hasProto(p.proto))) { shell.openExternal(p.url); return { ok: true }; }
