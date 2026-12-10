@@ -209,13 +209,13 @@ async function openRoom(r) {
     const sid = C.chanServer && C.chanServer.get(r.id); if (sid) { C.view = { type: 'server', id: sid }; await loadServer(sid); }
   }
   if (r.type === 'dm') C.view = { type: 'home' };
-  C.room = r; C.msgs = []; C.noMore = false; C.reply = null; C.editing = null;
+  C.room = r; C.msgs = []; C.noMore = false; C.reply = null; C.editing = null; C.ready = false;
   if (r.type === 'channel') localStorage.setItem('nexo-chat-last-' + C.view.id, r.id);
   render();
   const col = r.type === 'channel' ? 'channel_id' : 'dm_id';
   const { data } = await sb.from('messages').select('*').eq(col, r.id).order('id', { ascending: false }).limit(60);
   if (roomKey() !== r.type + ':' + r.id) return;
-  C.msgs = (data || []).reverse(); C.noMore = (data || []).length < 60;
+  C.msgs = (data || []).reverse(); C.noMore = (data || []).length < 60; C.ready = true;
   await loadProfiles(C.msgs.map(m => m.author)); await loadReacts(C.msgs.map(m => m.id));
   if (C.msgs.length) { lastRead[roomKey()] = C.msgs[C.msgs.length - 1].id; saveRead(); }
   C.unread.delete(roomKey()); badge();
@@ -358,6 +358,7 @@ function renderMain() {
     <div class="ch-typing" id="chTyping"></div>
     <div class="ch-compose" id="chCompose"></div>`;
   renderHeader(); renderComposer();
+  if (C.ready) renderMsgs(true);
   const list = $('#chMsgs'); list.addEventListener('scroll', () => { if (list.scrollTop < 120) loadOlder(); });
 }
 function friendsHTML() {
@@ -732,7 +733,7 @@ document.addEventListener('click', e => {
   const b = q('[data-chcall]'); if (b) return callDm(b.dataset.chcall);
   const v = q('[data-chvoice]'); if (v) { const s = C.servers.find(x => x.id === v.dataset.chvoice); return V.key === 'vs:' + s.id ? null : joinVoice('vs:' + s.id, 'Sala de voz · ' + s.name); }
 });
-window.__chat = { C, V, render, renderMsgs, renderVoiceDock, renderIncoming };
+window.__chat = { C, V, render, renderMsgs, renderVoiceDock, renderIncoming, joinVoice, leaveVoice, openView, login, sb };
 window.addEventListener('beforeunload', () => { if (V.key) leaveVoice(true); });
 
 /* ---------- La pestaña ---------- */
