@@ -2390,3 +2390,80 @@ body.in-chat .tab-ink { opacity: 0; }
 .ch-field input, .ch-field select { flex: none; }
 body.in-chat .dl-dock { right: 8px; bottom: 8px; width: 232px; }
 body.in-chat .dl-dock .dl-list { display: none; }
+
+/* ===== Nexo 1.17: comodidades del chat ===== */
+.ch-me { gap: 2px; padding: 8px 8px 8px 8px; }
+.ch-me-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 4px 6px; border-radius: 9px; text-align: left; transition: background .15s; }
+.ch-me-who:hover { background: rgba(255,255,255,.06); }
+.ch-me .ch-icon.muted { color: var(--accent); }
+.ch-me .ch-icon.muted:hover { background: rgba(255,59,71,.14); }
+.ch-avpick { position: relative; border-radius: 50%; flex: none; }
+.ch-avpick.srv { border-radius: 22px; }
+.ch-avpick > span:last-child { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 2px; border-radius: inherit; background: rgba(0,0,0,.55); color: #fff; font: 700 11px var(--ui); opacity: 0; transition: opacity .2s; }
+.ch-avpick:hover > span:last-child { opacity: 1; }
+.ch-avpick svg { width: 20px; height: 20px; }
+.ch-srv.big { width: 80px; height: 80px; border-radius: 22px; font-size: 24px; }
+.ch-linkbtn { align-self: flex-start; padding: 0; margin-top: 4px; color: var(--muted); font-size: 13px; text-decoration: underline; }
+.ch-linkbtn:hover { color: var(--text); }
+.ch-linkbtn.danger { color: var(--accent); }
+.ch-plus { border-radius: 50%; background: var(--ink-3); width: 28px; height: 28px; margin: 2px; }
+.ch-plus svg { width: 16px; height: 16px; }
+.ch-plus:hover { background: var(--text); color: var(--ink-0); }
+.ch-main { position: relative; }
+.ch-main.drop::after { content: "Soltá la imagen para mandarla"; position: absolute; inset: 12px; z-index: 5; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 18px; background: rgba(12,12,14,.85); color: var(--text); font: 800 20px var(--display); pointer-events: none; animation: fade .15s; }
+/* Menú contextual y del + */
+.ch-ctx { min-width: 220px; padding: 6px; border-radius: 12px; background: #111114; border: 1px solid var(--line-2); box-shadow: 0 18px 40px rgba(0,0,0,.55); display: flex; flex-direction: column; }
+.ch-ctx > button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; color: var(--muted); font: 600 14px var(--ui); text-align: left; transition: background .1s, color .1s; }
+.ch-ctx > button svg { width: 17px; height: 17px; }
+.ch-ctx > button:hover { background: var(--accent); color: #fff; }
+.ch-ctx > button.danger { color: var(--accent); }
+.ch-ctx > button.danger:hover { color: #fff; }
+.ch-ctx-q { display: flex; gap: 2px; padding: 2px 2px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.ch-ctx-q button { flex: 1; height: 34px; border-radius: 8px; font-size: 18px; transition: background .1s, transform .2s var(--ease-spring); }
+.ch-ctx-q button:hover { background: rgba(255,255,255,.08); transform: scale(1.15); }
+/* Emojis */
+.ch-emojis { display: flex; flex-direction: column; width: 352px; height: 380px; padding: 10px; gap: 8px; }
+.ch-emo-q { height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--ink-0); color: var(--text); font: 14px var(--ui); outline: 0; }
+.ch-emo-q:focus { border-color: var(--accent); }
+.ch-emo-tabs { display: flex; gap: 2px; }
+.ch-emo-tabs button { flex: 1; height: 30px; border-radius: 7px; font-size: 16px; filter: grayscale(.8); opacity: .7; transition: filter .15s, opacity .15s, background .15s; }
+.ch-emo-tabs button:hover { filter: none; opacity: 1; background: rgba(255,255,255,.06); }
+.ch-emo-body { flex: 1; overflow-y: auto; scrollbar-width: thin; }
+.ch-emo-cat { position: sticky; top: 0; padding: 6px 4px; background: var(--ink-2); font: 700 11px var(--ui); letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+.ch-emo-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; }
+.ch-emo-grid button { height: 34px; border-radius: 8px; font-size: 21px; transition: transform .2s var(--ease-spring), background .1s; }
+.ch-emo-grid button:hover { background: rgba(255,255,255,.08); transform: scale(1.2); }
+/* @menciones */
+.ch-ac { margin-bottom: 8px; padding: 6px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line-2); box-shadow: 0 -10px 30px rgba(0,0,0,.4); animation: fadeUp .15s; }
+.ch-ac .ch-label { margin: 2px 6px 6px; }
+.ch-ac button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; text-align: left; }
+.ch-ac button b { font-size: 14px; }
+.ch-ac button small { color: var(--faint); font-size: 12px; }
+.ch-ac button.on, .ch-ac button:hover { background: rgba(255,255,255,.08); }
+/* Llamada: estados, pantalla compartida */
+.vc-top .ch-icon { margin-left: auto; color: var(--accent); }
+.vc-top .ch-icon:hover { background: rgba(255,59,71,.15); color: var(--accent); }
+.vc-p { position: relative; }
+.vc-st { position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: #1b1b20; color: var(--accent); }
+.vc-st svg { width: 11px !important; height: 11px !important; }
+.vc-live { position: absolute; left: 50%; top: -7px; transform: translateX(-50%); padding: 0 4px; border-radius: 4px; background: var(--accent); color: #fff; font: 800 8px/13px var(--ui); font-style: normal; letter-spacing: .04em; white-space: nowrap; }
+.vc-watch { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 11px; background: rgba(255,59,71,.12); color: var(--text); font-size: 12.5px; text-align: left; transition: background .15s; animation: fadeUp .25s var(--ease-out); }
+.vc-watch:hover { background: rgba(255,59,71,.22); }
+.vc-watch span { flex: 1; min-width: 0; }
+.vc-watch svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
+.vc-watch em { font-style: normal; font-weight: 800; color: var(--accent); }
+.vc-btn.live { background: var(--accent); color: #fff; }
+.vc-src { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; max-height: 52vh; overflow-y: auto; padding: 2px; }
+.vc-src-i { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 12px; background: var(--ink-0); border: 1px solid var(--line); text-align: left; transition: border-color .15s, transform .25s var(--ease-spring); }
+.vc-src-i:hover { border-color: var(--accent); transform: translateY(-2px); }
+.vc-src-i > img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 7px; background: #000; }
+.vc-src-i span { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-src-i span img { width: 16px; height: 16px; }
+.ch-dlg.wide { width: min(760px, 94vw); }
+.vc-stage { position: fixed; inset: 56px 0 0; z-index: 98; display: flex; flex-direction: column; background: #000; animation: fade .2s; }
+.vc-stage-h { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: linear-gradient(#000c, transparent); position: absolute; inset: 0 0 auto; z-index: 1; opacity: 0; transition: opacity .2s; }
+.vc-stage:hover .vc-stage-h { opacity: 1; }
+.vc-stage-h b { font-size: 15px; }
+.vc-stage-h span { color: var(--muted); font-size: 13px; flex: 1; }
+.vc-stage-h svg { width: 18px; height: 18px; }
+.vc-stage video { flex: 1; width: 100%; min-height: 0; object-fit: contain; }

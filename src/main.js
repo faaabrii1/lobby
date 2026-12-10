@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, session, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, session, Notification, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -245,7 +245,7 @@ app.whenReady().then(() => {
       if (di > -1) { await win.webContents.executeJavaScript(`(()=>{const el=document.querySelector('.item[data-id="'+${JSON.stringify(process.argv[di + 1] || '')}+'"]')||document.querySelector('.item[data-id]');el&&el.click();})()`); await new Promise(r => setTimeout(r, 9000)); if (process.argv.includes('--scrolldetail')) { await win.webContents.executeJavaScript("document.querySelector('#detail').scrollTop=560"); await new Promise(r => setTimeout(r, 2500)); } }
       if (process.argv.includes('--bottom')) { await win.webContents.executeJavaScript("document.querySelector('#main').style.scrollBehavior='auto';document.querySelector('#main').scrollTop=1e5"); await new Promise(r => setTimeout(r, 1500)); }
       const ji = process.argv.indexOf('--js'); if (ji > -1) console.log('JS:', JSON.stringify(await win.webContents.executeJavaScript(process.argv[ji + 1])));
-      win.webContents.invalidate(); await new Promise(r => setTimeout(r, 400));
+      for (let i = 0; i < 4; i++) { win.webContents.invalidate(); await new Promise(r => setTimeout(r, 350)); }
       const img = await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true });
       fs.writeFileSync(process.argv[shotIdx + 1], img.toPNG());
       app.quit();
@@ -831,6 +831,16 @@ ipcMain.handle('emoji-own', () => {
 const n111 = require('./nexo111')({ ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken(), steamAchievements, getAchDisk: () => achDisk, shotMode });
 require('./nexo110')({ ipcMain, getGames: () => games, getDb: () => db, steamInfo, getJSON, readJSON, writeJSON, steamToken: () => mo.steamToken() });
 ipcMain.handle('playing-now', () => { try { return ex.playing().map(id => { const g = games.find(x => x.id === id); return g ? { id, name: g.name, source: g.source } : null; }).filter(Boolean); } catch { return []; } });
+// Chat: compartir pantalla. El usuario elige la pantalla o ventana en Nexo y acá se entrega esa
+let screenPick = null;
+ipcMain.handle('screen-sources', async () => {
+  const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true });
+  return list.filter(s => s.name && s.name !== 'Nexo').map(s => ({ id: s.id, name: s.id.startsWith('screen') ? (list.filter(x => x.id.startsWith('screen')).length > 1 ? s.name : 'Pantalla completa') : s.name, thumb: s.thumbnail.toDataURL(), icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : null }));
+});
+ipcMain.handle('screen-pick', (_e, id) => { screenPick = String(id || ''); return true; });
+app.whenReady().then(() => session.defaultSession.setDisplayMediaRequestHandler(async (_req, cb) => {
+  try { const all = await desktopCapturer.getSources({ types: ['screen', 'window'] }); const s = all.find(x => x.id === screenPick); cb(s ? { video: s } : {}); } catch { cb({}); }
+}));
 // Descargas en vivo (con --dllib <carpeta> se suma una biblioteca de prueba)
 const dlLibArg = shotMode ? process.argv.indexOf('--dllib') : -1;
 require('./nexo115')({ ipcMain, shell, getWin: () => win, steamInfo, extraLibs: dlLibArg > -1 ? [process.argv[dlLibArg + 1]] : [] });
