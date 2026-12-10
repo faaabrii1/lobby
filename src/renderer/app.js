@@ -3204,3 +3204,135 @@ document.addEventListener('click', e => {
   if (pad.active) padFocus($(p ? `[data-splat="${shop.plat}"]` : `[data-slist="${shop.list}"]`));
 }, true);
 PAD_ATTRS.push('data-splat', 'data-slist');
+
+
+/* ================= Nexo 1.13.4: si el juego está abierto, el botón dice "Cerrar juego" ================= */
+I.stop = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+st.running = new Set();
+let runPoll = 0, runFastUntil = 0;
+async function checkRunning() {
+  clearTimeout(runPoll);
+  let ids = [];
+  try { ids = await api.runningNow(); } catch {}
+  const next = new Set(ids), changed = next.size !== st.running.size || ids.some(id => !st.running.has(id));
+  st.running = next;
+  if (changed) markRunning();
+  // Rápido justo después de abrir un juego; después, más tranquilo mientras haya uno abierto
+  const wait = Date.now() < runFastUntil && !next.size ? 4000 : next.size ? 15000 : 0;
+  if (wait) runPoll = setTimeout(checkRunning, wait);
+}
+function markRunning() {
+  document.querySelectorAll('[data-play]').forEach(b => {
+    const on = st.running.has(b.dataset.play);
+    if ((b.dataset.run === '1') === on) return;
+    if (on) {
+      b.dataset.run = '1'; b.dataset.label = b.innerHTML; b.classList.add('is-running');
+      const g = byId(b.dataset.play), name = g ? g.name : 'el juego';
+      if (b.classList.contains('btn-play')) b.innerHTML = `${I.stop}Cerrar juego`;
+      else if (b.classList.contains('item-play')) b.innerHTML = `${I.stop}<span>Cerrar</span>`;
+      else if (b.classList.contains('cm-btn')) b.innerHTML = `${I.stop}Cerrar`;
+      else b.innerHTML = I.stop;
+      b.title = `Cerrar ${name}`;
+    } else {
+      b.dataset.run = ''; b.classList.remove('is-running');
+      if (b.dataset.label) b.innerHTML = b.dataset.label;
+      const g = byId(b.dataset.play); b.title = g ? `Jugar ${g.name}` : 'Jugar';
+    }
+  });
+}
+// Cada vez que la pantalla se redibuja, los botones vuelven a mostrar el estado correcto
+let markT = 0;
+new MutationObserver(() => { if (!st.running.size || markT) return; markT = setTimeout(() => { markT = 0; markRunning(); }, 30); }).observe(document.body, { childList: true, subtree: true });
+
+function askClose(id) {
+  const g = byId(id); if (!g) return;
+  modal(`<h3>¿Cerrar ${esc(g.name)}?</h3><p class="lead">Nexo le pide al juego que se cierre, como si tocaras la X. Si no responde en unos segundos, lo cierra igual: guardá antes lo que no quieras perder.</p>
+    <div class="actions"><button class="btn btn-plain" id="ccNo">Seguir jugando</button><button class="btn btn-primary danger" id="ccYes">${I.stop}Cerrar juego</button></div>`, box => {
+    box.querySelector('#ccNo').onclick = closeModal;
+    box.querySelector('#ccYes').onclick = async () => {
+      closeModal();
+      toast(`Cerrando ${g.name}…`, I.stop);
+      const r = await api.gameClose(id).catch(() => ({ ok: false }));
+      st.running.delete(id); await checkRunning(); markRunning();
+      toast(r.ok ? `${g.name} se cerró` : `No pudimos cerrar ${g.name}: cerralo desde el juego`, r.ok ? I.check : I.info);
+    };
+    if (pad.active) padFocus(box.querySelector('#ccNo'));
+  });
+}
+const _play1134 = play;
+play = async function (id) {
+  if (st.running.has(id)) return askClose(id);
+  await _play1134(id);
+  runFastUntil = Date.now() + 2 * 60e3; // durante 2 minutos se fija seguido si ya abrió
+  setTimeout(checkRunning, 3000);
+};
+// El botón de Jugar llama a play(): con el juego abierto, pregunta si cerrarlo
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-play]'); if (!b || !st.running.has(b.dataset.play)) return;
+  e.stopImmediatePropagation(); e.preventDefault(); askClose(b.dataset.play);
+}, true);
+// Al abrir Nexo (por si ya había un juego abierto) y cada vez que volvés a la ventana
+setTimeout(checkRunning, 2500);
+addEventListener('focus', () => checkRunning());
+// Mando: el botón principal dice "Cerrar" si el juego está abierto
+const _padAltAction1134 = padAltAction;
+padAltAction = function (el) {
+  const r = _padAltAction1134(el), id = r && r.label === 'Jugar' && padGameId();
+  return id && st.running.has(id) ? { label: 'Cerrar', run: () => askClose(id) } : r;
+};
+
+
+/* ================= Nexo 1.13.4: la tienda carga una sola vez, con pantalla de carga, y no titila ================= */
+const PRELOAD = [
+  ['Steam', () => !!shop.data, ['steam-top', 'steam-sale']],
+  ['Xbox y Game Pass', () => !!shop.xbox, []],
+  ['Epic Games', () => true, ['deals-epic']],
+  ['EA', () => true, ['pub-ea', 'sale-ea', 'new-ea']],
+  ['Ubisoft', () => true, ['pub-ubisoft', 'sale-ubisoft', 'new-ubisoft', 'deals-ubisoft']],
+  ['Rockstar Games', () => true, ['pub-rockstar', 'sale-rockstar', 'new-rockstar']],
+  ['Juegos gratis', () => !!shop.free, []],
+];
+const preloadDone = ([, ok, keys]) => ok() && keys.every(k => shop.src[k]);
+shop.ready = false;
+let preloadStarted = 0, preloadTimer = 0;
+function startPreload() {
+  if (preloadStarted) return;
+  preloadStarted = Date.now();
+  if (!shop.xbox && !shop.xboxLoading) loadXbox();
+  if (!shop.free && !shop.freeLoading) loadFree();
+  PRELOAD.forEach(p => p[2].forEach(src));
+  preloadTimer = setInterval(() => {
+    paintPreload();
+    // Listo cuando cargó todo, o a los 25 segundos con lo que haya (una tienda lenta no frena al resto)
+    if ((shop.data && PRELOAD.every(preloadDone)) || (shop.data && Date.now() - preloadStarted > 25e3)) {
+      clearInterval(preloadTimer); shop.ready = true; storeSig = '';
+      if (st.tab === 'store') renderStore();
+    }
+  }, 250);
+}
+function paintPreload() {
+  const box = $('#storeView'); if (!box || st.tab !== 'store' || shop.ready) return;
+  const done = PRELOAD.filter(preloadDone).length, pct = Math.round(done / PRELOAD.length * 100);
+  let l = box.querySelector('.store-loading');
+  if (!l) {
+    box.innerHTML = `<div class="store-loading"><div class="sl-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="bg"/><circle cx="60" cy="60" r="52" class="fg" id="slArc"/></svg><b id="slPct">0%</b></div>
+      <h2>Preparando la tienda</h2><p>Juntamos los precios de todas las tiendas. Tarda un poco solo la primera vez.</p><ul id="slList"></ul></div>`;
+    l = box.querySelector('.store-loading');
+  }
+  l.querySelector('#slPct').textContent = pct + '%';
+  l.querySelector('#slArc').style.strokeDashoffset = String(327 * (1 - pct / 100));
+  l.querySelector('#slList').innerHTML = PRELOAD.map(p => `<li class="${preloadDone(p) ? 'ok' : ''}">${preloadDone(p) ? I.check : '<i></i>'}${esc(p[0])}</li>`).join('');
+}
+// Si lo que se ve no cambió (solo llegaron datos nuevos), se redibuja sin volver a animar las tarjetas
+let storeSig = '';
+const _renderStore1134 = renderStore;
+renderStore = function () {
+  const box = $('#storeView'); if (!box) return;
+  if (!shop.ready) { startPreload(); paintPreload(); return; }
+  const sig = [shop.plat, shop.list, shop.q, shop.xsub, JSON.stringify(shop.f)].join('|');
+  const calm = sig === storeSig; storeSig = sig;
+  const y = $('#main').scrollTop;
+  box.classList.toggle('calm', calm);
+  _renderStore1134();
+  if (calm) $('#main').scrollTop = y;
+};

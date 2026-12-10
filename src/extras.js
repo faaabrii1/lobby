@@ -81,17 +81,32 @@ module.exports = function extras(ctx) {
   // Cada minuto mira qué programas están abiertos: si alguno está dentro de la carpeta de un juego, suma un minuto.
   const db = getDb;
   const playingNow = new Set();
-  async function tick() {
+  const gameDir = g => path.resolve(g.dir).toLowerCase().replace(/[\\/]+$/, '') + path.sep;
+  // Qué juegos están abiertos ahora (mira las carpetas de los programas en ejecución)
+  async function scanRunning() {
     const games = [...getGames().values()].filter(g => g.dir && g.dir.length > 3);
-    if (!games.length) return;
+    if (!games.length) return new Set();
     const out = await ps('Get-CimInstance Win32_Process -Property ExecutablePath | Where-Object ExecutablePath | ForEach-Object { $_.ExecutablePath }');
     const exes = out.split(/\r?\n/).map(s => s.trim().toLowerCase()).filter(Boolean);
     const now = new Set();
     for (const g of games) {
-      const dir = path.resolve(g.dir).toLowerCase().replace(/[\\/]+$/, '') + path.sep;
+      const dir = gameDir(g);
       if (exes.some(e => e.startsWith(dir) && !/crash|report|launcher\.exe$|easyanticheat|battleye|unins|studio|mcp\.exe$|helper\.exe$|updater?\.exe$/i.test(e))) now.add(g.id);
     }
     playingNow.clear(); now.forEach(id => playingNow.add(id));
+    return now;
+  }
+  ipcMain.handle('running-now', async () => [...await scanRunning()]);
+  // Cerrar un juego: primero le pide que se cierre como si tocaras la X, y si a los segundos sigue abierto, lo cierra a la fuerza
+  ipcMain.handle('game-close', async (_e, id) => {
+    const g = getGames().get(id); if (!g || !g.dir || g.dir.length <= 3) return { ok: false };
+    const dir = gameDir(g).replace(/'/g, "''");
+    await ps(`$d='${dir}'; $p=@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($d) }); foreach($x in $p){ try { (Get-Process -Id $x.ProcessId -ErrorAction Stop).CloseMainWindow() | Out-Null } catch {} }; Start-Sleep -Seconds 4; foreach($x in $p){ try { Stop-Process -Id $x.ProcessId -Force -ErrorAction Stop } catch {} }`).catch(() => {});
+    const now = await scanRunning();
+    return { ok: !now.has(id) };
+  });
+  async function tick() {
+    const now = await scanRunning();
     if (!now.size) return;
     const d = db(); const k = dayKey();
     d.tracked = d.tracked || {}; d.days = d.days || {};
