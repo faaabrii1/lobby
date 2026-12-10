@@ -552,7 +552,7 @@ function openSettings() {
     <div class="row"><label>Iniciar con Windows<small>Nexo arranca escondido en el ícono al lado del reloj, listo para medir horas y avisarte de ofertas.</small></label><button class="toggle ${s.startWithWindows ? 'on' : ''}" id="swStart" title="Iniciar con Windows"></button></div>
     <div class="row"><label>Barra de rendimiento<small>CPU, placa de video, temperatura y RAM arriba del juego. Se ve con juegos en ventana o en pantalla completa sin bordes.</small></label><div class="row-btns"><div class="seg mini corner-seg" title="En qué esquina">${[['tl','↖'],['tr','↗'],['bl','↙'],['br','↘']].map(([k, a]) => `<button data-ovcorner="${k}" class="${(s.overlayCorner || 'tl') === k ? 'on' : ''}">${a}</button>`).join('')}</div><button class="toggle ${ovOn ? 'on' : ''}" data-ovtoggle title="Barra de rendimiento"></button></div></div>
     <div class="row"><label>Botones del joystick<small>Cómo se dibujan los botones en la ayuda de abajo. En automático se ajusta al joystick que estés usando (si tenés DSX abierto, muestra los de PlayStation).</small></label><div class="seg mini">${[['auto', 'Automático'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['nin', 'Nintendo']].map(([k, n]) => `<button data-padstyle="${k}" class="${(s.padStyle || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-    <div class="row"><label>Atajos de teclado<small>Funcionan aunque estés en otra ventana.</small></label><div class="keys"><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd>Mostrar u ocultar Nexo</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>O</kbd>Barra de rendimiento</span></div></div>
+    <div class="row"><label>Atajos de teclado<small>Funcionan aunque estés en otra ventana.</small></label><div class="keys"><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd>Mostrar u ocultar Nexo</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>O</kbd>Barra de rendimiento</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>G</kbd>Panel mientras jugás</span></div></div>
     <div class="row"><label>Versión de Nexo<small><span>${esc(upd.current || '')}</span> · <span id="verStatus">${esc(updateText(upd))}</span></small></label>${upd.packaged ? '<button class="btn btn-plain" id="checkUpd">Buscar actualizaciones</button>' : ''}</div>
     <div class="row col"><label>¿Cómo se actualizan los juegos?</label>
       <div class="info-box">${I.info}<div>Nexo abre cada juego con su tienda (Steam, Epic, EA, Rockstar, Ubisoft, Xbox o Roblox). La tienda revisa si hay una actualización y la descarga <b>antes</b> de iniciar la partida.</div></div></div>
@@ -1364,7 +1364,7 @@ function padStart(list) {
   return inView.find(el => el.matches('.item, .sitem, .friend, .hw, .top-row, .gsize button, .news') && visible(el)) || inView.find(visible) || inView[0] || list[0];
 }
 const padKey = () => $('#osk') ? 'osk' : !$('#modal').hidden ? 'modal' : st.detailId ? 'detail' : 'tab:' + st.tab;
-const PAD_ATTRS = ['data-id', 'data-open', 'data-play', 'data-tab', 'data-view', 'data-store', 'data-col', 'data-friend', 'data-invite', 'data-pf', 'data-m', 'data-bi', 'data-gfolder', 'data-uninst', 'data-sopen', 'data-ssec', 'data-rank', 'data-k', 'data-actrange', 'data-install', 'data-einstall', 'data-status', 'data-rate', 'data-tg', 'data-accent'];
+const PAD_ATTRS = ['data-id', 'data-open', 'data-play', 'data-tab', 'data-view', 'data-store', 'data-col', 'data-friend', 'data-invite', 'data-pf', 'data-m', 'data-bi', 'data-gfolder', 'data-uninst', 'data-sopen', 'data-ssec', 'data-rank', 'data-k', 'data-actrange', 'data-xopen', 'data-xsub', 'data-wgo', 'data-wi', 'data-install', 'data-einstall', 'data-status', 'data-rate', 'data-tg', 'data-accent'];
 const padSig = el => !el || !el.getAttribute ? null : el.id ? '#' + el.id : PAD_ATTRS.map(a => el.hasAttribute(a) ? a + '=' + el.getAttribute(a) : '').join('') + '|' + el.tagName + '|' + String(el.className).replace(/\b(on|pad-focus)\b/g, '');
 function padFocus(el) {
   if (!el) return;
@@ -1427,7 +1427,8 @@ function padPrimaryLabel(el) {
   if (el.matches('input[type="range"]')) return 'Ajustar con ◀ ▶';
   if (el.matches('.item.owned')) return 'Instalar';
   if (el.matches('.item')) return 'Ver';
-  if (el.matches('.sitem')) return 'Ver en la tienda';
+  if (el.matches('.xitem')) return 'Ver en Xbox';
+  if (el.matches('.sitem')) return 'Ver precio';
   if (el.matches('.friend')) return 'Juegos en común';
   if (el.matches('label.col-opt')) return el.querySelector('input').checked ? 'Sacar' : 'Agregar';
   if (el.matches('.toggle')) return el.classList.contains('on') ? 'Apagar' : 'Prender';
@@ -2239,3 +2240,376 @@ document.addEventListener('click', e => {
   if (t.closest('#recsRefresh')) { shop.recs = null; renderStore(); return loadRecs(true); }
 });
 Object.assign(I, { spark: '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>' });
+
+
+/* ================= Nexo 1.11 ================= */
+Object.assign(I, {
+  chevL: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+  chevR: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  xbox: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6.5 6.5c3 1.5 5.5 4.5 5.5 4.5s2.5-3 5.5-4.5M5 16c2-3.5 7-7.5 7-7.5s5 4 7 7.5"/></svg>',
+  gift: '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8S10.5 3.5 8 4.5 9 8 12 8zm0 0s1.5-4.5 4-3.5S15 8 12 8z"/></svg>',
+  chart: '<svg viewBox="0 0 24 24"><path d="M4 19h16M5 15l4-5 4 3 6-8"/></svg>',
+  medal: '<svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="6"/><path d="M8.5 9 6 3h4l2 4 2-4h4l-2.5 6"/></svg>',
+});
+const arsTax = v => v * (1 + ((shop.data && shop.data.rate && shop.data.rate.iva) || 21) / 100 + (Number(st.settings.iibb) || 0) / 100);
+const monthYear = ts => new Date(ts).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
+const GIFT_STORES = { steam: 'Steam', epic: 'Epic', gog: 'GOG', ubisoft: 'Ubisoft', prime: 'Prime Gaming', itch: 'itch.io', ea: 'EA', battlenet: 'Battle.net', pc: 'PC' };
+const storeTag = k => STORES[k] && STORES[k].logo ? storeLogo(k) : `<span class="tag-txt">${esc(GIFT_STORES[k] || k)}</span>`;
+
+/* ---------- Historial de precios ---------- */
+shop.pinfo = new Map();
+let priceRecorded = null;
+function recordPrices() {
+  if (!shop.data || priceRecorded === shop.data) return;
+  priceRecorded = shop.data;
+  const all = [...shop.data.specials, ...shop.data.top, ...shop.data.news, ...(shop.wish || [])].filter(x => x.kind === 'steam' && x.final > 0 && x.currency === 'USD');
+  api.priceRecord(all.map(x => ({ id: x.id, final: x.final, discount: x.discount || 0 })));
+}
+function priceVerdict(x, p) {
+  if (!x.final) return null;
+  const best = p && p.bestPct;
+  if (best == null) return { k: 'none', t: 'Todavía no hay historial de este juego.', s: 'Nexo va anotando el precio cada vez que lo ve.' };
+  const when = p.lowDate ? ` en ${monthYear(p.lowDate)}` : '';
+  if (!x.discount && best >= 15) return { k: 'wait', t: `Esperá: llegó a tener -${best}%${when}.`, s: 'Si lo marcás como deseado, Nexo te avisa cuando baje.' };
+  if (!x.discount) return { k: 'none', t: 'Casi nunca tiene descuentos grandes.', s: `El mejor fue -${best}%${when}.` };
+  if (x.discount >= best - 2) return { k: 'best', t: 'Es el precio más bajo que tuvo.', s: `Nunca bajó más de -${Math.max(best, x.discount)}%. Buen momento para comprarlo.` };
+  return { k: 'ok', t: `Buena oferta, pero llegó a -${best}%${when}.`, s: `Hoy está a -${x.discount}%.` };
+}
+function priceChart(h) {
+  if (!h || h.length < 2) return '';
+  const W = 520, H = 120, vals = h.map(p => p[1]), max = Math.max(...vals), min = Math.min(...vals) * 0.9;
+  const t0 = Date.parse(h[0][0]), t1 = Math.max(Date.parse(h[h.length - 1][0]), Date.now()), span = Math.max(1, t1 - t0);
+  const X = d => (Date.parse(d) - t0) / span * W, Y = v => H - 8 - (v - min) / Math.max(1e-9, max - min) * (H - 24);
+  let path = `M0 ${Y(h[0][1])}`;
+  h.forEach((p, i) => { if (i) path += ` H${X(p[0])} V${Y(p[1])}`; });
+  path += ` H${W}`;
+  return `<div class="pchart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path class="area" d="${path} V${H} H0 Z"/><path class="line" d="${path}"/></svg>
+    <div class="pchart-x"><span>${new Date(t0).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}</span><span>Hoy</span></div></div>`;
+}
+async function openPriceSheet(id) {
+  const x = shop.byId.get(id); if (!x) return api.steamOpen('store', id);
+  const xb = xboxMatch(x.name);
+  modal(`<div class="psheet">
+    <div class="psheet-hero"><img src="${esc(x.img)}" alt=""></div>
+    <h3>${esc(x.name)}</h3>
+    <div class="psheet-price">${priceHTML(x)}${x.discount ? `<span class="off">-${x.discount}%</span>` : ''}</div>
+    <div class="verdict" id="pVerdict"><div class="skel" style="height:54px"></div></div>
+    <div id="pChart"></div>
+    ${xb ? `<button class="xb-also" data-xopen="${esc(xb.id)}">${storeLogo('xbox')}<span>También en Xbox${xb.gp ? ' · <b>incluido en PC Game Pass</b>' : ''}</span><b>${xb.free ? 'Gratis' : ars(arsTax(xb.final))}</b></button>` : ''}
+    <p class="pane-note" id="pSrc"></p>
+    <div class="actions">
+      <button class="btn btn-plain" data-wish="${esc(id)}">${I.heart}${shop.wished.has(id) ? 'Quitar de deseados' : 'Avisarme cuando baje'}</button>
+      <button class="btn btn-primary" id="pSteam">${I.ext}Ver en Steam</button>
+    </div></div>`, box => {
+    box.querySelector('#pSteam').onclick = () => { closeModal(); api.steamOpen('store', id); };
+  });
+  const p = shop.pinfo.get(id) || await api.priceInfo(id);
+  shop.pinfo.set(id, p);
+  const v = priceVerdict(x, p), box = $('#pVerdict'); if (!box) return;
+  box.outerHTML = v ? `<div class="verdict v-${v.k}" id="pVerdict">${v.k === 'best' ? I.check : v.k === 'wait' ? I.clock : I.chart}<div><b>${esc(v.t)}</b><small>${esc(v.s)}</small></div></div>` : '';
+  $('#pChart').innerHTML = priceChart(p && p.history);
+  $('#pSrc').textContent = p && p.source ? 'Mínimo histórico según CheapShark (todas las tiendas). El gráfico es lo que Nexo fue viendo en la tienda de Steam.' : '';
+}
+// Las tarjetas de la tienda abren la ficha de precio en vez de ir directo a Steam
+document.addEventListener('click', e => {
+  const so = e.target.closest('[data-sopen]'); if (!so || e.target.closest('[data-wish]')) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  openPriceSheet(so.dataset.sopen);
+}, true);
+// Marca de "mínimo histórico" en las ofertas y deseados
+async function markLows(box) {
+  const cards = [...box.querySelectorAll('.sitem[data-sopen]')].slice(0, 36);
+  let i = 0;
+  await Promise.all([0, 1].map(async () => {
+    while (i < cards.length) {
+      const c = cards[i++], id = c.dataset.sopen, x = shop.byId.get(id); if (!x || !x.discount) continue;
+      let p = shop.pinfo.get(id);
+      if (!p) { try { p = await api.priceInfo(id); } catch { p = null; } shop.pinfo.set(id, p); }
+      if (p && p.bestPct != null && x.discount >= p.bestPct - 2 && c.isConnected && !c.querySelector('.low')) c.querySelector('.sitem-img').insertAdjacentHTML('beforeend', '<span class="low">Mínimo histórico</span>');
+    }
+  }));
+}
+
+/* ---------- Gratis en todas las tiendas ---------- */
+async function loadFree() { if (shop.freeLoading) return; shop.freeLoading = true; try { shop.free = await api.freebies(); } catch { shop.free = { ok: false, items: [] }; } shop.freeLoading = false; if (st.tab === 'store') renderStore(); }
+function giftHTML(x, i) {
+  const sub = [x.worth ? `Antes ${x.worth.replace('$', 'US$ ')}` : '', x.end ? untilTxt(x.end, 'Termina') : ''].filter(Boolean).join(' · ');
+  return `<button class="sitem gift" data-ext="${esc(x.url)}" style="animation-delay:${Math.min(i, 24) * 22}ms">
+    <div class="sitem-img"><img src="${esc(x.img)}" alt="" loading="lazy"><span class="src">${storeTag(x.store)}</span></div>
+    <div class="sitem-body"><div class="sitem-name">${esc(x.name)}</div><div class="price"><b class="free">Gratis</b></div>${sub ? `<div class="sitem-sub">${esc(sub)}</div>` : ''}</div>
+  </button>`;
+}
+
+/* ---------- Xbox y Game Pass ---------- */
+shop.xsub = 'gp';
+const normName = s => String(s || '').toLowerCase().replace(/[®™:’'.,!-]/g, '').replace(/\b(standard|estándar|edition|edición|pc|windows)\b/g, '').replace(/\s+/g, ' ').trim();
+function xboxMatch(name) { const n = normName(name); return n && shop.xbox && shop.xbox.items.find(x => normName(x.name) === n) || null; }
+async function loadXbox() { if (shop.xboxLoading) return; shop.xboxLoading = true; try { shop.xbox = await api.xboxStore(); } catch { shop.xbox = { ok: false, items: [] }; } shop.xboxLoading = false; if (st.tab === 'store') renderStore(); }
+function xitemHTML(x, i) {
+  const mine = st.settings.gamePass;
+  if (mine && x.gp) return xitemHTML_gp(x, i);
+  const price = mine && x.member ? `<s>${ars(arsTax(x.final))}</s><b>${ars(arsTax(x.member))}</b>` : x.free ? '<b class="free">Gratis</b>' : `${x.discount ? `<s>${ars(arsTax(x.initial))}</s>` : ''}<b>${ars(arsTax(x.final))}</b>`;
+  const tags = [x.gp ? '<span class="gp">Game Pass</span>' : '', x.gpSoon ? '<span class="gp soon">Llega a Game Pass</span>' : '', x.gpLeaving ? '<span class="gp leave">Se va de Game Pass</span>' : ''].join('');
+  return `<button class="sitem xitem" data-xopen="${esc(x.id)}" style="animation-delay:${Math.min(i, 24) * 22}ms">
+    <div class="sitem-img"><img src="${esc(x.img)}" alt="" loading="lazy">${x.discount ? `<span class="off">-${x.discount}%</span>` : ''}<span class="src">${storeLogo('xbox')}</span></div>
+    <div class="sitem-body">${tags ? `<div class="gp-tags">${tags}</div>` : ''}<div class="sitem-name">${esc(x.name)}</div><div class="price">${price}</div>
+      ${mine && x.member ? `<div class="sitem-member">${I.xbox}Precio para miembros de Game Pass</div>` : x.member ? `<div class="sitem-member">${I.xbox}Con Game Pass: <b>${ars(arsTax(x.member))}</b></div>` : x.gp ? `<div class="sitem-member">${I.xbox}Gratis con PC Game Pass</div>` : ''}
+      ${x.until ? `<div class="sitem-sub">${esc(untilTxt(x.until, 'Termina'))}</div>` : ''}</div>
+  </button>`;
+}
+const XSUBS = [['gp', 'Game Pass', x => x.gp], ['sale', 'En oferta', x => x.discount > 0], ['soon', 'Llegan a Game Pass', x => x.gpSoon], ['leaving', 'Se van de Game Pass', x => x.gpLeaving]];
+
+/* ---------- La tienda con todo junto ---------- */
+const _renderStore111 = renderStore;
+renderStore = function () {
+  const sec = shop.sec;
+  if (sec === 'free' || sec === 'xbox') shop.sec = 'specials'; // la base no conoce estas secciones
+  _renderStore111();
+  shop.sec = sec;
+  const box = $('#storeView'); if (!box || !shop.data) return;
+  recordPrices();
+  if (!shop.free && !shop.freeLoading) loadFree();
+  if (!shop.xbox && !shop.xboxLoading) loadXbox();
+  const seg = box.querySelector('.store-seg');
+  if (seg) {
+    // "Gratis en Epic" pasa a ser "Gratis" (todas las tiendas) y se suma Xbox
+    const ep = seg.querySelector('[data-ssec="epic"]');
+    const freeN = shop.free ? mergedFree().length : (shop.data.epic || []).length;
+    if (ep) { ep.dataset.ssec = 'free'; ep.innerHTML = `${I.gift}Gratis<span class="n">${freeN}</span>`; }
+    if (!seg.querySelector('[data-ssec="xbox"]')) { const b = document.createElement('button'); b.dataset.ssec = 'xbox'; b.innerHTML = `${I.xbox}Xbox${shop.xbox ? `<span class="n">${shop.xbox.items.length}</span>` : ''}`; seg.querySelector('[data-ssec="wish"]').before(b); }
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ssec === shop.sec || (shop.sec === 'epic' && b.dataset.ssec === 'free')));
+  }
+  const grid = box.querySelector('.sgrid'); if (!grid) return;
+  const searching = !!shop.q.trim();
+  if (searching) { xboxSearchInto(box); return; }
+  if (shop.sec === 'free' || shop.sec === 'epic') {
+    box.querySelectorAll('.empty, .notice').forEach(x => x.remove());
+    const list = mergedFree();
+    grid.innerHTML = list.map((x, i) => x.kind === 'gift' ? giftHTML(x, i) : sitemHTML(x, i)).join('') || '<div class="pane-note">Buscando juegos gratis…</div>';
+    grid.insertAdjacentHTML('afterend', '<p class="pane-note">Juegos que regalan Steam, Epic, GOG, Prime Gaming y otras tiendas por tiempo limitado. Lista de GamerPower. Nexo te avisa cuando aparece uno nuevo.</p>');
+  } else if (shop.sec === 'xbox') {
+    box.querySelectorAll('.empty, .notice').forEach(x => x.remove());
+    const x = shop.xbox;
+    const sub = XSUBS.find(s => s[0] === shop.xsub) || XSUBS[0];
+    const items = x ? x.items.filter(sub[2]).sort((a, b) => shop.xsub === 'sale' ? b.discount - a.discount : 0) : [];
+    grid.insertAdjacentHTML('beforebegin', `<div class="xsub">${XSUBS.map(([k, n, f]) => `<button class="chip ${shop.xsub === k ? 'on' : ''}" data-xsub="${k}">${n}${x ? `<span class="n">${x.items.filter(f).length}</span>` : ''}</button>`).join('')}</div>`);
+    grid.innerHTML = !x ? Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') : items.map(xitemHTML).join('');
+    grid.insertAdjacentHTML('afterend', `<p class="pane-note">Precios de la tienda de Xbox para Argentina, con IVA ${(shop.data.rate && shop.data.rate.iva) || 21}%${Number(st.settings.iibb) ? ` e Ingresos Brutos ${String(st.settings.iibb).replace('.', ',')}%` : ''} que cobra el banco. Los juegos con Game Pass se juegan gratis mientras tengas la suscripción.</p>`);
+    if (x && !x.ok) grid.innerHTML = `<div class="notice">${I.info}<div>No se pudo conectar con la tienda de Xbox. Probá de nuevo en un rato.</div></div>`;
+  } else if (shop.sec === 'specials' || shop.sec === 'wish') markLows(box);
+  box.querySelectorAll('.sitem-img img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
+};
+function mergedFree() {
+  const epic = shop.data ? shop.data.epic || [] : [];
+  const seen = new Set(epic.map(x => normName(x.name)));
+  return [...epic, ...((shop.free && shop.free.items) || []).filter(x => !seen.has(normName(x.name)))];
+}
+let xsT = 0;
+async function xboxSearchInto(box) {
+  const q = shop.q.trim(); if (!q) return;
+  let wrap = box.querySelector('#xbResults');
+  if (!wrap) { box.insertAdjacentHTML('beforeend', '<div id="xbResults"></div>'); wrap = box.querySelector('#xbResults'); }
+  if (shop.xq && shop.xq.q === q) return paintX(wrap, shop.xq.items);
+  clearTimeout(xsT);
+  xsT = setTimeout(async () => { const r = await api.xboxSearch(q); shop.xq = { q, items: r.items || [] }; const w = $('#xbResults'); if (w && shop.q.trim() === q) paintX(w, shop.xq.items); }, 350);
+}
+function paintX(wrap, items) {
+  wrap.innerHTML = items.length ? `<h3 class="pane-sub">${storeLogo('xbox')} En la tienda de Xbox</h3><div class="sgrid">${items.map(xitemHTML).join('')}</div>` : '';
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  const xo = t.closest('[data-xopen]'); if (xo) { api.xboxOpen(xo.dataset.xopen); return toast('Abriendo en la tienda de Xbox', I.ext); }
+  const xs = t.closest('[data-xsub]'); if (xs) { shop.xsub = xs.dataset.xsub; return renderStore(); }
+  const ss = t.closest('[data-ssec="free"], [data-ssec="xbox"]'); if (ss) { e.stopImmediatePropagation(); shop.sec = ss.dataset.ssec; return renderStore(); }
+}, true);
+
+/* ---------- Cazador de logros (en Actividad) ---------- */
+const hunt = { data: null, loading: false };
+async function loadHunter(force) {
+  if (hunt.loading) return; hunt.loading = true; paintHunter();
+  try { hunt.data = await api.achHunter(force); } catch { hunt.data = { status: 'error' }; }
+  hunt.loading = false; paintHunter();
+}
+function paintHunter() {
+  const box = $('#huntBox'); if (!box) return;
+  const d = hunt.data;
+  if (!d) { box.innerHTML = `<div class="hunt-grid">${'<div class="skel" style="height:150px"></div>'.repeat(3)}</div><p class="pane-note">Revisando los logros de tus juegos de Steam…</p>`; return; }
+  if (d.status === 'private') { box.innerHTML = `<p class="pane-note">Tus logros de Steam están privados. Cambialo en Steam → Perfil → Privacidad → "Detalles del juego: Público".</p>`; return; }
+  if (d.status !== 'ok') { box.innerHTML = `<p class="pane-note">${d.status === 'none' ? 'Jugá un rato a algún juego de Steam con logros y volvé.' : 'No se pudieron revisar los logros. Probá de nuevo en un rato.'}</p>`; return; }
+  const ach = a => `<div class="h-ach">${a.icon ? `<img src="${esc(a.icon)}" alt="">` : '<i></i>'}<div><b>${esc(a.name)}</b><small>${esc(a.desc || '')}</small></div>${a.percent != null ? `<span>${a.percent.toFixed(a.percent < 10 ? 1 : 0).replace('.', ',')}%</span>` : ''}</div>`;
+  box.innerHTML = `
+    <div class="hunt-stats"><div><b>${d.unlocked}</b><span>logros de ${d.total}</span></div><div><b>${d.thisYear}</b><span>este año</span></div><div><b>${d.perfect.length}</b><span>juegos al 100%</span></div></div>
+    <h4 class="hunt-h">Los tenés cerca</h4>
+    <div class="hunt-grid">${d.near.slice(0, 6).map((g, i) => `<button class="hunt-card" data-open="${esc(g.id)}" style="--d:${i * 50}ms">
+      <div class="hunt-top"><img src="https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appId}/header.jpg" alt=""><div><b>${esc(g.name)}</b><small>${g.unlocked} de ${g.total} · ${Math.round(g.pct * 100)}%</small></div></div>
+      <div class="hunt-bar"><i style="width:${g.pct * 100}%"></i></div>
+      <span class="hunt-l">Los más fáciles que te faltan</span>${g.next.map(ach).join('')}
+    </button>`).join('')}</div>
+    ${d.rare.length ? `<h4 class="hunt-h">Tus más raros</h4><div class="rare-row">${d.rare.slice(0, 6).map(a => `<div class="rare" title="${esc(a.desc || '')}">${a.icon ? `<img src="${esc(a.icon)}" alt="">` : ''}<b>${esc(a.name)}</b><small>${esc(a.game)}</small><span>Lo tiene el ${a.percent.toFixed(1).replace('.', ',')}% de los jugadores</span></div>`).join('')}</div>` : ''}`;
+  box.querySelectorAll('.hunt-top img').forEach(i => i.addEventListener('error', () => { i.style.visibility = 'hidden'; }));
+}
+const _loadActivity111 = loadActivity;
+loadActivity = async function () {
+  await _loadActivity111();
+  if (st.tab !== 'activity') return;
+  const v = $('#activityView');
+  const head = v.querySelector('.pane-head');
+  if (head && !$('#wrapBtn')) head.insertAdjacentHTML('beforeend', `<button class="btn btn-primary wrap-btn" id="wrapBtn">${I.spark}Tu ${new Date().getFullYear()}</button>`);
+  const news = [...v.querySelectorAll('.sec-title')].find(h => /Novedades/.test(h.textContent));
+  if (!$('#huntBox')) {
+    const html = `<h3 class="sec-title">Cazador de logros<span>Lo que tenés más cerca de completar en Steam</span><button class="link" id="huntRefresh">Actualizar</button></h3><div id="huntBox"></div>`;
+    if (news) news.insertAdjacentHTML('beforebegin', html); else v.insertAdjacentHTML('beforeend', html);
+  }
+  paintHunter();
+  if (!hunt.data && !hunt.loading) loadHunter();
+};
+
+/* ---------- Resumen del año ---------- */
+const wrap = { open: false, i: 0, slides: [] };
+const H = m => Math.round(m / 6) / 10;
+const fmtH = m => m < 60 ? `${m} min` : `${H(m).toLocaleString('es-AR')} h`;
+const WEEKDAYS = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+async function openWrap() {
+  if (wrap.open) return;
+  wrap.open = true; wrap.i = 0;
+  const el = document.createElement('div'); el.id = 'wrap'; el.className = 'wrap';
+  el.innerHTML = `<div class="wrap-bg"></div><div class="wrap-stage"><div class="wrap-load"><div class="spin"></div>Armando tu resumen…</div></div>`;
+  document.body.append(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+  let y; try { y = await api.yearSummary(); } catch { y = null; }
+  if (!wrap.open) return;
+  if (!y) { el.querySelector('.wrap-stage').innerHTML = '<div class="wrap-load">No se pudo armar el resumen.</div>'; return; }
+  wrap.slides = buildSlides(y);
+  el.querySelector('.wrap-stage').innerHTML = `${wrap.slides.map((s, i) => `<section class="wslide" data-i="${i}">${s}</section>`).join('')}
+    <div class="wrap-dots">${wrap.slides.map((_, i) => `<i data-wi="${i}"></i>`).join('')}</div>
+    <button class="wrap-nav prev" data-wgo="-1" aria-label="Anterior">${I.chevL}</button><button class="wrap-nav next" data-wgo="1" aria-label="Siguiente">${I.chevR}</button>
+    <button class="wrap-close" id="wrapClose" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+  wrapGo(0);
+}
+function buildSlides(y) {
+  const yr = y.year, out = [];
+  const nexoDays = y.since ? Math.max(1, Math.round((Date.now() - y.since) / 864e5)) : 0;
+  out.push(`<div class="w-kicker">Nexo</div><h1 class="w-big">Tu ${yr}</h1><p class="w-lead">Lo que jugaste este año, en un par de pantallas.</p><p class="w-hint">Usá las flechas, la rueda o el joystick para avanzar</p>`);
+  if (y.steam) out.push(`<div class="w-kicker">En Steam</div><h2 class="w-num" data-count="${y.steam.playedThisYear}">0</h2><p class="w-lead">juegos abriste este año, de los ${y.steam.owned} que tenés.</p>
+    ${y.steam.fav ? `<div class="w-card"><img src="https://cdn.cloudflare.steamstatic.com/steam/apps/${y.steam.fav.appId}/header.jpg" alt=""><div><small>Tu juego de siempre</small><b>${esc(y.steam.fav.name)}</b><span>${fmtH(y.steam.fav.min)} en total</span></div></div>` : ''}
+    <p class="w-foot">En total, ${Math.round(y.steam.foreverMin / 60).toLocaleString('es-AR')} horas en Steam desde que tenés la cuenta.</p>`);
+  if (y.total) {
+    const busyDay = y.byWeekday.indexOf(Math.max(...y.byWeekday)), busyMonth = y.byMonth.indexOf(Math.max(...y.byMonth));
+    out.push(`<div class="w-kicker">Medido por Nexo</div><h2 class="w-num" data-count="${H(y.total)}" data-dec="1">0</h2><p class="w-lead">horas jugadas${nexoDays < 330 ? ` desde el ${new Date(y.since).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })}` : ''}, en ${y.daysPlayed} ${y.daysPlayed === 1 ? 'día' : 'días'} y ${y.gamesCount} ${y.gamesCount === 1 ? 'juego' : 'juegos'}.</p>
+      <div class="w-facts"><div><b>${y.bestStreak}</b><span>${y.bestStreak === 1 ? 'día' : 'días'} seguidos, tu mejor racha</span></div><div><b>${y.bigDay ? fmtH(y.bigDay.min) : '–'}</b><span>tu día más largo${y.bigDay ? `, el ${new Date(y.bigDay.day + 'T12:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })}` : ''}</span></div><div><b>${y.daysPlayed > 6 ? WEEKDAYS[busyDay] : MONTHS[busyMonth]}</b><span>${y.daysPlayed > 6 ? 'el día que más jugás' : 'tu mes con más horas'}</span></div></div>`);
+  }
+  if (y.top.length) out.push(`<div class="w-kicker">Tu top ${y.top.length}</div><div class="w-top">${y.top.map((g, i) => `<div class="w-row" style="--d:${200 + i * 140}ms"><span class="w-pos">${i + 1}</span>${g.cover ? `<img src="${esc(g.cover)}" alt="">` : '<i></i>'}<b>${esc(g.name)}</b><span>${fmtH(g.min)}</span></div>`).join('')}</div>`);
+  if (y.ach) out.push(`<div class="w-kicker">Logros</div><h2 class="w-num" data-count="${y.ach.thisYear}">0</h2><p class="w-lead">logros desbloqueaste este año${y.ach.perfect ? `, y tenés ${y.ach.perfect} ${y.ach.perfect === 1 ? 'juego' : 'juegos'} al 100%` : ''}.</p>
+    ${y.ach.rarest ? `<div class="w-card rare-card">${y.ach.rarest.icon ? `<img class="sq" src="${esc(y.ach.rarest.icon)}" alt="">` : ''}<div><small>El más raro que tenés</small><b>${esc(y.ach.rarest.name)}</b><span>${esc(y.ach.rarest.game)} · solo el ${y.ach.rarest.percent.toFixed(1).replace('.', ',')}% lo tiene</span></div></div>` : ''}`);
+  if (rank.data && rank.data.status === 'ok' && rank.data.games.length) {
+    const firsts = rank.data.games.filter(g => g.myPos === 1).slice(0, 4);
+    out.push(`<div class="w-kicker">Con tus amigos</div><h2 class="w-num" data-count="${rank.data.firsts}">0</h2><p class="w-lead">juegos donde sos el que más horas tiene de tu grupo.</p><div class="w-chips">${firsts.map(g => `<span>🥇 ${esc(g.name)}</span>`).join('')}</div>`);
+  }
+  const fav = y.top[0] || (y.steam && y.steam.fav);
+  out.push(`<div class="w-final"><div class="w-kicker">Nexo · ${yr}</div><h2>Tu año en juegos</h2>
+    <div class="w-grid">${y.steam ? `<div><b>${y.steam.playedThisYear}</b><span>juegos abiertos</span></div>` : ''}${y.total ? `<div><b>${fmtH(y.total)}</b><span>medidas por Nexo</span></div>` : ''}${y.ach ? `<div><b>${y.ach.thisYear}</b><span>logros</span></div>` : ''}${fav ? `<div><b class="sm">${esc(fav.name)}</b><span>tu juego</span></div>` : ''}</div>
+    <div class="w-actions"><button class="btn btn-primary" id="wrapSave">${I.download}Guardar imagen</button><button class="btn btn-plain" id="wrapClose2">Cerrar</button></div></div>`);
+  return out;
+}
+function wrapGo(i) {
+  const el = $('#wrap'); if (!el || !wrap.slides.length) return;
+  wrap.i = Math.max(0, Math.min(wrap.slides.length - 1, i));
+  el.querySelectorAll('.wslide').forEach((s, k) => { s.classList.toggle('on', k === wrap.i); s.classList.toggle('past', k < wrap.i); });
+  el.querySelectorAll('.wrap-dots i').forEach((d, k) => d.classList.toggle('on', k === wrap.i));
+  el.querySelector('.prev').disabled = wrap.i === 0; el.querySelector('.next').disabled = wrap.i === wrap.slides.length - 1;
+  el.querySelector('.wrap-bg').style.setProperty('--h', (wrap.i * 47) % 360);
+  // Los números cuentan hacia arriba al aparecer
+  const cur = el.querySelector(`.wslide[data-i="${wrap.i}"] [data-count]`);
+  if (cur && !cur.dataset.done) {
+    cur.dataset.done = 1;
+    const to = Number(cur.dataset.count), dec = cur.dataset.dec ? 1 : 0, t0 = performance.now(), dur = reduced() ? 1 : 1100;
+    const step = now => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3); cur.textContent = (to * e).toLocaleString('es-AR', { maximumFractionDigits: dec, minimumFractionDigits: 0 }); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  const f = el.querySelector(`.wslide[data-i="${wrap.i}"] button`) || el.querySelector('.next:not([disabled])') || el.querySelector('#wrapClose');
+  if (pad.active && f) padFocus(f);
+}
+function closeWrap() { const el = $('#wrap'); if (!el) return; wrap.open = false; el.classList.remove('in'); setTimeout(() => el.remove(), 350); }
+async function saveWrap() {
+  const el = $('#wrap'); el.classList.add('shooting');
+  await new Promise(r => setTimeout(r, 120));
+  const f = await api.saveShot(`Nexo ${new Date().getFullYear()}`);
+  el.classList.remove('shooting');
+  if (f) toast('Imagen guardada en Imágenes › Nexo', I.check);
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('#wrapBtn')) return openWrap();
+  if (t.closest('#huntRefresh')) return loadHunter(true);
+  if (!wrap.open) return;
+  if (t.closest('#wrapClose, #wrapClose2')) return closeWrap();
+  if (t.closest('#wrapSave')) return saveWrap();
+  const g = t.closest('[data-wgo]'); if (g) return wrapGo(wrap.i + Number(g.dataset.wgo));
+  const d = t.closest('[data-wi]'); if (d) return wrapGo(Number(d.dataset.wi));
+});
+addEventListener('keydown', e => {
+  if (!wrap.open) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeWrap(); }
+  else if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); e.stopImmediatePropagation(); wrapGo(wrap.i + 1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); wrapGo(wrap.i - 1); }
+}, true);
+addEventListener('wheel', e => { if (!wrap.open || wrap.wheelT > Date.now()) return; wrap.wheelT = Date.now() + 600; wrapGo(wrap.i + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
+// Joystick dentro del resumen
+const _padRoot111 = padRoot;
+padRoot = function () { return wrap.open && $('#wrap') ? $('#wrap') : _padRoot111(); };
+const _padPress111 = padPress;
+padPress = function (btn) {
+  if (wrap.open) {
+    if (btn === 1 || btn === 8) return closeWrap();
+    if (btn === 15 || btn === 5 || btn === 7) return wrapGo(wrap.i + 1);
+    if (btn === 14 || btn === 4 || btn === 6) return wrapGo(wrap.i - 1);
+    if (btn === 0) { const el = document.activeElement; if (el && el.closest('#wrap') && el.tagName === 'BUTTON') el.click(); else wrapGo(wrap.i + 1); }
+    return;
+  }
+  return _padPress111(btn);
+};
+// En diciembre, la primera vez que abrís Actividad te ofrece el resumen
+setTimeout(() => { if (new Date().getMonth() === 11 && !localStorage.getItem('wrap-' + new Date().getFullYear())) { localStorage.setItem('wrap-' + new Date().getFullYear(), '1'); toast(`Ya está tu resumen de ${new Date().getFullYear()}: Actividad → Tu ${new Date().getFullYear()}`, I.spark); } }, 8000);
+
+/* ---------- Interruptor "Game Pass": si lo tenés, la tienda te muestra lo que ya está incluido ---------- */
+function xitemHTML_gp(x, i) {
+  return `<button class="sitem xitem in-gp" data-xopen="${esc(x.id)}" style="animation-delay:${Math.min(i, 24) * 22}ms">
+    <div class="sitem-img"><img src="${esc(x.img)}" alt="" loading="lazy"><span class="src">${storeLogo('xbox')}</span></div>
+    <div class="sitem-body">${x.gpLeaving ? '<div class="gp-tags"><span class="gp leave">Se va de Game Pass</span></div>' : ''}<div class="sitem-name">${esc(x.name)}</div>
+      <div class="price"><b class="free">Incluido en tu Game Pass</b></div><div class="sitem-sub">Sin Game Pass: ${x.free ? 'gratis' : ars(arsTax(x.final))}</div></div>
+  </button>`;
+}
+function gpSwitchHTML() {
+  const on = !!st.settings.gamePass;
+  return `<button class="gp-switch ${on ? 'on' : ''}" id="gpSwitch" role="switch" aria-checked="${on}" title="${on ? 'Tenés Game Pass: Nexo te marca lo que ya está incluido' : 'Activalo si tenés PC Game Pass o Game Pass Ultimate'}">
+    ${I.xbox}<span>Game Pass</span><i class="toggle ${on ? 'on' : ''}"></i></button>`;
+}
+const _renderStore111gp = renderStore;
+renderStore = function () {
+  _renderStore111gp();
+  const box = $('#storeView'); if (!box || !shop.data) return;
+  const head = box.querySelector('.pane-head');
+  if (head && !$('#gpSwitch')) { const r = head.querySelector('#storeRefresh'); r ? r.insertAdjacentHTML('beforebegin', gpSwitchHTML()) : head.insertAdjacentHTML('beforeend', gpSwitchHTML()); }
+  // Con Game Pass activado, los juegos de Steam que ya están incluidos llevan una marca
+  if (st.settings.gamePass && shop.xbox) box.querySelectorAll('.sitem[data-sopen]').forEach(c => {
+    const x = shop.byId.get(c.dataset.sopen); const m = x && xboxMatch(x.name);
+    if (m && m.gp && !c.querySelector('.in-gp-tag')) c.querySelector('.sitem-img').insertAdjacentHTML('beforeend', `<span class="in-gp-tag">${I.xbox}En tu Game Pass</span>`);
+  });
+};
+document.addEventListener('click', async e => {
+  const b = e.target.closest('#gpSwitch'); if (!b) return;
+  const on = !st.settings.gamePass;
+  st.settings = await api.settings({ gamePass: on });
+  toast(on ? 'Game Pass activado: te marcamos lo que ya tenés incluido' : 'Game Pass desactivado', I.xbox);
+  renderStore();
+  if (pad.active) padFocus($('#gpSwitch'));
+});
+// En la ficha de precio de Steam, si ya lo tenés con Game Pass, avisa
+const _openPriceSheet111 = openPriceSheet;
+openPriceSheet = async function (id) {
+  await _openPriceSheet111(id);
+  const x = shop.byId.get(id), m = x && xboxMatch(x.name), also = document.querySelector('.xb-also');
+  if (also && m && m.gp && st.settings.gamePass) { also.classList.add('mine'); also.querySelector('span').innerHTML = '<b>Ya lo tenés con tu Game Pass</b> · jugalo desde la app de Xbox sin comprarlo'; also.querySelector(':scope > b').textContent = 'Incluido'; }
+};

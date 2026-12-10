@@ -97,7 +97,7 @@ module.exports = function extras(ctx) {
     d.tracked = d.tracked || {}; d.days = d.days || {};
     d.days[k] = d.days[k] || {};
     for (const id of now) { d.tracked[id] = (d.tracked[id] || 0) + 1; d.days[k][id] = (d.days[k][id] || 0) + 1; d.lastPlayed[id] = Date.now(); }
-    const keep = dayKey(Date.now() - 90 * 864e5);
+    const keep = dayKey(Date.now() - 400 * 864e5); // un año y un poco más, para el resumen del año
     for (const day of Object.keys(d.days)) if (day < keep) delete d.days[day];
     save();
   }
