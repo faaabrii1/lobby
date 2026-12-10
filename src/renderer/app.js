@@ -685,7 +685,9 @@ window.addEventListener('blur', closeMenu);
 
 /* ---------- Pestañas ---------- */
 st.tab = 'lib';
-const PLACEHOLDER = { lib: 'Buscar juegos', owned: 'Buscar sin instalar', store: 'Buscar en Steam' };
+// Textos cortos: la barra es angosta. La explicación completa va en el cartelito al pasar el mouse
+const PLACEHOLDER = { lib: 'Buscar juegos', owned: 'Buscar juegos', store: 'Buscar juegos' };
+const SEARCH_TIP = { lib: 'Buscar en tu biblioteca', owned: 'Buscar entre los juegos que no instalaste', store: 'Buscar en todas las tiendas: Steam, Xbox, Epic, EA, Ubisoft y más' };
 function moveTabInk() {
   const tabs = $('#tabs'); if (!tabs) return;
   let ink = tabs.querySelector('.tab-ink');
@@ -706,7 +708,7 @@ function setTab(tab) {
     const el = $('#' + v); el.hidden = tab !== k;
     if (tab === k) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); clearTimeout(el._enterT); el._enterT = setTimeout(() => el.classList.remove('enter'), 1400); }
   }
-  $('#q').placeholder = PLACEHOLDER[tab] || PLACEHOLDER.lib;
+  $('#q').placeholder = PLACEHOLDER[tab] || PLACEHOLDER.lib; $('#q').title = SEARCH_TIP[tab] || SEARCH_TIP.lib;
   $('#q').value = tab === 'owned' ? own.q : tab === 'store' ? shop.q : tab === 'lib' ? st.q : '';
   syncClear();
   $('#main').scrollTop = 0;
@@ -2784,9 +2786,10 @@ renderStore = function () {
   const sec = shop.sec, isPf = sec.startsWith('p:') && sec !== 'p:all', searching = !!shop.q.trim();
   const mixed = !isPf;
   const taxLine = r ? `Precios finales en pesos, con IVA ${r.iva || 21}%${iibb ? ` e Ingresos Brutos ${String(iibb).replace('.', ',')}%` : ''}. Dólar ${ars(r.rate)} (ya con IVA) según ${esc(r.source)}, actualizado ${ago(r.updated).toLowerCase()}.` : 'No se pudo obtener la cotización del dólar: los precios se muestran en dólares.';
-  const all = searching ? uniq([...((shop.results && shop.results.items) || []), ...((shop.xq && shop.xq.q === shop.q.trim() && shop.xq.items) || [])]) : sectionItems(sec);
+  const all = searching ? uniq([...((shop.results && shop.results.items) || []), ...((shop.xq && shop.xq.q === shop.q.trim() && shop.xq.items) || []), ...localMatches(shop.q)]) : sectionItems(sec);
   wantGenres(all);
   const items = applyFilters(all, mixed || searching);
+  const grouped = (mixed || searching) && shop.f.pf === 'all' && shop.f.group !== false && items.length > 0 && new Set(items.map(pfOf)).size > 1;
   const count = k => sectionItems(k).length;
   // Plataformas que aparecen en esta sección (para los botones de filtro)
   const pfs = PLATS.map(p => p[0]).concat(['gog', 'prime', 'itch', 'pc']).map(k => [k, all.filter(x => pfOf(x) === k).length]).filter(p => p[1]);
@@ -2815,11 +2818,12 @@ renderStore = function () {
         <button class="chip ftog ${f.disc ? 'on' : ''}" data-ftog="disc">${I.check}Con descuento</button>
         <button class="chip ftog ${f.hideOwned ? 'on' : ''}" data-ftog="hideOwned">${I.check}Ocultar los que tengo</button>
         ${active ? `<button class="link" id="fClear">Limpiar filtros</button>` : ''}
+        ${mixed || searching ? `<button class="chip ftog ${shop.f.group !== false ? 'on' : ''}" data-fgroup="1">${I.check}Separar por plataforma</button>` : ''}
         <span class="fcount">${items.length} ${items.length === 1 ? 'juego' : 'juegos'}</span>
       </div>
     </div>
     ${shop.searching ? '<p class="pane-note">Buscando…</p>' : ''}
-    <div class="sgrid">${items.map(cardHTML).join('')}${!items.length && (loadingAny(SEC_SOURCES[sec] || []) || (sec === 'recs' && !shop.recs) || (sec === 'p:xbox' && !shop.xbox)) ? Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') : ''}</div>
+    ${grouped ? groupsHTML(items) : ''}<div class="sgrid">${grouped ? '' : items.map(cardHTML).join('')}${!items.length && (loadingAny(SEC_SOURCES[sec] || []) || (sec === 'recs' && !shop.recs) || (sec === 'p:xbox' && !shop.xbox)) ? Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') : ''}</div>
     ${!items.length && !loadingAny(SEC_SOURCES[sec] || []) && !(sec === 'recs' && !shop.recs) && !(sec === 'p:xbox' && !shop.xbox) ? (sec === 'wish' && !all.length && !searching
       ? `<div class="empty">${I.heart}<h3>Todavía no tenés deseados</h3><p>Tocá el corazón de cualquier juego y Nexo te avisa cuando baje de precio.</p></div>`
       : `<div class="empty">${I.ghost}<h3>${active ? 'Ningún juego con esos filtros' : searching ? 'Sin resultados' : 'Nada por ahora'}</h3><p>${active ? 'Probá sacando alguno.' : searching ? 'Probá con otro nombre.' : 'Volvé a mirar más tarde.'}</p>${active ? '<button class="btn btn-plain" id="fClear2">Limpiar filtros</button>' : ''}</div>`) : ''}
@@ -3106,3 +3110,39 @@ document.addEventListener('click', e => {
 // Al cambiar de plan, también se actualiza "Sin instalar"
 const _setSubs113 = setSubs;
 setSubs = async function (patch, msg) { await _setSubs113(patch, msg); own.gpMore = false; };
+
+
+/* ================= Nexo 1.13.1: secciones separadas por plataforma ================= */
+const GROUP_ORDER = ['steam', 'xbox', 'epic', 'ea', 'ubisoft', 'rockstar', 'gog', 'prime', 'itch'];
+function groupsHTML(items) {
+  const by = new Map();
+  for (const x of items) { const k = pfOf(x); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  const keys = [...by.keys()].sort((a, b) => (GROUP_ORDER.indexOf(a) + 1 || 99) - (GROUP_ORDER.indexOf(b) + 1 || 99));
+  const name = k => (PLATS.find(p => p[0] === k) || [k, (typeof GIFT_STORES !== 'undefined' && GIFT_STORES[k]) || (STORES[k] && STORES[k].name) || k])[1];
+  const searching = !!shop.q.trim();
+  return keys.map(k => {
+    const list = by.get(k), shown = list.slice(0, searching ? 12 : 8);
+    return `<section class="pgroup">
+      <h3 class="pg-title"><span class="pg-logo pb-${k}">${STORES[k] && STORES[k].logo ? storeLogo(k) : esc(name(k)[0])}</span>${esc(name(k))}<span class="n">${list.length}</span>
+        ${list.length > shown.length ? `<button class="link" data-fpf="${k}">Ver ${list.length === 1 ? 'el juego' : `los ${list.length}`} ${I.chevR}</button>` : ''}</h3>
+      <div class="sgrid">${shown.map(cardHTML).join('')}</div></section>`;
+  }).join('');
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-fgroup]')) return;
+  shop.f.group = shop.f.group === false; renderStore();
+  if (pad.active) padFocus($('[data-fgroup]'));
+}, true);
+// "Ver los N" de un grupo sube al principio de la lista filtrada
+document.addEventListener('click', e => {
+  const b = e.target.closest('.pg-title [data-fpf]'); if (!b) return;
+  setTimeout(() => { const f = $('#storeView .filters'); if (f) f.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }); }, 30);
+});
+PAD_ATTRS.push('data-fgroup');
+
+// La búsqueda también mira lo que ya está cargado de las otras tiendas (ofertas de Epic y Ubisoft, gratis)
+function localMatches(q) {
+  const n = normName(q); if (!n || n.length < 2) return [];
+  const pool = [...sectionItems('p:all'), ...((shop.free && shop.free.items) || [])];
+  return pool.filter(x => x.kind !== 'steam' && x.kind !== 'xbox' && normName(x.name).includes(n));
+}

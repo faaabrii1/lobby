@@ -1633,3 +1633,13 @@ body.light .cmp-logo img { filter: none; }
 .own-title > svg { width: 20px; height: 20px; color: #3fbf3f; }
 .own-more { display: flex; margin: 14px auto 0; }
 .gp-connect > img { filter: invert(1); }
+/* Secciones por plataforma */
+.pgroup { margin-bottom: 30px; }
+.pg-title { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 18px; font-weight: 800; }
+.pg-title .n { color: var(--faint); font-size: 14px; font-weight: 700; }
+.pg-title .link { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; font-weight: 700; }
+.pg-title .link svg { width: 14px; height: 14px; }
+.pg-logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--ink-3); font-size: 14px; color: var(--muted); }
+.pg-logo img { width: 16px; height: 16px; filter: invert(1); }
+.pg-logo.pb-steam { background: #1b2838; } .pg-logo.pb-xbox { background: #107c10; } .pg-logo.pb-epic { background: #2a2a2a; } .pg-logo.pb-ea { background: #ff4747; } .pg-logo.pb-ubisoft { background: #0070ff; } .pg-logo.pb-rockstar { background: #fcaf17; }
+.pg-logo.pb-rockstar img { filter: none; }
