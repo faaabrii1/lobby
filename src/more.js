@@ -305,5 +305,5 @@ module.exports = function more(ctx) {
     shell.openExternal(p.site); return { ok: true, site: true };
   });
 
-  return { setupTray, updateTray };
+  return { setupTray, updateTray, steamToken };
 };

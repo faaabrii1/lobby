@@ -76,6 +76,8 @@ contextBridge.exposeInMainWorld('lobby', {
   loginItem: on => call('login-item', on),
   openDownloads: s => call('open-downloads', s),
   procRunning: n => call('proc-running', n),
+  recs: force => call('recs', force),
+  friendsRanking: (friends, force) => call('friends-ranking', friends, force),
   steamChat: id => call('steam-chat', id),
   onOverlay: fn => ipcRenderer.on('overlay', (_e, v) => fn(v)),
   onGotoUpdates: fn => ipcRenderer.on('goto-updates', () => fn()),
