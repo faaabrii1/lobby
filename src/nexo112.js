@@ -25,6 +25,7 @@ module.exports = function nexo112(ctx) {
     if (opt.publisher) q.set('publisher', String(opt.publisher).slice(0, 60));
     if (opt.filter) q.set('filter', opt.filter);
     if (opt.specials) q.set('specials', '1');
+    if (opt.sort === 'new') q.set('sort_by', 'Released_DESC');
     try {
       const r = await fetch('https://store.steampowered.com/search/results/?' + q, { headers: UA, signal: AbortSignal.timeout(15000) });
       const j = await r.json();

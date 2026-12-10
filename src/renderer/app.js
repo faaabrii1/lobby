@@ -2636,11 +2636,17 @@ function src(key) {
     'pub-ubisoft': () => api.steamList({ publisher: PUBS.ubisoft, filter: 'topsellers', count: 50 }),
     'pub-rockstar': () => api.steamList({ publisher: PUBS.rockstar, filter: 'topsellers', count: 30 }),
     'deals-epic': () => api.storeDeals(25),
+    'sale-ea': () => api.steamList({ publisher: PUBS.ea, specials: 1, count: 50 }),
+    'sale-ubisoft': () => api.steamList({ publisher: PUBS.ubisoft, specials: 1, count: 50 }),
+    'sale-rockstar': () => api.steamList({ publisher: PUBS.rockstar, specials: 1, count: 30 }),
+    'new-ea': () => api.steamList({ publisher: PUBS.ea, sort: 'new', count: 30 }),
+    'new-ubisoft': () => api.steamList({ publisher: PUBS.ubisoft, sort: 'new', count: 30 }),
+    'new-rockstar': () => api.steamList({ publisher: PUBS.rockstar, sort: 'new', count: 20 }),
     'deals-ubisoft': () => api.storeDeals(13),
   }[key];
   (job ? job() : Promise.resolve({ items: [] })).catch(() => ({ ok: false, items: [] })).then(r => {
     shop.src[key] = r || { items: [] }; shop.srcLoading[key] = false;
-    if (key.startsWith('pub-')) for (const x of r.items || []) shop.pubTag.set(x.id, key.slice(4));
+    if (/^(pub|new|sale)-/.test(key)) for (const x of r.items || []) shop.pubTag.set(x.id, key.split('-')[1]);
     for (const x of r.items || []) if (x.kind === 'steam') shop.byId.set(x.id, x);
     if (st.tab === 'store') renderStore();
   });
@@ -2781,16 +2787,16 @@ renderStore = function () {
   recordPrices();
   if (!shop.free && !shop.freeLoading) loadFree();
   if (!shop.xbox && !shop.xboxLoading) loadXbox();
-  if (shop.sec === 'recs' && !shop.recs && !shop.recsLoading) loadRecs();
-  (SEC_SOURCES[shop.sec] || []).forEach(src);
-  const sec = shop.sec, isPf = sec.startsWith('p:') && sec !== 'p:all', searching = !!shop.q.trim();
+  if (shop.list === 'recs' && !shop.recs && !shop.recsLoading) loadRecs();
+  sourcesFor(shop.list).forEach(src);
+  const sec = shop.list, isPf = shop.plat !== 'all', searching = !!shop.q.trim();
   const mixed = !isPf;
   const taxLine = r ? `Precios finales en pesos, con IVA ${r.iva || 21}%${iibb ? ` e Ingresos Brutos ${String(iibb).replace('.', ',')}%` : ''}. Dólar ${ars(r.rate)} (ya con IVA) según ${esc(r.source)}, actualizado ${ago(r.updated).toLowerCase()}.` : 'No se pudo obtener la cotización del dólar: los precios se muestran en dólares.';
-  const all = searching ? uniq([...((shop.results && shop.results.items) || []), ...((shop.xq && shop.xq.q === shop.q.trim() && shop.xq.items) || []), ...localMatches(shop.q)]) : sectionItems(sec);
+  const all = searching ? uniq([...((shop.results && shop.results.items) || []), ...((shop.xq && shop.xq.q === shop.q.trim() && shop.xq.items) || []), ...localMatches(shop.q)]) : itemsFor(sec, shop.plat);
   wantGenres(all);
   const items = applyFilters(all, mixed || searching);
   const grouped = (mixed || searching) && shop.f.pf === 'all' && shop.f.group !== false && items.length > 0 && new Set(items.map(pfOf)).size > 1;
-  const count = k => sectionItems(k).length;
+  const count = k => itemsFor(k, shop.plat).length;
   // Plataformas que aparecen en esta sección (para los botones de filtro)
   const pfs = PLATS.map(p => p[0]).concat(['gog', 'prime', 'itch', 'pc']).map(k => [k, all.filter(x => pfOf(x) === k).length]).filter(p => p[1]);
   const genreList = [...new Set(all.flatMap(x => genresOf(x) || []))].sort((a, b) => a.localeCompare(b, 'es'));
@@ -2798,16 +2804,16 @@ renderStore = function () {
   const active = (f.pf !== 'all' && (mixed || searching)) || f.genre !== 'all' || f.sort !== 'rel' || f.price !== 'all' || f.disc || f.hideOwned;
   const sel = (id, opts, val) => `<label class="fsel"><select id="${id}">${opts.map(([k, n]) => `<option value="${esc(k)}" ${k === val ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
   const pfName = k => (PLATS.find(p => p[0] === k) || [k, GIFT_STORES[k] || k])[1];
-  const plat = isPf ? sec.slice(2) : null;
+  const plat = isPf ? shop.plat : null;
 
   box.innerHTML = `<div class="pane-head"><div><h2>Tienda</h2><p>${taxLine} <button class="link" id="storeTaxes">Configurar provincia</button></p></div>
       ${gpSwitchHTML()}<button class="btn btn-plain" id="storeRefresh" title="Volver a cargar precios">${I.undo}Actualizar</button></div>
     ${searching ? `<h3 class="pane-sub">Resultados para “${esc(shop.q.trim())}”</h3>` : `<div class="store-nav">
-      <div class="seg store-seg pf-seg">${PLATS.map(([k, n]) => `<button class="${sec === 'p:' + k ? 'on' : ''}" data-ssec="p:${k}">${k === 'all' ? I.grid : storeLogo(k)}${n}</button>`).join('')}</div>
-      <div class="seg store-seg">${LISTS.map(([k, n]) => `<button class="${sec === k ? 'on' : ''}" data-ssec="${k}">${k === 'recs' ? I.spark : k === 'free' ? I.gift : k === 'wish' ? I.heart : ''}${n}${shop.data && (k !== 'recs' || shop.recs) ? `<span class="n">${count(k)}</span>` : ''}</button>`).join('')}</div>
+      <div class="seg store-seg pf-seg">${PLATS.map(([k, n]) => `<button class="${shop.plat === k ? 'on' : ''}" data-splat="${k}">${k === 'all' ? I.grid : storeLogo(k)}${n}</button>`).join('')}</div>
+      <div class="seg store-seg">${listsFor(shop.plat).map(([k, n]) => `<button class="${sec === k ? 'on' : ''}" data-slist="${k}">${k === 'recs' ? I.spark : k === 'free' ? I.gift : k === 'wish' ? I.heart : k === 'gp' ? I.xbox : ''}${n}${shop.data && (k !== 'recs' || shop.recs) ? `<span class="n">${count(k)}</span>` : ''}</button>`).join('')}</div>
     </div>`}
     ${plat ? platBanner(plat) : ''}
-    ${sec === 'p:xbox' && !searching ? `<div class="xsub">${XSUBS.map(([k, n, fn]) => `<button class="chip ${shop.xsub === k ? 'on' : ''}" data-xsub="${k}">${n}${shop.xbox ? `<span class="n">${shop.xbox.items.filter(fn).length}</span>` : ''}</button>`).join('')}</div>` : ''}
+    ${sec === 'gp' && plat === 'xbox' && !searching ? `<div class="xsub">${XSUBS.map(([k, n, fn]) => `<button class="chip ${shop.xsub === k ? 'on' : ''}" data-xsub="${k}">${n}${shop.xbox ? `<span class="n">${shop.xbox.items.filter(fn).length}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${sec === 'recs' && !searching && shop.recs && shop.recs.seeds ? `<p class="pane-note recs-lead">Juegos que no tenés y se parecen a los que más jugás: ${shop.recs.seeds.slice(0, 4).map(n => `<b>${esc(n)}</b>`).join(', ')}. <button class="link" id="recsRefresh">Buscar otros</button></p>` : ''}
     <div class="filters">
       ${(mixed || searching) && pfs.length > 1 ? `<div class="fpf"><button class="chip ${f.pf === 'all' ? 'on' : ''}" data-fpf="all">Todas<span class="n">${all.length}</span></button>${pfs.map(([k, n]) => `<button class="chip ${f.pf === k ? 'on' : ''}" data-fpf="${k}">${STORES[k] && STORES[k].logo ? storeLogo(k) : ''}${esc(pfName(k))}<span class="n">${n}</span></button>`).join('')}</div>` : ''}
@@ -2823,11 +2829,11 @@ renderStore = function () {
       </div>
     </div>
     ${shop.searching ? '<p class="pane-note">Buscando…</p>' : ''}
-    ${grouped ? groupsHTML(items) : ''}<div class="sgrid">${grouped ? '' : items.map(cardHTML).join('')}${!items.length && (loadingAny(SEC_SOURCES[sec] || []) || (sec === 'recs' && !shop.recs) || (sec === 'p:xbox' && !shop.xbox)) ? Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') : ''}</div>
-    ${!items.length && !loadingAny(SEC_SOURCES[sec] || []) && !(sec === 'recs' && !shop.recs) && !(sec === 'p:xbox' && !shop.xbox) ? (sec === 'wish' && !all.length && !searching
+    ${grouped ? groupsHTML(items) : ''}<div class="sgrid">${grouped ? '' : items.map(cardHTML).join('')}${!items.length && (loadingAny(sourcesFor(sec)) || (sec === 'recs' && !shop.recs) || (plat === 'xbox' && !shop.xbox)) ? Array.from({ length: 8 }, () => '<div class="sitem skeleton"><div class="sitem-img"></div></div>').join('') : ''}</div>
+    ${!items.length && !loadingAny(sourcesFor(sec)) && !(sec === 'recs' && !shop.recs) && !(plat === 'xbox' && !shop.xbox) ? (sec === 'wish' && !all.length && !searching
       ? `<div class="empty">${I.heart}<h3>Todavía no tenés deseados</h3><p>Tocá el corazón de cualquier juego y Nexo te avisa cuando baje de precio.</p></div>`
-      : `<div class="empty">${I.ghost}<h3>${active ? 'Ningún juego con esos filtros' : searching ? 'Sin resultados' : 'Nada por ahora'}</h3><p>${active ? 'Probá sacando alguno.' : searching ? 'Probá con otro nombre.' : 'Volvé a mirar más tarde.'}</p>${active ? '<button class="btn btn-plain" id="fClear2">Limpiar filtros</button>' : ''}</div>`) : ''}
-    ${storeFootNote(sec, searching)}`;
+      : `<div class="empty">${I.ghost}<h3>${active ? 'Ningún juego con esos filtros' : searching ? 'Sin resultados' : emptyTitle(sec, plat)}</h3><p>${active ? 'Probá sacando alguno.' : searching ? 'Probá con otro nombre.' : emptyText(sec, plat)}</p>${active ? '<button class="btn btn-plain" id="fClear2">Limpiar filtros</button>' : ''}</div>`) : ''}
+    ${storeFootNote(plat === 'xbox' ? 'p:xbox' : plat && sec === 'specials' && !['epic', 'ubisoft'].includes(plat) ? '' : sec, searching)}`;
   box.querySelectorAll('.sitem-img img').forEach(img => img.addEventListener('error', () => { if (img.dataset.img2) { img.src = img.dataset.img2; img.dataset.img2 = ''; } else img.remove(); }, { once: true }));
   if (searching) xboxSearchInto2();
   if (sec === 'specials' || sec === 'wish') markLows(box);
@@ -3146,3 +3152,54 @@ function localMatches(q) {
   const pool = [...sectionItems('p:all'), ...((shop.free && shop.free.items) || [])];
   return pool.filter(x => x.kind !== 'steam' && x.kind !== 'xbox' && normName(x.name).includes(n));
 }
+
+
+/* ================= Nexo 1.13.2: primero la plataforma, después la sección ================= */
+shop.plat = 'all';
+shop.list = LISTS.some(l => l[0] === shop.sec) ? shop.sec : 'specials';
+const listsFor = plat => plat === 'xbox' ? [...LISTS, ['gp', 'Game Pass']] : LISTS;
+// Todos los juegos de una sección, de todas las plataformas (después se filtra por la elegida)
+function poolFor(list) {
+  const xb = (shop.xbox && shop.xbox.items) || [];
+  switch (list) {
+    case 'top': return uniq([...sectionItems('top'), ...['ea', 'ubisoft', 'rockstar'].flatMap(k => srcItems('pub-' + k)), ...xb.filter(x => x.gp).slice(0, 40)]); // Xbox: lo más jugado de Game Pass
+    case 'specials': return uniq([...sectionItems('specials'), ...['ea', 'ubisoft', 'rockstar'].flatMap(k => srcItems('sale-' + k))]);
+    case 'news': return uniq([...((shop.data && shop.data.news) || []), ...['ea', 'ubisoft', 'rockstar'].flatMap(k => srcItems('new-' + k)), ...xb.filter(x => x.gpSoon)]);
+    case 'free': return uniq([...mergedFree(), ...xb.filter(x => x.free)]);
+    case 'gp': return xb.filter((XSUBS.find(s => s[0] === shop.xsub) || XSUBS[0])[2]);
+    default: return sectionItems(list);
+  }
+}
+function itemsFor(list, plat) {
+  const pool = poolFor(list);
+  return plat === 'all' || list === 'gp' ? pool : pool.filter(x => pfOf(x) === plat);
+}
+function sourcesFor(list) {
+  return { specials: [...SEC_SOURCES.specials, 'sale-ea', 'sale-ubisoft', 'sale-rockstar'], top: SEC_SOURCES.top, news: ['new-ea', 'new-ubisoft', 'new-rockstar'] }[list] || [];
+}
+function emptyTitle(list, plat) {
+  const p = plat ? (PLATS.find(x => x[0] === plat) || [0, plat])[1] : '';
+  if (list === 'recs' && plat && plat !== 'steam') return `Sin recomendaciones de ${p}`;
+  if (list === 'top' && plat === 'epic') return 'Epic no publica sus más vendidos';
+  if (list === 'news' && plat === 'epic') return 'Epic no publica sus novedades';
+  if (list === 'wish' && plat) return `No tenés deseados de ${p}`;
+  return 'Nada por ahora';
+}
+function emptyText(list, plat) {
+  if (list === 'recs') return 'Las recomendaciones salen de los juegos de Steam que más jugás.';
+  if (list === 'wish') return 'Los deseados son de Steam: tocá el corazón de un juego y te avisamos cuando baje.';
+  if (plat === 'epic') return 'Mirá las Ofertas y los Gratis de Epic.';
+  return 'Volvé a mirar más tarde.';
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  const p = t.closest('[data-splat]'), l = t.closest('[data-slist]');
+  if (!p && !l) return;
+  e.stopImmediatePropagation();
+  if (p) { shop.plat = p.dataset.splat; if (!listsFor(shop.plat).some(x => x[0] === shop.list)) shop.list = 'specials'; }
+  if (l) shop.list = l.dataset.slist;
+  shop.sec = shop.list; shop.f.pf = 'all';
+  renderStore();
+  if (pad.active) padFocus($(p ? `[data-splat="${shop.plat}"]` : `[data-slist="${shop.list}"]`));
+}, true);
+PAD_ATTRS.push('data-splat', 'data-slist');
