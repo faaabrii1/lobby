@@ -1828,7 +1828,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#chSet'
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun1.l.google.com:19302' }];
 const prefs = JSON.parse(localStorage.getItem('nexo-voice') || '{"muted":false,"deaf":false}');
 // Ajustes del micrófono y del sonido
-const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, sounds: true, mode: 'vad', pttKey: null, pttDelay: 200, rnn: false, showListen: true, showWatch: false }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
+const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, sounds: true, mode: 'vad', pttKey: null, pttDelay: 200, rnn: false, showListen: true, showWatch: false, prewarm: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
 const saveVP = () => localStorage.setItem('nexo-voice-prefs', JSON.stringify(VP));
 const V = { key: null, label: '', raw: null, stream: null, gateNode: null, peers: new Map(), chans: new Map(), list: new Map(), metas: new Map(), muted: prefs.muted, deaf: prefs.deaf, ring: null, incoming: null, ctx: null, meters: new Map(), levels: new Map(), tone: null, calling: null, screen: null, cam: null, videos: new Map(), watching: null, view: false, focus: null };
 const savePrefs = () => localStorage.setItem('nexo-voice', JSON.stringify({ muted: V.muted, deaf: V.deaf }));
@@ -1861,8 +1861,19 @@ function voiceChan(key) {
       syncPeers(ids);
     }
     renderSide(); renderVoiceDock(); renderHeader(); renderMembers();
+    warmSync();
   });
-  ch.on('broadcast', { event: 'sig' }, ({ payload: p }) => { if (V.key === key && p && p.to === C.me.id) onSignal(p); });
+  ch.on('broadcast', { event: 'sig' }, ({ payload: p }) => {
+    if (!p || p.to !== C.me.id) return;
+    if (p.warm) {
+      if (p.bye) return dropWarm(key, p.from);
+      if (p.live) { if (V.key === key) warmLive(key, p.from); return; }
+      if (p.gone) { if (V.key === key) { closePeer(p.from); makePeer(p.from); } return; }
+      if (V.warm.has(key + '|' + p.from) || V.key === key) onSignal(p, key);
+      return;
+    }
+    if (V.key === key) onSignal(p);
+  });
   // Saludo al entrar: la conexión arranca sin esperar a que se actualice la lista de presentes
   ch.on('broadcast', { event: 'hello' }, ({ payload: p }) => {
     if (V.key !== key || !p || p.id === C.me.id || (p.to && p.to !== C.me.id)) return;
@@ -1875,8 +1886,8 @@ function voiceChan(key) {
   V.chans.set(key, ch);
   return ch;
 }
-function dropChan(key) { const ch = V.chans.get(key); if (ch && V.key !== key) { sb.removeChannel(ch); V.chans.delete(key); V.list.delete(key); } }
-const myMeta = () => ({ id: C.me.id, muted: V.muted, deaf: V.deaf, sharing: !!V.screen, cam: !!V.cam, camId: V.cam ? V.cam.id : null, screenId: V.screen ? V.screen.id : null, at: Date.now() });
+function dropChan(key) { const ch = V.chans.get(key); if (ch && V.key !== key) { for (const k of [...V.warm.keys()]) if (k.startsWith(key + '|')) dropWarm(key, k.slice(key.length + 1), true); sb.removeChannel(ch); V.chans.delete(key); V.list.delete(key); } }
+const myMeta = () => ({ id: C.me.id, w: 1, muted: V.muted, deaf: V.deaf, sharing: !!V.screen, cam: !!V.cam, camId: V.cam ? V.cam.id : null, screenId: V.screen ? V.screen.id : null, at: Date.now() });
 function pushMeta() { const ch = V.key && V.chans.get(V.key); if (ch) ch.track(myMeta()); trackMe(); }
 const actx = () => V.ctx || new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
 // Supresión de ruido fuerte (RNNoise, una red neuronal chiquita que corre en la PC)
@@ -1955,13 +1966,18 @@ async function joinVoice(key, label, withCam) {
   // El que entra arranca la conexión con los que ya están: un viaje menos por el servidor
   const here = Object.keys(ch.presenceState()).filter(id => id !== C.me.id);
   ch.send({ type: 'broadcast', event: 'hello', payload: { id: C.me.id, offering: here } });
-  for (const id of here) if (!V.peers.has(id)) makePeer(id);
+  for (const id of here) {
+    const w = V.warm.get(key + '|' + id);
+    if (w && w.pc.connectionState === 'connected' && w.tx) { V.warm.delete(key + '|' + id); adoptWarm(id, w); sig(id, { warm: true, live: true }); }
+    else { if (w) dropWarm(key, id, true); if (!V.peers.has(id)) makePeer(id); }
+  }
   await ch.track(myMeta());
   syncPeers(Object.keys(ch.presenceState()));
   diag('Entraste');
   blip(true); renderVoiceDock(); renderSoft(); trackMe(); syncPtt(); if (C.room && C.room.type === 'dm') renderMsgs();
   if (key.startsWith('vd:') && C.v3) sb.rpc('call_start', { p_dm: key.slice(3) }).then(r => { if (r.error) console.warn('call_start', r.error.message); });
   if (withCam) toggleCam();
+  warmSync();
 }
 async function leaveVoice(quiet) {
   if (!V.key) return;
@@ -1972,6 +1988,7 @@ async function leaveVoice(quiet) {
   if (V.cam) stopCam(true);
   V.key = null;
   for (const id of [...V.peers.keys()]) closePeer(id);
+  for (const [k, w] of [...V.warm]) if (!w.warm.out && k.startsWith(key + '|')) dropWarm(key, k.slice(key.length + 1));
   [V.stream, V.raw].forEach(s => s && s.getTracks().forEach(t => t.stop())); V.stream = V.raw = null; V.gateNode = null;
   V.meters.clear(); V.videos.clear(); closeStage(); closeCallView();
   const ch = V.chans.get(key); if (ch) { try { await ch.untrack(); } catch {} }
@@ -1979,6 +1996,7 @@ async function leaveVoice(quiet) {
   if (V.calling) { V.calling.others.forEach(id => ringSend(id, 'cancel', { dm: V.calling.dm })); clearTimeout(V.calling.t); V.calling = null; }
   stopTone(); if (!quiet) blip(false); syncPtt();
   renderVoiceDock(); renderSoft(); trackMe(); if (C.room && C.room.type === 'dm') renderMsgs();
+  warmSync();
 }
 function syncPeers(ids) {
   for (const id of ids) if (id !== C.me.id && !V.peers.has(id) && C.me.id < id) makePeer(id);
@@ -2015,22 +2033,77 @@ function callDiagHTML() {
   return `<div class="ch-field"><span>Última llamada</span><div class="vs-diag">${d.steps.map(([n, ms]) => `<div><i></i><b>${esc(n)}</b><em>${(ms / 1000).toFixed(1)} s</em></div>`).join('')}</div>
     <small class="vs-hint">${took != null ? `Conectar la voz tardó ${(took / 1000).toFixed(1)} s${d.type ? ', conexión ' + (CAND[d.type] || d.type) : ''}${d.rtt != null ? ', ping ' + d.rtt + ' ms' : ''}.` : last[0] === 'Voz conectada' ? '' : 'No llegó a conectar la voz.'} Así se ve en qué paso se demora.</small></div>`;
 }
-function makePeer(id) {
-  if (!V.stream) return null;
-  diag('Otra persona encontrada');
+// Conexión anticipada: mientras mirás un servidor (o te están llamando), Nexo ya se conecta con los
+// que están en la voz, sin audio ni video. Al entrar solo se prende el micrófono: no hay que esperar.
+V.warm = new Map(); V.warmFail = new Map();
+const WARM_MAX = 8, WARM_IN_MAX = 12;
+function warmSig(key, to, data) { const ch = V.chans.get(key); if (ch) ch.send({ type: 'broadcast', event: 'sig', payload: { to, from: C.me.id, warm: true, ...data } }); }
+function dropWarm(key, id, tell, failed) {
+  const k = key + '|' + id, w = V.warm.get(k); if (!w) return;
+  V.warm.delete(k); clearTimeout(w.cqT); clearTimeout(w.wd);
+  try { w.pc.close(); } catch {} w.audio.srcObject = null;
+  if (failed) V.warmFail.set(k, Date.now());
+  if (tell) warmSig(key, id, { bye: true });
+}
+let warmT = null;
+function warmSync() { clearTimeout(warmT); warmT = setTimeout(warmNow, 400); }
+function warmNow() {
+  if (!C.me) return;
+  const want = new Set();
+  if (VP.prewarm) for (const key of V.chans.keys()) {
+    if (key === V.key) continue;
+    for (const id of V.list.get(key) || []) {
+      const k = key + '|' + id;
+      if (id === C.me.id || want.size >= WARM_MAX || !(V.metas.get(id) || {}).w || Date.now() - (V.warmFail.get(k) || 0) < 60000) continue;
+      want.add(k);
+    }
+  }
+  for (const [k, w] of [...V.warm]) if (w.warm.out && !want.has(k)) dropWarm(w.warm.key, k.slice(w.warm.key.length + 1), true);
+  for (const k of want) if (!V.warm.has(k)) { const i = k.lastIndexOf('|'); makePeer(k.slice(i + 1), { key: k.slice(0, i), out: true }); }
+}
+// Del otro lado: alguien que mira se conecta conmigo mientras estoy en la llamada (sin audio todavía)
+function warmIn(key, id) {
+  if (!VP.prewarm || V.key !== key || [...V.warm.values()].filter(w => !w.warm.out).length >= WARM_IN_MAX) return null;
+  return makePeer(id, { key, out: false });
+}
+function warmLive(key, id) {
+  const k = key + '|' + id, w = V.warm.get(k);
+  if (!w || !V.stream || !w.tx) { warmSig(key, id, { gone: true }); return; }
+  V.warm.delete(k); adoptWarm(id, w);
+  // Si no aparece en la lista de la llamada enseguida, se corta: nadie escucha sin figurar
+  setTimeout(() => { if (V.peers.get(id) === w && V.key === key && !(V.list.get(key) || []).includes(id)) closePeer(id); }, 6000);
+}
+function adoptWarm(id, w) {
+  if (V.peers.has(id)) closePeer(id);
+  diag('Conexión lista de antes'); diag('Otra persona encontrada');
+  w.warm = null; w.born = Date.now(); V.peers.set(id, w);
+  const t = V.stream && V.stream.getAudioTracks()[0]; if (t && w.tx) w.tx.sender.replaceTrack(t).catch(() => {});
+  w.audio.muted = V.deaf;
+  if (w.audio.srcObject) { w.audio.play().catch(() => {}); meter(id, w.audio.srcObject); }
+  if (V.screen) w.screenSender = w.pc.addTrack(V.screen.getVideoTracks()[0], V.screen);
+  if (V.cam) w.camSender = w.pc.addTrack(V.cam.getVideoTracks()[0], V.cam);
+  if (w.pc.connectionState === 'connected') w.pc.onconnectionstatechange(); else w.wd = setTimeout(w.kick, 3500);
+}
+function makePeer(id, warm) {
+  if (!V.stream && !warm) return null;
+  if (!warm) diag('Otra persona encontrada');
   const pc = new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 2, bundlePolicy: 'max-bundle' });
-  const peer = { pc, audio: new Audio(), queue: [], making: false, ignore: false, polite: C.me.id > id, screenSender: null, camSender: null, born: Date.now() };
+  const peer = { pc, audio: new Audio(), queue: [], making: false, ignore: false, polite: C.me.id > id, screenSender: null, camSender: null, born: Date.now(), warm: warm || null };
+  peer.sig = d => peer.warm ? warmSig(peer.warm.key, id, d) : sig(id, d);
   peer.audio.autoplay = true; peer.audio.muted = V.deaf; peer.audio.volume = Math.min(1, (VP.vols[id] == null ? 100 : VP.vols[id]) / 100);
   try { if (VP.output && peer.audio.setSinkId) peer.audio.setSinkId(VP.output); } catch {}
-  V.peers.set(id, peer);
-  V.stream.getTracks().forEach(t => pc.addTrack(t, V.stream));
-  if (V.screen) peer.screenSender = pc.addTrack(V.screen.getVideoTracks()[0], V.screen);
-  if (V.cam) peer.camSender = pc.addTrack(V.cam.getVideoTracks()[0], V.cam);
+  if (warm) { V.warm.set(warm.key + '|' + id, peer); peer.audio.muted = true; if (warm.out) peer.tx = pc.addTransceiver('audio', { direction: 'sendrecv' }); }
+  else {
+    V.peers.set(id, peer);
+    V.stream.getTracks().forEach(t => pc.addTrack(t, V.stream));
+    if (V.screen) peer.screenSender = pc.addTrack(V.screen.getVideoTracks()[0], V.screen);
+    if (V.cam) peer.camSender = pc.addTrack(V.cam.getVideoTracks()[0], V.cam);
+  }
   // Los candidatos van en paquetes: menos mensajes, nada se pierde por el límite de envíos
   peer.cq = [];
-  pc.onicecandidate = e => { if (!e.candidate) return; peer.cq.push(e.candidate.toJSON()); if (!peer.cqT) peer.cqT = setTimeout(() => { peer.cqT = null; const c = peer.cq.splice(0); if (c.length) sig(id, { cands: c }); }, 30); };
+  pc.onicecandidate = e => { if (!e.candidate) return; peer.cq.push(e.candidate.toJSON()); if (!peer.cqT) peer.cqT = setTimeout(() => { peer.cqT = null; const c = peer.cq.splice(0); if (c.length) peer.sig({ cands: c }); }, 30); };
   pc.ontrack = e => {
-    if (e.track.kind === 'audio') { peer.audio.srcObject = e.streams[0] || new MediaStream([e.track]); peer.audio.play().catch(() => {}); meter(id, peer.audio.srcObject); return; }
+    if (e.track.kind === 'audio') { peer.audio.srcObject = e.streams[0] || new MediaStream([e.track]); if (!peer.warm) { peer.audio.play().catch(() => {}); meter(id, peer.audio.srcObject); } return; }
     const s = e.streams[0] || new MediaStream([e.track]);
     const vids = V.videos.get(id) || new Map(); vids.set(s.id, s); V.videos.set(id, vids);
     const gone = () => { const m = V.videos.get(id); if (m && m.get(s.id) === s) { m.delete(s.id); if (V.watching === id && !screenOf(id)) closeStage(); renderVoiceDock(); renderCallView(); } };
@@ -2039,7 +2112,7 @@ function makePeer(id) {
   };
   pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'checking') diag('Probando caminos'); };
   pc.onnegotiationneeded = async () => {
-    try { peer.making = true; await pc.setLocalDescription(); sig(id, { sdp: pc.localDescription.toJSON() }); } catch {} finally { peer.making = false; }
+    try { peer.making = true; await pc.setLocalDescription(); peer.sig({ sdp: pc.localDescription.toJSON() }); } catch {} finally { peer.making = false; }
   };
   // Vigilante: si no conecta enseguida o se corta, reintenta solo (sin esperar los ~30 s que tarda en "fallar")
   const kick = () => {
@@ -2050,8 +2123,9 @@ function makePeer(id) {
     peer.tries = (peer.tries || 0) + 1; if (peer.tries > 3) return;
     diag('Reintento ' + peer.tries); try { pc.restartIce(); } catch {} peer.born = Date.now(); peer.wd = setTimeout(kick, 6000);
   };
-  peer.wd = setTimeout(kick, 3500);
+  peer.kick = kick; if (!warm) peer.wd = setTimeout(kick, 3500);
   pc.onconnectionstatechange = () => {
+    if (peer.warm) { if (['failed', 'closed'].includes(pc.connectionState)) dropWarm(peer.warm.key, id, false, true); return; }
     if (pc.connectionState === 'connected') { pc.getSenders().filter(x => x.track && x.track.kind === 'audio').forEach(x => { try { const pr = x.getParameters(); if (!pr.encodings || !pr.encodings.length) pr.encodings = [{}]; pr.encodings[0].maxBitrate = (V.bitrate || 64) * 1000; x.setParameters(pr).catch(() => {}); } catch {} }); clearTimeout(peer.wd); peer.tries = 0; diag('Voz conectada'); pairInfo(pc).then(i => { if (i) { V.rtt = i.rtt; saveDiag({ type: i.type, rtt: i.rtt }); renderChDock(); } else saveDiag(); }); }
     if (pc.iceConnectionState === 'checking') diag('Probando caminos');
     if (pc.connectionState === 'disconnected') { clearTimeout(peer.wd); peer.wd = setTimeout(kick, 2500); }
@@ -2062,9 +2136,10 @@ function makePeer(id) {
 }
 function closePeer(id) { const p = V.peers.get(id); if (!p) return; clearTimeout(p.wd); clearTimeout(p.cqT); try { p.pc.close(); } catch {} p.audio.srcObject = null; V.peers.delete(id); V.meters.delete(id); V.videos.delete(id); if (V.watching === id) closeStage(); renderCallView(); }
 function sig(to, data) { const ch = V.chans.get(V.key); if (ch) ch.send({ type: 'broadcast', event: 'sig', payload: { to, from: C.me.id, ...data } }); }
-async function onSignal(p) {
-  let peer = V.peers.get(p.from);
-  if (!peer && p.sdp && p.sdp.type === 'offer') peer = makePeer(p.from);
+async function onSignal(p, warmKey) {
+  const offer = p.sdp && p.sdp.type === 'offer';
+  let peer = warmKey ? V.warm.get(warmKey + '|' + p.from) || (!offer && V.key === warmKey ? V.peers.get(p.from) : null) : V.peers.get(p.from);
+  if (!peer && offer) peer = warmKey ? warmIn(warmKey, p.from) : makePeer(p.from);
   if (!peer) return;
   const pc = peer.pc;
   try {
@@ -2073,8 +2148,9 @@ async function onSignal(p) {
       peer.ignore = !peer.polite && collision;
       if (peer.ignore) return;
       await pc.setRemoteDescription(p.sdp);
+      if (peer.warm && !peer.tx) { peer.tx = pc.getTransceivers().find(t => t.receiver.track.kind === 'audio'); if (peer.tx) peer.tx.direction = 'sendrecv'; }
       for (const c of peer.queue.splice(0)) await pc.addIceCandidate(c).catch(() => {});
-      if (p.sdp.type === 'offer') { await pc.setLocalDescription(); sig(p.from, { sdp: pc.localDescription.toJSON() }); }
+      if (p.sdp.type === 'offer') { await pc.setLocalDescription(); peer.sig({ sdp: pc.localDescription.toJSON() }); }
     } else if (p.cand || p.cands) {
       for (const c of p.cands || [p.cand]) { if (pc.remoteDescription) await pc.addIceCandidate(c).catch(() => {}); else peer.queue.push(c); }
     }
@@ -2369,6 +2445,7 @@ async function voiceSettings() {
     <div class="ch-row2"><label class="ch-field"><span>Cámara</span><select name="cam">${opt('videoinput', VP.camera)}</select></label><div class="vs-cam"><video id="vsCam" muted playsinline></video><button type="button" class="btn btn-plain sm" data-vscam>${vIc.cam}Ver cámara</button></div></div>
     <div class="ch-field"><span>Chat</span>
       <label class="ss-perm slim"><div><b>Sonidos</b><small>Mensajes nuevos, entrar y salir de llamadas</small></div><input type="checkbox" class="sw" name="snd" ${VP.sounds ? 'checked' : ''}></label>
+      <label class="ss-perm slim"><div><b>Entrar a la voz al instante</b><small>Mientras mirás un servidor, Nexo ya se conecta (sin audio) con los que están en la voz. Ellos pueden ver tu IP, como en cualquier llamada</small></div><input type="checkbox" class="sw" name="prewarm" ${VP.prewarm ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Mostrar lo que escucho</b><small>Tus amigos ven la canción de Spotify o YouTube Music</small></div><input type="checkbox" class="sw" name="showListen" ${VP.showListen ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Mostrar lo que miro</b><small>Tus amigos ven el título de lo que mirás en YouTube, Twitch, Netflix y otros. Solo el título, nunca otras pestañas</small></div><input type="checkbox" class="sw" name="showWatch" ${VP.showWatch ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Modo compacto</b><small>Entran más mensajes: sin fotos de perfil y cada mensaje en una línea</small></div><input type="checkbox" class="sw" name="compact" ${localStorage.getItem('nexo-chat-compact') ? 'checked' : ''}></label>
@@ -2378,7 +2455,7 @@ async function voiceSettings() {
     const changed = VP.input !== f.in.value || VP.ns !== f.ns.checked || VP.ec !== f.ec.checked || VP.agc !== f.agc.checked || VP.rnn !== f.rnn.checked;
     const mode = f.mode.value === 'ptt' && pttPick ? 'ptt' : 'vad';
     if (f.mode.value === 'ptt' && !pttPick) say('Para pulsar para hablar elegí una tecla. Quedó en detección de voz', I.info);
-    Object.assign(VP, { input: f.in.value, output: f.out.value, camera: f.cam.value, ns: f.ns.checked, ec: f.ec.checked, agc: f.agc.checked, sounds: f.snd.checked, rnn: f.rnn.checked, mode, pttKey: pttPick, pttDelay: Number(f.pttDelay.value), showListen: f.showListen.checked, showWatch: f.showWatch.checked }); saveVP();
+    Object.assign(VP, { input: f.in.value, output: f.out.value, camera: f.cam.value, ns: f.ns.checked, ec: f.ec.checked, agc: f.agc.checked, sounds: f.snd.checked, rnn: f.rnn.checked, mode, pttKey: pttPick, pttDelay: Number(f.pttDelay.value), showListen: f.showListen.checked, showWatch: f.showWatch.checked, prewarm: f.prewarm.checked }); saveVP(); warmSync();
     syncPtt(); lastMedia = '-'; trackMedia();
     V.peers.forEach(p => { try { if (p.audio.setSinkId) p.audio.setSinkId(VP.output || ''); } catch {} });
     if (f.compact.checked) localStorage.setItem('nexo-chat-compact', '1'); else localStorage.removeItem('nexo-chat-compact');
