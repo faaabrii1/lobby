@@ -8,7 +8,7 @@ const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession
 window.nexoChat = sb;
 
 const C = {
-  started: false, me: null, servers: [], dms: [], friends: [], profiles: new Map(), online: new Map(),
+  started: false, mcache: new Map(), lastShown: 0, me: null, servers: [], dms: [], friends: [], profiles: new Map(), online: new Map(),
   view: { type: 'home' }, channels: [], members: [], roles: [], mroles: [], room: null, msgs: [], reacts: new Map(), votes: new Map(),
   loadingOld: false, noMore: false, ready: false, reply: null, editing: null, typing: new Map(), unread: new Map(), err: '',
   pres: null, live: null, cache: new Map(), drafts: {}, attach: [], invites: new Map(), joining: false, sentTimes: [], emo: {},
@@ -42,6 +42,8 @@ const ic = {
   home: '<svg viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   hash: '<svg viewBox="0 0 24 24"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   send: '<svg viewBox="0 0 24 24"><path d="m4 12 16-8-6 16-2.5-6.5z"/></svg>',
   img: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>',
   file: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
@@ -442,6 +444,17 @@ async function openView(v) {
   render();
 }
 async function openRoom(r) {
+  if (C.room && roomKey(r) === roomKey() && $('#chMsgs')) { // ya está abierto: solo bajar al final
+    const l = $('#chMsgs'); l.scrollTo({ top: l.scrollHeight, behavior: 'smooth' }); const b = $('#chInput'); if (b) b.focus(); return;
+  }
+  if (r.type === 'channel') { // canal +18: se confirma una vez
+    const c18 = (C.channels.find(c => c.id === r.id) || (C.cache.get(C.chanServer && C.chanServer.get(r.id)) || { channels: [] }).channels.find(c => c.id === r.id));
+    if (c18 && c18.nsfw && !localStorage.getItem('nexo-18-' + r.id)) {
+      dialog('Canal +18', `<p class="ch-dlg-p">#${esc(c18.name)} puede tener contenido para mayores de 18 años. ¿Tenés 18 o más y querés entrar?</p>`, 'Entrar', () => { localStorage.setItem('nexo-18-' + r.id, '1'); setTimeout(() => openRoom(r), 0); });
+      return;
+    }
+  }
+  if (C.room && C.ready && C.msgs.length) C.mcache.set(roomKey(), { msgs: C.msgs, noMore: C.noMore, at: Date.now() });
   if (roomKey(r) !== roomKey()) navMark();
   if (r.type === 'channel' && (C.view.type !== 'server' || !C.channels.some(c => c.id === r.id))) {
     const sid = C.chanServer && C.chanServer.get(r.id);
@@ -452,6 +465,9 @@ async function openRoom(r) {
   if (C.thread && C.thread.key !== roomKey(r)) { C.thread = null; }
   C.newFrom = C.unread.get(roomKey(r)) ? (lastRead[roomKey(r)] || 0) : Infinity; // dónde va la línea de "NUEVO"
   C.room = r; C.msgs = []; C.noMore = false; C.reply = null; C.editing = null; C.ready = false; C.attach = [];
+  const hit = C.mcache.get(roomKey(r));
+  if (hit) { C.msgs = hit.msgs; C.noMore = hit.noMore; C.ready = true; }
+  C.lastShown = C.msgs.length ? C.msgs[C.msgs.length - 1].id : 0;
   if (r.type === 'channel') localStorage.setItem('nexo-chat-last-' + C.view.id, r.id);
   render();
   const col = r.type === 'channel' ? 'channel_id' : 'dm_id';
@@ -461,9 +477,11 @@ async function openRoom(r) {
   await loadProfiles(C.msgs.map(m => m.author));
   await Promise.all([loadReacts(C.msgs.map(m => m.id)), loadVotes(C.msgs.filter(m => m.poll).map(m => m.id))]);
   if (roomKey() !== roomKey(r)) return;
-  renderMsgs(true); markRead();
+  C.lastShown = C.msgs.length ? C.msgs[C.msgs.length - 1].id : 0;
+  renderMsgs(!hit); markRead();
+  if (hit) { const l = $('#chMsgs'); if (l) l.scrollTop = l.scrollHeight; }
   const nw = document.querySelector('#chMsgs .ch-new'); if (nw) nw.scrollIntoView({ block: 'center' });
-  const box = $('#chInput'); if (box && st.tab === 'chat') box.focus();
+  const box = $('#chInput'); if (box && st.tab === 'chat' && document.activeElement !== box) box.focus();
 }
 async function loadOlder() {
   if (C.loadingOld || C.noMore || !C.msgs.length) return; C.loadingOld = true;
@@ -490,6 +508,68 @@ async function loadVotes(ids) {
 }
 
 /* ---------- Pantalla ---------- */
+/* ---------- Dibujar sin recargar ----------
+   En vez de borrar y volver a armar todo (que hace parpadear, recarga las imágenes y repite animaciones),
+   se compara lo nuevo con lo que ya está en pantalla y se cambia solo lo distinto. */
+const mkey = n => n.nodeType === 1 ? (n.getAttribute('data-mid') || n.getAttribute('data-k') || n.id || null) : null;
+function morphNode(a, b) {
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+  for (const at of b.attributes) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+  if (/^(INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|CANVAS|IFRAME)$/.test(a.tagName)) return; // lo que el usuario está usando no se toca
+  if (a.tagName === 'svg' || a.tagName === 'SVG') { if (a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML; return; }
+  morphKids(a, b);
+}
+function morphKids(a, b) {
+  const nw = [...b.childNodes], byKey = new Map(), used = new Set(), added = [];
+  for (const n of a.childNodes) { const k = mkey(n); if (k) byKey.set(k, n); }
+  let ref = a.firstChild;
+  for (const n of nw) {
+    while (ref && used.has(ref)) ref = ref.nextSibling;
+    const k = mkey(n); let m = null;
+    if (k) { m = byKey.get(k) || null; if (m && m.nodeName !== n.nodeName) m = null; }
+    else if (ref && !mkey(ref) && ref.nodeName === n.nodeName && ref.nodeType === n.nodeType) m = ref;
+    if (m) { used.add(m); if (m !== ref) a.insertBefore(m, ref); morphNode(m, n); }
+    else { a.insertBefore(n, ref); used.add(n); added.push(n); }
+  }
+  for (const n of [...a.childNodes]) if (!used.has(n)) n.remove();
+  return added;
+}
+// Reemplaza el contenido de un elemento cambiando solo lo necesario. Devuelve los hijos que son nuevos.
+function patch(el, html) {
+  if (!el) return [];
+  if (!el.firstChild) { el.innerHTML = html; return [...el.children]; }
+  const t = document.createElement('template'); t.innerHTML = html;
+  return morphKids(el, t.content);
+}
+/* ---------- Tamaños que se pueden arrastrar (con límites para que nada quede mal) ---------- */
+const SIZES = { sw: { min: 200, max: 360, def: 248, step: 16 }, mw: { min: 200, max: 340, def: 248, step: 16 }, tw: { min: 300, max: 520, def: 380, step: 20 }, csh: { min: 90, max: 340, def: 180, step: 20 } };
+let SZ = {}; try { SZ = JSON.parse(localStorage.getItem('nexo-chat-sizes') || '{}') || {}; } catch {}
+const szKey = k => k === 'mw' && C.thread ? 'tw' : k;
+const clampSz = (k, v) => Math.round(Math.min(SIZES[k].max, Math.max(SIZES[k].min, v)));
+function applySizes() {
+  const app = document.querySelector('.ch-app'); if (!app) return;
+  for (const k of Object.keys(SIZES)) app.style.setProperty('--' + k, (SZ[k] != null ? clampSz(k, SZ[k]) : SIZES[k].def) + 'px');
+}
+function setSize(k, v, save) { SZ[k] = clampSz(k, v); applySizes(); if (save) localStorage.setItem('nexo-chat-sizes', JSON.stringify(SZ)); }
+const curSz = k => SZ[k] != null ? clampSz(k, SZ[k]) : SIZES[k].def;
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest && e.target.closest('[data-grip]'); if (!g || e.button !== 0) return;
+  e.preventDefault(); const k = szKey(g.dataset.grip), x0 = e.clientX, y0 = e.clientY, s0 = curSz(k);
+  const dir = g.dataset.grip === 'mw' ? -1 : 1; // la de la derecha crece hacia la izquierda
+  g.setPointerCapture(e.pointerId); document.body.classList.add('ch-resizing', g.dataset.grip === 'csh' ? 'rs-row' : 'rs-col'); g.classList.add('on');
+  const move = ev => setSize(k, s0 + (k === 'csh' ? ev.clientY - y0 : (ev.clientX - x0) * dir));
+  const up = () => { g.removeEventListener('pointermove', move); g.classList.remove('on'); document.body.classList.remove('ch-resizing', 'rs-row', 'rs-col'); setSize(k, curSz(k), true); };
+  g.addEventListener('pointermove', move); g.addEventListener('pointerup', up, { once: true }); g.addEventListener('pointercancel', up, { once: true });
+});
+document.addEventListener('dblclick', e => { const g = e.target.closest && e.target.closest('[data-grip]'); if (!g) return; const k = szKey(g.dataset.grip); delete SZ[k]; localStorage.setItem('nexo-chat-sizes', JSON.stringify(SZ)); applySizes(); });
+document.addEventListener('keydown', e => {
+  const g = e.target.closest && e.target.closest('[data-grip]'); if (!g) return;
+  const k = szKey(g.dataset.grip), st = SIZES[k].step, vert = k === 'csh';
+  const d = { ArrowLeft: vert ? 0 : -st, ArrowRight: vert ? 0 : st, ArrowUp: vert ? -st : 0, ArrowDown: vert ? st : 0 }[e.key];
+  if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); setSize(k, e.key === 'Home' ? SIZES[k].min : SIZES[k].max, true); return; }
+  if (!d) return; e.preventDefault(); setSize(k, curSz(k) + (g.dataset.grip === 'mw' ? -d : d), true);
+});
 function render() {
   const v = $('#chatView'); if (!v) return;
   if (C.err === 'anon') return v.innerHTML = setupHTML('Falta prender las cuentas anónimas', 'En Supabase andá a <b>Authentication → Sign In / Providers</b>, prendé <b>Allow anonymous sign-ins</b> y tocá <b>Save changes</b>. Después volvé y probá de nuevo.');
@@ -505,12 +585,20 @@ function render() {
       <small>No hace falta mail ni contraseña: tu cuenta queda guardada en este Nexo.</small></div></div>`;
     return;
   }
+  const app = v.querySelector(':scope > .ch-app');
+  if (app) {
+    app.classList.toggle('no-mem', !!localStorage.getItem('nexo-chat-nomem')); app.classList.toggle('has-thread', !!C.thread); app.classList.toggle('compact', !!localStorage.getItem('nexo-chat-compact'));
+    paintBg(); renderRail(); renderSide(); renderMain(); renderMembers(); renderMeBar(); return;
+  }
   v.innerHTML = `<div class="ch-app ${localStorage.getItem('nexo-chat-nomem') ? 'no-mem' : ''} ${C.thread ? 'has-thread' : ''} ${localStorage.getItem('nexo-chat-compact') ? 'compact' : ''}">
     <nav class="ch-rail" id="chRail"></nav>
     <aside class="ch-side" id="chSide"></aside>
     <section class="ch-main" id="chMain"></section>
     <aside class="ch-members" id="chMembers"></aside>
+    <div class="ch-grip" data-grip="sw" role="separator" aria-orientation="vertical" tabindex="0" title="Arrastrá para cambiar el ancho · doble clic para volver al tamaño normal"></div>
+    <div class="ch-grip right" data-grip="mw" role="separator" aria-orientation="vertical" tabindex="0" title="Arrastrá para cambiar el ancho · doble clic para volver al tamaño normal"></div>
   </div>`;
+  applySizes();
   paintBg(); renderRail(); renderSide(); renderMain(); renderMembers(); renderMeBar();
 }
 // El fondo toma el color del servidor o de la persona con la que hablás
@@ -527,9 +615,9 @@ function serverUnread(s) { return C.chanServer && !mutedKey('srv:' + s.id) ? [..
 function renderRail() {
   const el = $('#chRail'); if (!el) return;
   const dmUnread = [...C.unread.entries()].filter(([k]) => k.startsWith('dm:') && !isMuted(k)).reduce((a, [, n]) => a + n, 0) + C.friends.filter(f => !f.accepted && f.requested_by !== C.me.id).length;
-  el.innerHTML = `<button class="ch-srv home ${C.view.type === 'home' ? 'on' : ''}" data-chhome title="Mensajes directos">${ic.home}${dmUnread ? `<i class="ch-pill">${dmUnread}</i>` : ''}</button><span class="ch-sep"></span>
+  patch(el, `<button class="ch-srv home ${C.view.type === 'home' ? 'on' : ''}" data-chhome title="Mensajes directos">${ic.home}${dmUnread ? `<i class="ch-pill">${dmUnread}</i>` : ''}</button><span class="ch-sep"></span>
     ${C.servers.map(s => `<button class="ch-srv ${C.view.type === 'server' && C.view.id === s.id ? 'on' : ''} ${serverUnread(s) ? 'unread' : ''} ${mutedKey('srv:' + s.id) ? 'muted' : ''}" draggable="true" data-chsrv="${s.id}" title="${esc(s.name)}" style="--h:${hue(s.id)}">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : `<b>${esc(initials(s.name))}</b>`}${serverVoiceKeys(s.id).concat('vs:' + s.id).some(k => voicePeople(k).length) ? `<i class="ch-srv-voice">${vIc.vol}</i>` : ''}</button>`).join('')}
-    <button class="ch-srv add" data-chnew title="Crear o unirte a un servidor">${ic.plus}</button>`;
+    <button class="ch-srv add" data-chnew title="Crear o unirte a un servidor">${ic.plus}</button>`);
 }
 function meCard() {
   const p = C.me;
@@ -539,13 +627,14 @@ const sinceTxt = t => { const m = Math.max(0, Math.round((Date.now() - t) / 6000
 // Arriba de tu tarjeta: la llamada en la que estás y el juego que tenés abierto
 function dockHTML() {
   let h = '';
-  if (V.key) {
+  if (false) { // la llamada ahora vive solo en la barra de abajo
     const people = voicePeople(V.key), alone = people.length <= 1;
     const connected = [...V.peers.values()].some(x => x.pc.connectionState === 'connected');
     const ok = !V.calling && !alone && connected;
     const state = V.calling ? 'Llamando…' : alone ? 'Esperando a alguien' : connected ? 'Voz conectada' : 'Conectando…';
+    const ping = connected && V.rtt != null ? V.rtt : null;
     const shares = people.filter(x => x.id !== C.me.id && screenOf(x.id));
-    h += `<div class="ch-vbar"><div class="ch-vbar-t"><span class="vc-sig ${ok ? 'ok' : ''}"><i></i><i></i><i></i></span><div><b class="${ok ? 'ok' : ''}">${esc(state)}</b><small data-vcopen title="Abrir la llamada">${esc(V.label)}</small></div><button class="ch-icon" data-vchang title="Desconectarse">${vIc.hang}</button></div>
+    h += `<div class="ch-vbar"><div class="ch-vbar-t"><span class="vc-sig ${ok ? 'ok' : ''}"><i></i><i></i><i></i></span><div><b class="${ok ? 'ok' : ''}">${esc(state)}</b><small data-vcopen title="Abrir la llamada">${esc(V.label)}${ping != null ? ` · <span data-vping class="${ping > 150 ? 'bad' : ''}">${ping} ms</span>` : ''}</small></div><button class="ch-icon" data-vchang title="Desconectarse">${vIc.hang}</button></div>
       ${shares.map(x => `<button class="ch-vwatch" data-vcwatch="${x.id}">${vIc.screen}<span><b>${esc(x.name)}</b> comparte</span><em>Ver</em></button>`).join('')}
       <div class="ch-vbar-a"><button class="ch-vbtn ${V.cam ? 'on' : ''}" data-vccam title="${V.cam ? 'Apagar cámara' : 'Prender cámara'}">${V.cam ? vIc.cam : vIc.camOff}</button><button class="ch-vbtn ${V.screen ? 'live' : ''}" data-vcshare title="${V.screen ? 'Dejar de compartir' : 'Compartir pantalla'}">${V.screen ? vIc.screenOff : vIc.screen}</button><button class="ch-vbtn" data-vcopen title="Ver la llamada">${vIc.grid}</button></div></div>`;
   }
@@ -556,35 +645,35 @@ function dockHTML() {
   }
   return h;
 }
-const renderChDock = () => { const d = $('#chDock'); if (d) d.innerHTML = dockHTML(); };
+const renderChDock = () => { const d = $('#chDock'); if (d) patch(d, dockHTML()); };
 setInterval(() => document.querySelectorAll('[data-gtime]').forEach(e => { e.textContent = sinceTxt(C.gameSince || Date.now()); }), 30000);
 function renderSide() {
   const el = $('#chSide'); if (!el) return;
   if (C.view.type === 'home') {
     const req = C.friends.filter(f => !f.accepted && f.requested_by !== C.me.id);
-    el.innerHTML = `<div class="ch-side-h"><label class="ch-find">${ic.search || ''}<input id="chDmFind" placeholder="Buscar conversación" autocomplete="off"></label></div>
+    patch(el, `<div class="ch-side-h"><label class="ch-find">${ic.search || ''}<input id="chDmFind" placeholder="Buscar conversación" autocomplete="off"></label></div>
       <div class="ch-side-list">
         <button class="ch-row ${!C.room ? 'on' : ''}" data-chfriends>${ic.users}<span>Amigos</span>${req.length ? `<i class="ch-pill">${req.length}</i>` : ''}</button>
         <div class="ch-label">Mensajes directos${C.v3 ? `<button class="ch-icon xs" data-chnewgroup title="Crear un grupo privado">${ic.plus}</button>` : ''}</div>
         ${C.dms.length ? C.dms.map(d => { const g = isGroup(d), p = !g && prof(d.other), k = 'dm:' + d.id, mu = isMuted(k), n = mu ? 0 : C.unread.get(k), sub = g ? `${dmUsers(d).length} miembros` : activity(p); return `<button class="ch-row dm ${roomKey() === k ? 'on' : ''} ${n ? 'unread' : ''} ${mu ? 'muted' : ''}" data-chdm="${d.id}">${dmIcon(d, 'sm')}<span><b>${esc(dmName(d))}</b>${sub ? `<small>${sub}</small>` : ''}</span>${n ? `<i class="ch-pill">${n}</i>` : mu ? `<i class="ch-mutei" title="Silenciado">${ic.bellOff}</i>` : ''}</button>`; }).join('') : '<p class="ch-empty-s">Todavía no hablaste con nadie. Sumá un amigo con su código.</p>'}
-      </div>${meCard()}`;
+      </div>${meCard()}`);
     renderMeBar();
-    const fi = $('#chDmFind'); if (fi) fi.oninput = () => { const q = fi.value.trim().toLowerCase(); el.querySelectorAll('.ch-row.dm').forEach(b => b.hidden = q && !b.textContent.toLowerCase().includes(q)); };
+    const fi = $('#chDmFind'); if (fi) fi.oninput = () => { const q = fi.value.trim().toLowerCase(); el.querySelectorAll('.ch-row.dm').forEach(b => b.hidden = q && !b.textContent.toLowerCase().includes(q)); }; if (fi && fi.value) fi.oninput();
     return;
   }
   const s = curServer(); if (!s) return;
   const mch = can(P.CHANNELS), canSet = can(P.SERVER) || can(P.ROLES) || can(P.KICK) || can(P.BAN) || mch;
-  el.innerHTML = `<div class="ch-side-h srv ${s.banner ? 'has-banner' : ''}" ${s.banner ? `style="--sb:url('${esc(s.banner)}')"` : ''}><button class="ch-srvname" data-chsrvmenu><b>${esc(s.name)}</b>${ic.dn}</button></div>
+  patch(el, `<div class="ch-side-h srv ${s.banner ? 'has-banner' : ''}" ${s.banner ? `style="--sb:url('${esc(s.banner)}')"` : ''}><button class="ch-srvname" data-chsrvmenu><b>${esc(s.name)}</b>${ic.dn}</button></div>
     <div class="ch-side-list">
       ${can(P.INVITE) ? `<button class="ch-row invite" data-chinvite>${ic.addf}<span>Invitar gente</span></button>` : ''}
       <div class="ch-label">Canales de texto${mch ? `<button class="ch-icon xs" data-chnewch title="Crear canal">${ic.plus}</button>` : ''}</div>
-      ${textChans().length ? textChans().map(c => { const k = 'ch:' + c.id, mu = isMuted(k), n = mu ? 0 : C.unread.get(k); return `<button class="ch-row ch ${roomKey() === k ? 'on' : ''} ${n ? 'unread' : ''} ${mu ? 'muted' : ''}" ${mch ? 'draggable="true"' : ''} data-chch="${c.id}">${ic.hash}<span>${esc(c.name)}</span>${c.slowmode ? `<i class="ch-slow" title="Modo lento: ${c.slowmode} s">${ic.clock}</i>` : ''}${mu ? `<i class="ch-mutei" title="Silenciado">${ic.bellOff}</i>` : ''}${mch ? `<i class="ch-del" data-chedch="${c.id}" title="Editar canal">${ic.gear}</i>` : ''}</button>`; }).join('') : '<div class="ch-skel"><i></i><i></i><i></i></div>'}
+      ${textChans().length ? textChans().map(c => { const k = 'ch:' + c.id, mu = isMuted(k), n = mu ? 0 : C.unread.get(k); return `<button class="ch-row ch ${roomKey() === k ? 'on' : ''} ${n ? 'unread' : ''} ${mu ? 'muted' : ''}" ${mch ? 'draggable="true"' : ''} data-chch="${c.id}">${chIcon(c)}<span>${esc(c.name)}</span>${c.private ? `<i class="ch-lock" title="Canal privado">${ic.lock || '🔒'}</i>` : ''}${c.nsfw ? '<i class="ch-18">+18</i>' : ''}${c.slowmode ? `<i class="ch-slow" title="Modo lento: ${c.slowmode} s">${ic.clock}</i>` : ''}${mu ? `<i class="ch-mutei" title="Silenciado">${ic.bellOff}</i>` : ''}${mch ? `<i class="ch-del" data-chedch="${c.id}" title="Editar canal">${ic.gear}</i>` : ''}</button>`; }).join('') : '<div class="ch-skel"><i></i><i></i><i></i></div>'}
       ${can(P.VOICE) ? `<div class="ch-label">Voz${mch && C.v4 ? `<button class="ch-icon xs" data-chnewch="voice" title="Crear canal de voz">${ic.plus}</button>` : ''}</div>
-      ${voiceChans().length ? voiceChans().map(c => `<button class="ch-row voice ${V.key === 'vc:' + c.id ? 'on' : ''}" data-chvoicech="${c.id}" data-chvch="${c.id}">${vIc.vol}<span>${esc(c.name)}</span>${voicePeople('vc:' + c.id).length ? `<i class="ch-vcount">${voicePeople('vc:' + c.id).length}</i>` : ''}${mch ? `<i class="ch-del" data-chedch="${c.id}" title="Editar canal">${ic.gear}</i>` : ''}</button>
+      ${voiceChans().length ? voiceChans().map(c => `<button class="ch-row voice ${V.key === 'vc:' + c.id ? 'on' : ''}" data-chvoicech="${c.id}" data-chvch="${c.id}">${chIcon(c)}<span>${esc(c.name)}</span>${c.user_limit ? `<i class="ch-vlim">${voicePeople('vc:' + c.id).length}/${c.user_limit}</i>` : ''}${voicePeople('vc:' + c.id).length ? `<i class="ch-vcount">${voicePeople('vc:' + c.id).length}</i>` : ''}${mch ? `<i class="ch-del" data-chedch="${c.id}" title="Editar canal">${ic.gear}</i>` : ''}</button>
       <div class="ch-vlist">${voicePeople('vc:' + c.id).map(p => `<button class="ch-vp" data-vuser="${p.id}" data-chuser="${p.id}">${avatar(p, 'xs')}<span>${esc(p.name)}</span>${vBadges(p.id)}</button>`).join('')}</div>`).join('')
       : `<button class="ch-row voice ${V.key === 'vs:' + s.id ? 'on' : ''}" data-chvoice="${s.id}">${vIc.vol}<span>Sala de voz</span></button>
       <div class="ch-vlist">${voicePeople('vs:' + s.id).map(p => `<button class="ch-vp" data-vuser="${p.id}" data-chuser="${p.id}">${avatar(p, 'xs')}<span>${esc(p.name)}</span>${vBadges(p.id)}</button>`).join('')}</div>`}` : ''}
-    </div>${meCard()}`;
+    </div>${meCard()}`);
   void canSet; renderMeBar();
 }
 // Voz de un servidor: la "Sala de voz" de siempre (vs:) o canales de voz con nombre (vc:, con chat4.sql)
@@ -597,7 +686,7 @@ const textChans = () => C.channels.filter(c => (c.kind || 'text') === 'text');
 const voiceChans = () => C.channels.filter(c => c.kind === 'voice');
 const roomTitle = () => {
   if (!C.room) return C.view.type === 'home' ? { icon: ic.users, name: 'Amigos', sub: '' } : { icon: ic.hash, name: '', sub: '' };
-  if (C.room.type === 'channel') { const c = C.channels.find(x => x.id === C.room.id); return { icon: ic.hash, name: c ? c.name : '', sub: c && c.topic ? c.topic : '' }; }
+  if (C.room.type === 'channel') { const c = C.channels.find(x => x.id === C.room.id); return { icon: chIcon(c), name: c ? c.name : '', sub: c && c.topic ? c.topic : '' }; }
   const d = C.dms.find(x => x.id === C.room.id);
   if (isGroup(d)) return { icon: dmIcon(d, 'xs'), name: dmName(d), sub: `${dmUsers(d).length} miembros`, group: d.id };
   const p = d && prof(d.other);
@@ -607,7 +696,7 @@ function renderHeader() {
   const h = $('#chHead'); if (!h) return; const t = roomTitle();
   const inCall = C.room && C.room.type === 'dm' && V.key === 'vd:' + C.room.id;
   const dm = curDm(), grp = isGroup(dm) ? dm : null;
-  h.innerHTML = `<div class="ch-nav"><button class="ch-icon" data-chback title="Atrás (Alt + ←)" ${C.hist.length ? '' : 'disabled'}>${ic.left}</button><button class="ch-icon" data-chfwd title="Adelante (Alt + →)" ${C.fwd.length ? '' : 'disabled'}>${ic.right}</button></div><span class="ch-head-i">${t.icon}</span><b ${t.uid ? `class="ch-head-who" data-chuser="${t.uid}"` : grp ? 'class="ch-head-who" data-chgroupname' : ''}>${esc(t.name)}</b>${t.sub ? `<span class="ch-head-sub">${emoText(esc(t.sub))}</span>` : ''}
+  patch(h, `<div class="ch-nav"><button class="ch-icon" data-chback title="Atrás (Alt + ←)" ${C.hist.length ? '' : 'disabled'}>${ic.left}</button><button class="ch-icon" data-chfwd title="Adelante (Alt + →)" ${C.fwd.length ? '' : 'disabled'}>${ic.right}</button></div><span class="ch-head-i">${t.icon}</span><b ${t.uid ? `class="ch-head-who" data-chuser="${t.uid}"` : grp ? 'class="ch-head-who" data-chgroupname' : ''}>${esc(t.name)}</b>${t.sub ? `<span class="ch-head-sub">${emoText(esc(t.sub))}</span>` : ''}
     <div class="ch-head-act">${C.room && C.room.type === 'dm' ? (inCall ? '<span class="ch-live">En llamada</span>' : `<button class="ch-icon" data-chcall="${C.room.id}" title="Llamar">${vIc.phone}</button><button class="ch-icon" data-chcall="${C.room.id}" data-cam="1" title="Videollamada">${vIc.cam}</button>`) : ''}
     ${dm && C.v3 ? `<button class="ch-icon" data-chgroupadd title="${grp ? 'Sumar amigos al grupo' : 'Armar un grupo con esta persona'}">${ic.addu}</button>` : ''}
     ${grp ? `<button class="ch-icon" data-chgroupmenu title="Opciones del grupo">${ic.dots}</button>` : ''}
@@ -615,16 +704,18 @@ function renderHeader() {
     ${C.room && C.v3 ? `<button class="ch-icon" data-chpins title="Mensajes fijados">${ic.pin}</button>` : ''}
     ${C.room ? `<button class="ch-icon" data-chsched title="Mensajes programados">${ic.clock}</button>` : ''}
     <button class="ch-icon ${localStorage.getItem('nexo-chat-nomem') ? '' : 'on'}" data-chmemtoggle title="${C.room && C.room.type === 'dm' ? 'Mostrar el perfil' : 'Mostrar la lista de miembros'}">${ic.users}</button>
-    ${C.room ? `<label class="ch-find ch-hsearch">${ic.search}<input id="chSearch" placeholder="Buscar" autocomplete="off" value="${esc(C.searchQ || '')}"></label>` : ''}</div>`;
+    ${C.room ? `<label class="ch-find ch-hsearch">${ic.search}<input id="chSearch" placeholder="Buscar" autocomplete="off" value="${esc(C.searchQ || '')}"></label>` : ''}</div>`);
 }
 function renderMain() {
   const el = $('#chMain'); if (!el) return;
   paintBg();
-  if (!C.room && C.view.type === 'home') { el.innerHTML = `<header class="ch-head" id="chHead"></header>${friendsHTML()}`; renderHeader(); return; }
+  if (!C.room && C.view.type === 'home') { el.dataset.k = ''; patch(el, `<header class="ch-head" id="chHead"></header>${friendsHTML()}`); renderHeader(); return; }
+  if (C.room && el.dataset.k === roomKey() && $('#chMsgs')) { renderHeader(); renderCallStage(); if (C.ready) renderMsgs(); return; }
+  el.dataset.k = C.room ? roomKey() : '';
   if (!C.room) { el.innerHTML = `<header class="ch-head" id="chHead"></header><div class="ch-empty">${textChans().length || !C.ready ? '<div class="ch-loading"><i></i><i></i><i></i></div>' : '<h3>Este servidor no tiene canales</h3>'}</div>`; renderHeader(); return; }
   el.innerHTML = `<header class="ch-head" id="chHead"></header>
-    <div class="ch-cstage" id="chCallStage" hidden></div>
-    <div class="ch-msgs" id="chMsgs"><div class="ch-loading"><i></i><i></i><i></i></div></div>
+    <div class="ch-cstage" id="chCallStage" hidden></div><div class="cs-grip" data-grip="csh" role="separator" aria-orientation="horizontal" tabindex="0" title="Arrastrá para agrandar o achicar la llamada"></div>
+    <div class="ch-msgs" id="chMsgs">${C.ready ? '' : '<div class="ch-mskel">' + '<div><i></i><span><b></b><em></em></span></div>'.repeat(6) + '</div>'}</div>
     <div class="ch-typing" id="chTyping"></div>
     <div class="ch-compose" id="chCompose"></div>`;
   renderHeader(); renderComposer(); renderCallStage();
@@ -720,7 +811,7 @@ function msgHTML(m, prev) {
   const role = C.view.type === 'server' ? rolesOf(a.id)[0] : null;
   return `<div class="ch-msg ${group ? 'grouped' : ''} ${mentionsMe(m.body) && !mine ? 'mentioned' : ''} ${m.pinned_at ? 'pinned' : ''}" data-mid="${m.id}">
     ${m.reply_to ? `<div class="ch-reply-ref" data-chjump="${m.reply_to}">${ic.reply}${rep ? `${avatar(ra, 'xxs')}<b ${nameColor(rep.author)}>${esc(ra ? ra.name : '')}</b><span>${esc((rep.body || (rep.file ? '📎 Archivo' : '📷 Imagen')).slice(0, 90))}</span>` : '<span>Mensaje anterior</span>'}</div>` : ''}
-    ${group ? `<span class="ch-time-s">${new Date(m.created_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>` : avatar(a, 'msg')}
+    ${group ? `<span class="ch-time-s" title="${esc(new Date(m.created_at).toLocaleString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}">${new Date(m.created_at).toLocaleTimeString('es-AR', { hour: 'numeric', minute: '2-digit', hour12: false })}</span>` : avatar(a, 'msg')}
     <div class="ch-msg-b">
       ${group ? '' : `<div class="ch-msg-h"><b class="ch-author" style="--h:${hue(a.id)}" ${nameColor(a.id)} data-chuser="${a.id}">${esc(a.name)}</b>${role ? `<span class="ch-rtag" style="--rc:${esc(role.color || '#888')}">${esc(role.name)}</span>` : ''}${a.game ? `<span class="ch-game">${ic.pad}${esc(a.game)}</span>` : ''}<time>${timeOf(m.created_at)}</time>${m.pinned_at ? `<i class="ch-pinned" title="Mensaje fijado">${ic.pin}</i>` : ''}</div>`}
       ${m.fwd ? `<div class="ch-fwd">${ic.fwd}<span>Reenviado${m.fwd.name ? ` · de <b>${esc(m.fwd.name)}</b>` : ''}</span></div>` : ''}
@@ -737,8 +828,6 @@ function msgHTML(m, prev) {
 function renderMsgs(toBottom) {
   const list = $('#chMsgs'); if (!list || !C.room) return;
   const near = list.scrollHeight - list.scrollTop - list.clientHeight < 160;
-  const playing = list.querySelector('.ch-voice.playing'); // no cortar un audio que suena
-  if (playing && !toBottom) return;
   const t = roomTitle();
   let html = C.noMore ? `<div class="ch-start"><span class="ch-start-i">${t.icon}</span><h2>${C.room.type === 'channel' ? 'Bienvenido a #' + esc(t.name) : esc(t.name)}</h2><p>${C.room.type === 'channel' ? 'Este es el principio del canal.' : 'Este es el principio de tu conversación con ' + esc(t.name) + '.'}</p></div>` : '';
   let lastDay = '', newDone = false;
@@ -749,7 +838,10 @@ function renderMsgs(toBottom) {
     html += msgHTML(m, i && newDone !== i + 1 && new Date(C.msgs[i - 1].created_at).toDateString() === day ? C.msgs[i - 1] : null);
   });
   if (!C.msgs.length && !C.noMore) html = '';
-  list.innerHTML = html;
+  const had = list.dataset.k === roomKey(); list.dataset.k = roomKey();
+  const added = had ? patch(list, html) : (list.innerHTML = html, []);
+  added.forEach(n => { if (n.classList && n.classList.contains('ch-msg') && +n.dataset.mid > (C.lastShown || 0)) n.classList.add('in'); });
+  C.lastShown = C.msgs.length ? C.msgs[C.msgs.length - 1].id : 0;
   if (toBottom || near) list.scrollTop = list.scrollHeight;
   list.querySelectorAll('img.ch-img, video.ch-video').forEach(im => im.addEventListener(im.tagName === 'VIDEO' ? 'loadedmetadata' : 'load', () => { if (toBottom || near) list.scrollTop = list.scrollHeight; }, { once: true }));
 }
@@ -764,10 +856,11 @@ function saveDraft() { const b = $('#chInput'); if (b && C.room) C.drafts[roomKe
 function renderComposer() {
   const el = $('#chCompose'); if (!el || !C.room) return;
   const t = roomTitle();
-  const canSend = C.room.type === 'dm' || can(P.SEND);
+  const chn = C.room.type === 'channel' && C.channels.find(c => c.id === C.room.id), ro = chn && !chanSend(chn);
+  const canSend = (C.room.type === 'dm' || can(P.SEND)) && !ro;
   el.innerHTML = `<div id="chBars"></div><div id="chTray" class="ch-tray"></div>
     <div class="ch-box ${canSend ? '' : 'locked'}"><button class="ch-icon ch-plus" data-chplus title="Subir, encuestas y más" ${canSend ? '' : 'disabled'}>${ic.plus}</button>
-      <textarea id="chInput" rows="1" maxlength="2000" ${canSend ? '' : 'disabled'} placeholder="${canSend ? (C.room.type === 'channel' ? 'Mensaje en #' + esc(t.name) : 'Mensaje para @' + esc(t.name)) : 'No tenés permiso para escribir en este canal'}"></textarea>
+      <textarea id="chInput" rows="1" maxlength="2000" ${canSend ? '' : 'disabled'} placeholder="${canSend ? (C.room.type === 'channel' ? 'Mensaje en #' + esc(t.name) : 'Mensaje para @' + esc(t.name)) : (ro ? 'Solo algunos rangos pueden escribir en este canal' : 'No tenés permiso para escribir en este canal')}"></textarea>
       <button class="ch-icon" data-chgif title="GIFs" ${canSend ? '' : 'disabled'}>${ic.gif}</button><button class="ch-icon" data-chemoji title="Emojis">${ic.smile}</button>
       <button class="ch-icon ch-rec" data-chrec title="Mandar un audio" ${canSend ? '' : 'disabled'}>${ic.mic}</button><button class="ch-send" data-chsend title="Mandar (Enter)">${ic.send}</button></div>
     <input type="file" id="chFile" multiple hidden>`;
@@ -834,14 +927,14 @@ function renderMembers() {
     groups += left.size ? `<div class="ch-label">En línea · ${left.size}</div>${[...left].map(row).join('')}` : '';
   } else if (g) { groups = `<div class="ch-label">Miembros · ${ids.length}</div>${[...on, ...off].map(row).join('')}`; off.length = 0; }
   else groups = `<div class="ch-label">En línea · ${on.length}</div>${on.map(row).join('')}`;
-  el.innerHTML = `${playing.length ? `<div class="ch-now"><div class="ch-label">Jugando ahora</div>${playing.slice(0, 3).map(p => `<div class="ch-now-c">${avatar(p, 'sm')}<div><b>${esc(p.name)}</b><span>${esc(p.game)}</span></div></div>`).join('')}</div>` : ''}
-    ${groups}${off.length ? `<div class="ch-label">Desconectados · ${off.length}</div>${off.map(row).join('')}` : ''}`;
+  patch(el, `${playing.length ? `<div class="ch-now"><div class="ch-label">Jugando ahora</div>${playing.slice(0, 3).map(p => `<div class="ch-now-c">${avatar(p, 'sm')}<div><b>${esc(p.name)}</b><span>${esc(p.game)}</span></div></div>`).join('')}</div>` : ''}
+    ${groups}${off.length ? `<div class="ch-label">Desconectados · ${off.length}</div>${off.map(row).join('')}` : ''}`);
 }
 // En un privado, a la derecha va el perfil de la otra persona
 function renderDmSide(el, p) {
   if (!p) { el.innerHTML = ''; return; }
-  el.innerHTML = `<div class="ch-dmside">${profileCardHTML(p, true)}</div>`;
-  loadMutuals(p.id).then(() => { const x = el.querySelector('.ch-dmside'); if (x && C.room && C.room.type === 'dm') x.innerHTML = profileCardHTML(p, true); });
+  patch(el, `<div class="ch-dmside">${profileCardHTML(p, true)}</div>`);
+  loadMutuals(p.id).then(() => { const x = el.querySelector('.ch-dmside'); if (x && C.room && C.room.type === 'dm') patch(x, profileCardHTML(p, true)); });
 }
 
 /* ---------- Mandar ---------- */
@@ -1613,17 +1706,67 @@ async function setBans(b, s) {
   b.innerHTML = `<h2>Baneos · ${(data || []).length}</h2><p class="ss-p">La gente baneada no puede volver a entrar, ni con invitación.</p>
     <div class="ss-mems">${(data || []).map(x => { const p = prof(x.user_id); return `<div class="ss-mem">${avatar(p, 'sm')}<div class="ss-mem-n"><b>${esc(p ? p.name : 'Alguien')}</b><small>${x.reason ? esc(x.reason) : 'Sin motivo'}</small></div><div></div><div class="ss-mem-a"><button class="btn btn-plain sm" data-ssunban="${x.user_id}">Desbanear</button></div></div>`; }).join('') || '<p class="ch-empty-s">No hay nadie baneado.</p>'}</div>`;
 }
+const CH_ICONS = ['💬', '📢', '🎮', '🎧', '🎵', '📷', '🎬', '📌', '🛠️', '😂', '🔥', '⭐', '🏆', '📚', '🍕', '💡', '🤖', '👾', '⚽', '🗺️'];
+const myRoleIds = sid => C.mroles.filter(r => r.user_id === C.me.id && (!sid || r.server_id === sid)).map(r => r.role_id);
+const chanSend = c => !c || !c.readonly || can(P.CHANNELS) || (c.send_roles || []).some(r => myRoleIds().includes(r));
+const chIcon = c => c && c.icon ? `<i class="ch-cicon">${esc(c.icon)}</i>` : (c && c.kind === 'voice' ? vIc.vol : ic.hash);
 function channelDialog(id) {
   const c = C.channels.find(x => x.id === id); if (!c) return;
-  dialog('Editar canal', `<label class="ch-field"><span>Nombre</span><input name="n" maxlength="32" value="${esc(c.name)}" autocomplete="off"></label>
-    <label class="ch-field"><span>Tema (se ve arriba del chat)</span><input name="t" maxlength="120" value="${esc(c.topic || '')}" placeholder="De qué se habla acá" autocomplete="off"></label>
-    <label class="ch-field"><span>Modo lento</span><select name="s">${[[0, 'Apagado'], [5, '5 segundos'], [10, '10 segundos'], [30, '30 segundos'], [60, '1 minuto'], [300, '5 minutos'], [900, '15 minutos']].map(([v, n]) => `<option value="${v}" ${Number(c.slowmode || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    ${C.channels.length > 1 ? `<button type="button" class="btn btn-plain danger sm" data-chdelch="${c.id}">${ic.trash}Borrar canal</button>` : ''}`, 'Guardar', async f => {
-    const n = f.n.value.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9áéíóúñ_-]/g, ''); if (!n) return false;
-    const { error } = await sb.from('channels').update({ name: n, topic: f.t.value.trim() || null, slowmode: Number(f.s.value) }).eq('id', c.id);
-    if (error) { oops(sqlErr(error) ? 'Falta correr chat2.sql en Supabase' : 'No se pudo guardar', error); return false; }
-    await loadServer(C.view.id); renderSide(); renderHeader(); if ($('#chSet')) renderSet();
+  const voice = c.kind === 'voice', v5 = 'private' in c, roles = C.roles.filter(r => r.name !== '@everyone');
+  const roleList = (name, sel) => roles.length ? `<div class="cs-roles">${roles.map(r => `<label class="cs-role"><input type="checkbox" name="${name}" value="${r.id}" ${(sel || []).includes(r.id) ? 'checked' : ''}><i style="--rc:${esc(r.color || '#99a')}"></i><span>${esc(r.name)}</span></label>`).join('')}</div>` : `<p class="cs-none">Este servidor todavía no tiene rangos. Crealos en Ajustes del servidor → Rangos.</p>`;
+  const need = v5 ? '' : `<p class="cs-need">${ic.info}<span>Para privado, solo lectura, ícono, +18, límite y calidad hay que correr <b>chat5.sql</b> en Supabase.</span></p>`;
+  const lims = [0, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 50, 99];
+  dialog(voice ? 'Ajustes del canal de voz' : 'Ajustes del canal', `
+    <div class="cs-tabs" role="tablist"><button type="button" class="on" data-cstab="gen">General</button><button type="button" data-cstab="perm">Permisos</button></div>
+    ${need}
+    <div class="cs-pane" data-cspane="gen">
+      <div class="cs-namerow"><button type="button" class="cs-iconbtn" data-csicon title="Elegir ícono">${c.icon ? esc(c.icon) : (voice ? vIc.vol : ic.hash)}</button><input type="hidden" name="icon" value="${esc(c.icon || '')}">
+        <label class="ch-field"><span>Nombre</span><input name="n" maxlength="32" value="${esc(c.name)}" autocomplete="off"></label></div>
+      <div class="cs-icons" hidden>${['', ...CH_ICONS].map(e => `<button type="button" data-cspick="${e}" class="${(c.icon || '') === e ? 'on' : ''}">${e || (voice ? vIc.vol : ic.hash)}</button>`).join('')}</div>
+      ${voice ? `
+      <label class="ch-field"><span>Límite de personas</span><select name="lim">${lims.map(n => `<option value="${n}" ${Number(c.user_limit || 0) === n ? 'selected' : ''}>${n ? n + ' personas' : 'Sin límite'}</option>`).join('')}</select></label>
+      <label class="ch-field"><span>Calidad de audio</span><span class="cs-range"><input type="range" name="br" min="16" max="128" step="8" value="${c.bitrate || 64}"><output>${c.bitrate || 64} kbps</output></span>
+        <small class="vs-hint">Más alto suena mejor pero usa más internet. 64 kbps alcanza para hablar; 96 o más para música.</small></label>` : `
+      <label class="ch-field"><span>Tema</span><textarea name="t" maxlength="300" rows="2" placeholder="De qué se habla acá (se ve arriba del chat)">${esc(c.topic || '')}</textarea></label>
+      <label class="ch-field"><span>Modo lento</span><select name="s">${[[0, 'Apagado'], [5, '5 segundos'], [10, '10 segundos'], [30, '30 segundos'], [60, '1 minuto'], [300, '5 minutos'], [900, '15 minutos'], [3600, '1 hora']].map(([v, n]) => `<option value="${v}" ${Number(c.slowmode || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <small class="vs-hint">Cada uno tiene que esperar ese tiempo entre mensajes. Los que manejan canales no.</small></label>
+      <label class="ss-perm slim"><div><b>Canal +18</b><small>Antes de entrar se pide confirmar la edad</small></div><input type="checkbox" class="sw" name="nsfw" ${c.nsfw ? 'checked' : ''}></label>`}
+      ${C.channels.length > 1 ? `<div class="cs-danger"><div><b>Borrar canal</b><small>${voice ? 'Se borra el canal de voz.' : 'Se borran todos sus mensajes. No se puede deshacer.'}</small></div><button type="button" class="btn btn-plain danger sm" data-chdelch="${c.id}">${ic.trash}Borrar</button></div>` : ''}
+    </div>
+    <div class="cs-pane" data-cspane="perm" hidden>
+      <label class="ss-perm slim"><div><b>Canal privado</b><small>Solo lo ven los rangos que elijas (y quienes manejan canales)</small></div><input type="checkbox" class="sw" name="priv" ${c.private ? 'checked' : ''}></label>
+      <div class="cs-sub" data-cssub="priv" ${c.private ? '' : 'hidden'}><span class="cs-lbl">Quién lo ve</span>${roleList('vr', c.view_roles)}</div>
+      ${voice ? '' : `<label class="ss-perm slim"><div><b>Solo lectura</b><small>Todos lo leen, pero solo algunos rangos pueden escribir. Sirve para anuncios y reglas</small></div><input type="checkbox" class="sw" name="ro" ${c.readonly ? 'checked' : ''}></label>
+      <div class="cs-sub" data-cssub="ro" ${c.readonly ? '' : 'hidden'}><span class="cs-lbl">Quién puede escribir</span>${roleList('sr', c.send_roles)}</div>`}
+    </div>`, 'Guardar', async f => {
+    const n = voice ? f.n.value.trim().slice(0, 32) : f.n.value.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9áéíóúñü_-]/g, '');
+    if (!n) { say('Ponele un nombre', I.info); return false; }
+    const row = { name: n };
+    if (!voice) { row.topic = f.t.value.trim() || null; row.slowmode = Number(f.s.value); }
+    if (v5) {
+      Object.assign(row, { icon: f.icon.value || null, private: f.priv.checked, view_roles: [...f.querySelectorAll('input[name=vr]:checked')].map(i => i.value) });
+      if (voice) Object.assign(row, { user_limit: Number(f.lim.value), bitrate: Number(f.br.value) });
+      else Object.assign(row, { nsfw: f.nsfw.checked, readonly: f.ro.checked, send_roles: [...f.querySelectorAll('input[name=sr]:checked')].map(i => i.value) });
+      if (row.private && !row.view_roles.length && !confirm('Elegiste canal privado sin rangos: solo lo van a ver los que manejan canales. ¿Seguir?')) return false;
+    }
+    const { error } = await sb.from('channels').update(row).eq('id', c.id);
+    if (error) { oops(sqlErr(error) ? 'Falta correr chat5.sql en Supabase' : 'No se pudo guardar', error); return false; }
+    await loadServer(C.view.id); renderSide(); renderHeader(); renderComposer(); if ($('#chSet')) renderSet();
+    say('Canal guardado');
+  }, 'wide chset');
+  const f = $('#chDlg form');
+  f.addEventListener('click', e => {
+    const t = e.target.closest('[data-cstab]');
+    if (t) { f.querySelectorAll('[data-cstab]').forEach(b => b.classList.toggle('on', b === t)); f.querySelectorAll('[data-cspane]').forEach(p => p.hidden = p.dataset.cspane !== t.dataset.cstab); return; }
+    if (e.target.closest('[data-csicon]')) { const g = f.querySelector('.cs-icons'); g.hidden = !g.hidden; return; }
+    const pk = e.target.closest('[data-cspick]');
+    if (pk) { f.icon.value = pk.dataset.cspick; f.querySelector('[data-csicon]').innerHTML = pk.dataset.cspick ? esc(pk.dataset.cspick) : (voice ? vIc.vol : ic.hash); f.querySelectorAll('[data-cspick]').forEach(b => b.classList.toggle('on', b === pk)); f.querySelector('.cs-icons').hidden = true; }
   });
+  f.addEventListener('change', e => {
+    if (e.target.name === 'priv' || e.target.name === 'ro') { const sub = f.querySelector(`[data-cssub="${e.target.name}"]`); if (sub) sub.hidden = !e.target.checked; }
+  });
+  const br = f.querySelector('input[name=br]'); if (br) br.oninput = () => { br.nextElementSibling.textContent = br.value + ' kbps'; };
+  if (!v5) f.querySelectorAll('[name=icon],[name=nsfw],[name=priv],[name=ro],[name=lim],[name=br],[data-csicon]').forEach(i => i.disabled = true);
 }
 // Menú del nombre del servidor (como en Discord)
 function serverMenu(at) {
@@ -1794,9 +1937,13 @@ async function joinVoice(key, label, withCam) {
   if (V.key) await leaveVoice();
   const sid = srvOfVoice(key);
   if (sid && !can(P.VOICE, sid)) return say('No tenés permiso para entrar a la voz de este servidor', I.info);
+  const vch = key.startsWith('vc:') && C.channels.find(c => c.id === key.slice(3));
+  if (vch && vch.user_limit && voicePeople(key).filter(x => x.id !== C.me.id).length >= vch.user_limit && !can(P.CHANNELS, sid)) return say(`El canal está lleno (${vch.user_limit} personas)`, I.info);
+  V.bitrate = vch && vch.bitrate ? vch.bitrate : 64;
   const ch = voiceChan(key);
+  V.diag = { t0: performance.now(), steps: [], key }; diag('Empezó');
   let stream;
-  try { [stream] = await Promise.all([openMic(), ch._ready]); }
+  try { [stream] = await Promise.all([openMic().then(s => (diag('Micrófono listo'), s)), ch._ready.then(() => diag('Sala lista'))]); }
   catch { return say('No pude usar el micrófono. Fijate que esté conectado y que Windows deje usarlo', I.info); }
   V.key = key; V.label = label; V.stream = stream;
   V.stream.getAudioTracks().forEach(t => t.enabled = !V.muted);
@@ -1804,6 +1951,7 @@ async function joinVoice(key, label, withCam) {
   ch.send({ type: 'broadcast', event: 'hello', payload: { id: C.me.id } });
   await ch.track(myMeta());
   syncPeers(Object.keys(ch.presenceState()));
+  diag('Entraste');
   blip(true); renderVoiceDock(); renderSoft(); trackMe(); syncPtt(); if (C.room && C.room.type === 'dm') renderMsgs();
   if (key.startsWith('vd:') && C.v3) sb.rpc('call_start', { p_dm: key.slice(3) }).then(r => { if (r.error) console.warn('call_start', r.error.message); });
   if (withCam) toggleCam();
@@ -1831,8 +1979,38 @@ function syncPeers(ids) {
   if (V.calling && V.calling.others.some(id => ids.includes(id))) { clearTimeout(V.calling.t); V.calling = null; stopTone(); }
 }
 // Negociación "educada": los dos pueden renegociar (al prender cámara o compartir pantalla) sin pisarse
+// Cuánto tarda cada paso de la llamada (se ve en Ajustes de voz, para encontrar demoras)
+function diag(step) { const d = V.diag; if (!d || d.steps.some(x => x[0] === step)) return; d.steps.push([step, Math.round(performance.now() - d.t0)]); }
+function saveDiag(extra) { const d = V.diag; if (!d) return; Object.assign(d, extra || {}); try { localStorage.setItem('nexo-call-diag', JSON.stringify({ at: Date.now(), steps: d.steps, type: d.type || null, rtt: d.rtt || null })); } catch {} }
+const CAND = { host: 'misma red', srflx: 'directa por internet', prflx: 'directa por internet', relay: 'por un relé' };
+async function pairInfo(pc) {
+  try {
+    const st = await pc.getStats(); let pair = null; const by = {};
+    st.forEach(r => { by[r.id] = r; if (r.type === 'transport' && r.selectedCandidatePairId) pair = r.selectedCandidatePairId; });
+    if (!pair) st.forEach(r => { if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) pair = r.id; });
+    const p = by[pair]; if (!p) return null;
+    const lc = by[p.localCandidateId], rc = by[p.remoteCandidateId];
+    return { rtt: p.currentRoundTripTime != null ? Math.round(p.currentRoundTripTime * 1000) : null, type: (lc && lc.candidateType === 'relay') || (rc && rc.candidateType === 'relay') ? 'relay' : (lc && lc.candidateType) || null };
+  } catch { return null; }
+}
+// Ping de la llamada (como en Discord), cada 3 segundos
+setInterval(async () => {
+  if (!V.key) return; const ps = [...V.peers.values()].filter(p => p.pc.connectionState === 'connected'); if (!ps.length) { if (V.rtt != null) { V.rtt = null; renderChDock(); } return; }
+  const infos = (await Promise.all(ps.map(p => pairInfo(p.pc)))).filter(x => x && x.rtt != null);
+  const rtt = infos.length ? Math.max(...infos.map(x => x.rtt)) : null;
+  if (rtt !== V.rtt) { const had = V.rtt != null; V.rtt = rtt; const els = document.querySelectorAll('[data-vping]'); if (had && rtt != null && els.length) els.forEach(e => { e.textContent = rtt + ' ms'; e.classList.toggle('bad', rtt > 150); }); else renderVoiceDock(); }
+}, 3000);
+function callDiagHTML() {
+  let d; try { d = JSON.parse(localStorage.getItem('nexo-call-diag') || 'null'); } catch {}
+  if (!d || !d.steps || !d.steps.length) return '';
+  const last = d.steps[d.steps.length - 1], found = d.steps.find(x => x[0] === 'Otra persona encontrada'), conn = d.steps.find(x => x[0] === 'Voz conectada');
+  const took = found && conn ? conn[1] - found[1] : null;
+  return `<div class="ch-field"><span>Última llamada</span><div class="vs-diag">${d.steps.map(([n, ms]) => `<div><i></i><b>${esc(n)}</b><em>${(ms / 1000).toFixed(1)} s</em></div>`).join('')}</div>
+    <small class="vs-hint">${took != null ? `Conectar la voz tardó ${(took / 1000).toFixed(1)} s${d.type ? ', conexión ' + (CAND[d.type] || d.type) : ''}${d.rtt != null ? ', ping ' + d.rtt + ' ms' : ''}.` : last[0] === 'Voz conectada' ? '' : 'No llegó a conectar la voz.'} Así se ve en qué paso se demora.</small></div>`;
+}
 function makePeer(id) {
   if (!V.stream) return null;
+  diag('Otra persona encontrada');
   const pc = new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 2, bundlePolicy: 'max-bundle' });
   const peer = { pc, audio: new Audio(), queue: [], making: false, ignore: false, polite: C.me.id > id, screenSender: null, camSender: null, born: Date.now() };
   peer.audio.autoplay = true; peer.audio.muted = V.deaf; peer.audio.volume = Math.min(1, (VP.vols[id] == null ? 100 : VP.vols[id]) / 100);
@@ -1852,14 +2030,23 @@ function makePeer(id) {
     e.track.onended = gone; e.track.onmute = gone; e.track.onunmute = () => { const m = V.videos.get(id) || new Map(); m.set(s.id, s); V.videos.set(id, m); renderVoiceDock(); renderCallView(); };
     renderVoiceDock(); renderCallView();
   };
+  pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'checking') diag('Probando caminos'); };
   pc.onnegotiationneeded = async () => {
     try { peer.making = true; await pc.setLocalDescription(); sig(id, { sdp: pc.localDescription.toJSON() }); } catch {} finally { peer.making = false; }
   };
   // Vigilante: si no conecta enseguida o se corta, reintenta solo (sin esperar los ~30 s que tarda en "fallar")
-  const kick = () => { if (V.peers.get(id) !== peer || pc.connectionState === 'connected' || pc.signalingState === 'closed') return; peer.tries = (peer.tries || 0) + 1; if (peer.tries > 3) return; try { pc.restartIce(); } catch {} peer.wd = setTimeout(kick, 6000); };
-  peer.wd = setTimeout(kick, 6000);
+  const kick = () => {
+    if (V.peers.get(id) !== peer || pc.connectionState === 'connected' || pc.signalingState === 'closed') return;
+    // Si se está armando (probando caminos), se le da tiempo: reiniciar ahí lo hace más lento
+    const stuck = !pc.remoteDescription || ['disconnected', 'failed'].includes(pc.iceConnectionState) || Date.now() - peer.born > 15000;
+    if (!stuck) { peer.wd = setTimeout(kick, 2000); return; }
+    peer.tries = (peer.tries || 0) + 1; if (peer.tries > 3) return;
+    diag('Reintento ' + peer.tries); try { pc.restartIce(); } catch {} peer.born = Date.now(); peer.wd = setTimeout(kick, 6000);
+  };
+  peer.wd = setTimeout(kick, 5000);
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'connected') { clearTimeout(peer.wd); peer.tries = 0; }
+    if (pc.connectionState === 'connected') { pc.getSenders().filter(x => x.track && x.track.kind === 'audio').forEach(x => { try { const pr = x.getParameters(); if (!pr.encodings || !pr.encodings.length) pr.encodings = [{}]; pr.encodings[0].maxBitrate = (V.bitrate || 64) * 1000; x.setParameters(pr).catch(() => {}); } catch {} }); clearTimeout(peer.wd); peer.tries = 0; diag('Voz conectada'); pairInfo(pc).then(i => { if (i) { V.rtt = i.rtt; saveDiag({ type: i.type, rtt: i.rtt }); renderChDock(); } else saveDiag(); }); }
+    if (pc.iceConnectionState === 'checking') diag('Probando caminos');
     if (pc.connectionState === 'disconnected') { clearTimeout(peer.wd); peer.wd = setTimeout(kick, 2500); }
     if (pc.connectionState === 'failed') { closePeer(id); if (C.me.id < id) setTimeout(() => V.key && (V.list.get(V.key) || []).includes(id) && !V.peers.has(id) && makePeer(id), 1200); }
     renderVoiceDock();
@@ -2125,21 +2312,22 @@ const vBadges = (id, noLive) => { const m = id === C.me.id && V.key ? myMeta() :
 function renderVoiceDock() {
   renderChDock(); renderCallStage();
   let el = $('#vcDock');
-  if (!V.key) { if (el) el.remove(); document.body.classList.remove('in-call'); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'vcDock'; el.className = 'vc-dock'; document.body.append(el); }
+  if (!V.key) { if (el) el.remove(); document.body.classList.remove('in-call'); if (window.syncTray) syncTray(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'vcDock'; el.className = 'vc-dock'; (window.nxTray ? nxTray() : document.body).prepend(el); }
   document.body.classList.add('in-call');
   const people = voicePeople(V.key), alone = people.length <= 1;
   const connected = [...V.peers.values()].some(p => p.pc.connectionState === 'connected');
   const state = V.calling ? 'Llamando…' : alone ? 'Esperando a que entre alguien' : connected ? 'Voz conectada' : 'Conectando…';
   const shares = people.filter(p => p.id !== C.me.id && screenOf(p.id));
   const cams = people.filter(p => p.id !== C.me.id && camOf(p.id));
-  el.innerHTML = `<div class="vc-top"><span class="vc-sig ${state === 'Voz conectada' ? 'ok' : ''}"><i></i><i></i><i></i></span><div><b>${esc(state)}</b><small>${esc(V.label)}</small></div><button class="ch-icon" data-vcopen title="Abrir llamada">${vIc.grid}</button><button class="ch-icon" data-vchang title="Colgar">${vIc.hang}</button></div>
+  const ok = state === 'Voz conectada', ping = ok && V.rtt != null ? V.rtt : null;
+  patch(el, `<div class="vc-top ${ok ? 'ok' : alone || V.calling ? 'wait' : 'conn'}"><span class="vc-sig ${ok ? 'ok' : ''}"><i></i><i></i><i></i></span><div><b>${esc(state)}</b><small><span>${esc(V.label)}</span>${ping != null ? `<em data-vping class="${ping > 150 ? 'bad' : ''}">${ping} ms</em>` : ''}</small></div><button class="ch-icon vc-open" data-vcopen title="Abrir llamada">${vIc.grid}</button><button class="ch-icon vc-hang" data-vchang title="Colgar">${vIc.hang}</button></div>
     <div class="vc-ppl">${people.map(p => `<span class="vc-p" data-vuser="${p.id}" title="${esc(p.name)}">${avatar(p, 'sm')}${vBadges(p.id)}</span>`).join('')}</div>
     ${shares.map(p => `<button class="vc-watch" data-vcwatch="${p.id}">${vIc.screen}<span><b>${esc(p.name)}</b> comparte su pantalla</span><em>Ver</em></button>`).join('')}
     ${cams.length && !V.view ? `<button class="vc-watch" data-vcopen>${vIc.cam}<span><b>${esc(cams.map(p => p.name).slice(0, 2).join(', '))}</b> ${cams.length > 1 ? 'tienen' : 'tiene'} la cámara prendida</span><em>Ver</em></button>` : ''}
     ${V.screen ? `<button class="vc-watch mine" data-vcwatch="${C.me.id}">${vIc.screen}<span>Estás compartiendo tu pantalla</span><em>Ver</em></button>` : ''}
-    <div class="vc-ctl">${ctlButtons()}</div>`;
-  renderCallView();
+    <div class="vc-ctl">${ctlButtons()}</div>`);
+  renderCallView(); if (window.syncTray) syncTray();
 }
 function renderMeBar() {
   document.querySelectorAll('.ch-me [data-vcmute]').forEach(b => { b.classList.toggle('muted', V.muted); b.innerHTML = V.muted ? vIc.micOff : vIc.mic; b.title = V.muted ? 'Activar micrófono' : 'Silenciar micrófono'; });
@@ -2164,6 +2352,7 @@ async function voiceSettings() {
     <div class="ch-field vs-sens" ${VP.mode === 'ptt' ? 'hidden' : ''}><span>Nivel del micrófono</span>
       <div class="vs-meter auto nolimit"><div class="vs-lvl" id="vsLvl"></div></div>
       <small class="vs-hint">La barra se mueve cuando hablás. Se manda todo lo que capta tu micrófono, sin límite ni cortes. El ruido de fondo lo sacan las opciones de abajo.</small></div>
+    ${callDiagHTML()}
     <div class="vs-test"><button type="button" class="btn btn-plain sm" data-vstest>${vIc.mic}Probar micrófono</button><small>Te escuchás a vos mismo para ver cómo sonás.</small></div>
     <div class="ch-field"><span>Procesamiento de voz</span>
       <label class="ss-perm slim"><div><b>Supresión de ruido fuerte <i class="vs-new">IA</i></b><small>Una red neuronal saca el teclado, el mouse, ventiladores y voces de fondo. Usa un poco más de procesador</small></div><input type="checkbox" class="sw" name="rnn" ${VP.rnn ? 'checked' : ''}></label>
@@ -2550,7 +2739,7 @@ document.addEventListener('dragover', e => { if (!C.room || st.tab !== 'chat' ||
 document.addEventListener('dragleave', e => { if (e.relatedTarget) return; const m = $('#chMain'); if (m) m.classList.remove('drop'); });
 document.addEventListener('drop', e => { const m = $('#chMain'); if (m) m.classList.remove('drop'); if (!C.room || st.tab !== 'chat' || !e.dataTransfer.files.length) return; e.preventDefault(); addAttach([...e.dataTransfer.files]); });
 
-window.__chat = { C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
+window.__chat = { channelDialog, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
 window.addEventListener('beforeunload', () => { if (V.key) leaveVoice(true); });
 
 /* ---------- La pestaña ---------- */
@@ -2559,7 +2748,7 @@ setTab = function (tab) {
   _setTab116(tab);
   const v = $('#chatView'); if (!v) return;
   v.hidden = tab !== 'chat';
-  document.body.classList.toggle('in-chat', tab === 'chat');
+  document.body.classList.toggle('in-chat', tab === 'chat'); if (window.syncTray) syncTray();
   document.querySelector('#chatBtn').classList.toggle('on', tab === 'chat');
   if (tab === 'chat') {
     start().then(() => { if (C.me) markRead(); const b = $('#chInput'); if (b) b.focus(); });

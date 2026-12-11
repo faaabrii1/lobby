@@ -785,6 +785,7 @@ document.fonts && document.fonts.ready.then(() => moveTabInk());
 function setTab(tab) {
   if (st.detailId) closeDetail();
   st.tab = tab;
+  document.body.classList.toggle('off-chat', tab !== 'chat'); requestAnimationFrame(syncTray); // lo abierto del chat (ajustes, llamada) se esconde fuera del chat y vuelve al regresar
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   moveTabInk();
   for (const [k, v] of Object.entries({ lib: 'libView', owned: 'ownedView', store: 'storeView', activity: 'activityView', pc: 'pcView' })) {
@@ -4005,7 +4006,15 @@ padPress = function (btn) {
 PAD_ATTRS.push('data-rgo', 'data-ropt', 'data-rplanet', 'data-rjump');
 
 /* ================= Nexo 1.15: descargas e instalaciones en vivo ================= */
-const dl = { list: [], hist: {}, min: false, peak: {}, seen: new Set(), sig: '' };
+// Barra de abajo: la llamada y las descargas van juntas en una sola línea que no tapa nada
+function nxTray() { let t = document.getElementById('nxTray'); if (!t) { t = document.createElement('div'); t.id = 'nxTray'; document.body.append(t); } return t; }
+function syncTray() {
+  const t = document.getElementById('nxTray'); if (!t) return;
+  const vis = [...t.children].some(c => !c.classList.contains('out') && getComputedStyle(c).display !== 'none');
+  document.body.classList.toggle('has-tray', vis);
+}
+window.nxTray = nxTray; window.syncTray = syncTray;
+const dl = { list: [], hist: {}, min: true, peak: {}, seen: new Set(), sig: '' };
 const fmtBytes = b => b >= 1e9 ? (b / 1e9).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' GB' : b >= 1e6 ? Math.round(b / 1e6).toLocaleString('es-AR') + ' MB' : Math.round(b / 1e3) + ' KB';
 const fmtSpeed = b => b >= 1e6 ? (b / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' MB/s' : Math.round(b / 1e3) + ' KB/s';
 const fmtEta = s => s == null ? '' : s < 60 ? 'menos de 1 min' : s < 3600 ? `faltan ${Math.round(s / 60)} min` : `faltan ${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`;
@@ -4064,16 +4073,16 @@ function renderDownloads() {
     b.classList.toggle('unknown', !it.total); b.querySelector('i').style.width = (it.total ? dlShown(it) / it.total * 100 : 100) + '%';
     b.querySelector('span').textContent = it.total ? `${Math.floor(dlShown(it) / it.total * 100)}%` : '';
   }
-  if (!list.length) { if (dock) { dock.classList.add('out'); setTimeout(() => dock.remove(), 300); } document.body.classList.remove('has-dl'); return; }
-  if (!dock) { dock = document.createElement('div'); dock.id = 'dlDock'; dock.className = 'dl-dock'; document.body.append(dock); }
-  document.body.classList.add('has-dl');
+  if (!list.length) { if (dock) { dock.classList.add('out'); setTimeout(() => { dock.remove(); syncTray(); }, 300); } document.body.classList.remove('has-dl'); syncTray(); return; }
+  if (!dock) { dock = document.createElement('div'); dock.id = 'dlDock'; dock.className = 'dl-dock'; nxTray().append(dock); }
+  document.body.classList.add('has-dl'); syncTray();
   const known = list.filter(x => x.total), tot = known.reduce((a, x) => a + x.total, 0), done = known.reduce((a, x) => a + dlShown(x), 0);
   const speed = list.reduce((a, x) => a + (x.speed || 0), 0), p = tot ? done / tot : 0;
   dock.classList.toggle('min', dl.min);
   const sig = list.map(x => x.key + x.state + (x.total ? 1 : 0) + (x.speed ? 1 : 0) + (x.eta != null ? 1 : 0)).join('|') + dl.min;
   if (sig === dl.sig && dock.firstElementChild) {
     const r = dock.querySelector('.dl-ring .fg'), C = 2 * Math.PI * 17; r.style.strokeDashoffset = (C * (1 - p)).toFixed(1);
-    dock.querySelector('.dl-ring-t').textContent = tot ? Math.floor(p * 100) + '%' : '';
+    dock.querySelector('.dl-ring-t').textContent = tot ? Math.floor(p * 100) + '%' : ''; const hp = dock.querySelector('.dl-hpct'); if (hp) hp.textContent = tot ? Math.floor(p * 100) + '%' : '';
     dock.querySelector('.dl-head-t small').textContent = speed ? fmtSpeed(speed) : list.every(x => x.state === 'paused') ? 'En pausa' : 'Esperando a la tienda…';
     for (const it of list) {
       const el = dock.querySelector(`[data-dlkey="${CSS.escape(it.key)}"]`); if (!el) continue;
@@ -4086,7 +4095,7 @@ function renderDownloads() {
   }
   dl.sig = sig;
   dock.innerHTML = `<button class="dl-head" id="dlToggle" title="${dl.min ? 'Mostrar' : 'Achicar'}">${dlRing(p)}<span class="dl-ring-t">${tot ? Math.floor(p * 100) + '%' : ''}</span>
-      <span class="dl-head-t"><b>${list.length === 1 ? (list[0].kind === 'update' ? 'Actualizando' : 'Descargando') : `${list.length} descargas`}</b><small>${speed ? fmtSpeed(speed) : list.every(x => x.state === 'paused') ? 'En pausa' : 'Esperando a la tienda…'}</small></span>${dlIcon.min}</button>
+      <span class="dl-head-t"><b>${list.length === 1 ? (list[0].kind === 'update' ? 'Actualizando ' : 'Descargando ') + '<em class="dl-gname">' + esc(list[0].name || '') + '</em>' : `${list.length} descargas`}</b><i class="dl-hpct">${tot ? Math.floor(p * 100) + '%' : ''}</i><small>${speed ? fmtSpeed(speed) : list.every(x => x.state === 'paused') ? 'En pausa' : 'Esperando a la tienda…'}</small></span>${dlIcon.min}</button>
     <div class="dl-list">${list.map(dlItemHTML).join('')}</div>`;
   if (!dl.min) list.forEach(dlGraph);
   list.forEach(x => dl.seen.add(x.key));
@@ -4137,6 +4146,7 @@ api.onDownloads(({ list, gone }) => {
 api.downloadsNow().then(list => { if (list && list.length) { dl.list = list; renderDownloads(); } }).catch(() => {});
 document.addEventListener('click', e => {
   if (e.target.closest('#dlToggle')) { dl.min = !dl.min; dl.sig = ''; return renderDownloads(); }
+  if (!dl.min && !e.target.closest('#dlDock')) { dl.min = true; dl.sig = ''; renderDownloads(); }
   const o = e.target.closest('[data-dlopen]'); if (!o) return;
   const store = o.dataset.dlopen, nm = store === 'epic' ? 'Epic Games' : 'Steam';
   api.downloadsOpen(store);
