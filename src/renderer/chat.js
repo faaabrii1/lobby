@@ -815,7 +815,9 @@ async function schedDialog() {
 }
 
 /* ---------- GIFs (GIPHY; hace falta una clave gratis de developers.giphy.com) ---------- */
-const gifKey = () => localStorage.getItem('nexo-giphy') || '';
+// Clave de GIPHY de Nexo (las de GIPHY están pensadas para ir dentro de las apps). Cada uno puede poner la suya en Ajustes de voz y chat.
+const GIPHY_KEY = 'esf3VT4OXt4mNXNaQlOl8UUMroebrEqC';
+const gifKey = () => localStorage.getItem('nexo-giphy') || GIPHY_KEY;
 async function gifPicker(at) {
   if (C.room.type === 'channel' && !can(P.FILES)) return say('No tenés permiso para mandar GIFs acá', I.info);
   if (!gifKey()) {
@@ -829,7 +831,8 @@ async function gifPicker(at) {
     const my = ++seq;
     const u = term ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(gifKey())}&q=${encodeURIComponent(term)}&limit=24&rating=pg-13&lang=es` : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(gifKey())}&limit=24&rating=pg-13`;
     try {
-      const r = await fetch(u); if (r.status === 401 || r.status === 403) { localStorage.removeItem('nexo-giphy'); grid.innerHTML = '<p class="ch-empty-s">La clave de GIPHY no anda. Tocá GIF de nuevo para poner otra.</p>'; return; }
+      const r = await fetch(u); if (r.status === 429) { grid.innerHTML = '<p class="ch-empty-s">GIPHY está saturado: se usaron muchas búsquedas esta hora. Probá en un rato.</p>'; return; }
+      if (r.status === 401 || r.status === 403) { const own = !!localStorage.getItem('nexo-giphy'); localStorage.removeItem('nexo-giphy'); grid.innerHTML = own ? '<p class="ch-empty-s">Tu clave de GIPHY no anda. Volví a la de Nexo: tocá GIF de nuevo.</p>' : '<p class="ch-empty-s">Los GIFs no están andando ahora. Probá más tarde.</p>'; return; }
       const j = await r.json(); if (my !== seq) return;
       grid.innerHTML = (j.data || []).map(g => { const im = g.images.fixed_width; return `<button data-gif="${esc(g.images.original.url)}" data-w="${im.width}" data-h="${im.height}" title="${esc(g.title || '')}"><img src="${esc(im.webp || im.url)}" alt="" loading="lazy"></button>`; }).join('') || '<p class="ch-empty-s">No encontré GIFs</p>';
     } catch { grid.innerHTML = '<p class="ch-empty-s">No se pudo conectar con GIPHY</p>'; }
@@ -1577,7 +1580,7 @@ async function voiceSettings() {
     <div class="ch-row2"><label class="ch-field"><span>Cámara</span><select name="cam">${opt('videoinput', VP.camera)}</select></label><div class="vs-cam"><video id="vsCam" muted playsinline></video><button type="button" class="btn btn-plain sm" data-vscam>${vIc.cam}Ver cámara</button></div></div>
     <div class="ch-field"><span>Chat</span>
       <label class="ss-perm slim"><div><b>Sonidos</b><small>Mensajes nuevos, entrar y salir de llamadas</small></div><input type="checkbox" class="sw" name="snd" ${VP.sounds ? 'checked' : ''}></label>
-      ${gifKey() ? `<div class="ss-perm slim"><div><b>GIFs de GIPHY</b><small>La clave está guardada</small></div><button type="button" class="btn btn-plain sm" data-gifreset>Cambiar clave</button></div>` : ''}
+      ${localStorage.getItem('nexo-giphy') ? `<div class="ss-perm slim"><div><b>GIFs de GIPHY</b><small>Estás usando tu propia clave</small></div><button type="button" class="btn btn-plain sm" data-gifreset>Usar la de Nexo</button></div>` : ''}
       <div class="ss-perm slim"><div><b>Emojis propios</b><small>Poné imágenes PNG en la carpeta <code>emoji\\chat</code> de los datos de Nexo (por ejemplo 1f602.png) y se usan en vez de los emojis normales. Hay ${Object.keys(C.emo).length} cargados.</small></div></div></div>
   </div>`, 'Guardar', f => {
     const changed = VP.input !== f.in.value || VP.ns !== f.ns.checked || VP.ec !== f.ec.checked || VP.agc !== f.agc.checked;
@@ -1607,7 +1610,7 @@ async function voiceSettings() {
   bg.addEventListener('click', async e => {
     if (e.target.closest('[data-vstest]')) { const b = e.target.closest('[data-vstest]'); if (echo) { echo.pause(); echo.srcObject = null; echo = null; b.innerHTML = `${vIc.mic}Probar micrófono`; return; } if (!test) return say('No pude usar el micrófono', I.info); echo = new Audio(); echo.srcObject = test; if (f.out.value && echo.setSinkId) echo.setSinkId(f.out.value).catch(() => {}); echo.play(); b.innerHTML = `${ic.x}Dejar de probar`; return; }
     if (e.target.closest('[data-vscam]')) { const v = $('#vsCam'); if (cam) { cam.getTracks().forEach(t => t.stop()); cam = null; v.srcObject = null; v.parentElement.classList.remove('on'); return; } try { cam = await navigator.mediaDevices.getUserMedia({ video: { deviceId: f.cam.value ? { exact: f.cam.value } : undefined } }); v.srcObject = cam; v.play(); v.parentElement.classList.add('on'); } catch { say('No pude usar la cámara', I.info); } return; }
-    if (e.target.closest('[data-gifreset]')) { localStorage.removeItem('nexo-giphy'); e.target.closest('.ss-perm').remove(); say('Clave de GIPHY borrada'); }
+    if (e.target.closest('[data-gifreset]')) { localStorage.removeItem('nexo-giphy'); e.target.closest('.ss-perm').remove(); say('Listo, usás la clave de Nexo'); }
   });
 }
 async function restartMic() {

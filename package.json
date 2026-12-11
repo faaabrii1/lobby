@@ -1,7 +1,7 @@
 {
   "name": "lobby-launcher",
   "productName": "Nexo",
-  "version": "1.18.1",
+  "version": "1.18.2",
   "description": "Todos tus juegos en un solo lugar.",
   "main": "src/main.js",
   "author": "Lobby",
