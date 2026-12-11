@@ -3629,7 +3629,7 @@ body:has(.ss) #nxTray .dl-dock:not(.out), body:has(.vc-view) #nxTray .dl-dock:no
 #nxTray .dl-ring-t { display: none; }
 /* 1.23: barra de abajo, pulida */
 body:has(.vc-view) #nxTray .vc-dock { display: none; }
-body.in-chat #nxTray .vc-dock { display: flex; }
+body.in-chat #nxTray .vc-dock { display: none; }
 #nxTray { height: 48px; gap: 10px; padding: 0 10px; background: var(--ink-0, #0b0b0d); backdrop-filter: none; border-top: 1px solid rgba(255,255,255,.05); }
 body.has-tray #main { padding-bottom: 48px; scroll-padding-bottom: 48px; }
 body.has-tray .chat, body.has-tray .ss, body.has-tray .vc-view, body.has-tray .vc-stage { bottom: 48px; }

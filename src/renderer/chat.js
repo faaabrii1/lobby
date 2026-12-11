@@ -627,7 +627,7 @@ const sinceTxt = t => { const m = Math.max(0, Math.round((Date.now() - t) / 6000
 // Arriba de tu tarjeta: la llamada en la que estás y el juego que tenés abierto
 function dockHTML() {
   let h = '';
-  if (false) { // la llamada ahora vive solo en la barra de abajo
+  if (V.key) { // en el chat la llamada va acá; afuera del chat, en la barra de abajo
     const people = voicePeople(V.key), alone = people.length <= 1;
     const connected = [...V.peers.values()].some(x => x.pc.connectionState === 'connected');
     const ok = !V.calling && !alone && connected;
