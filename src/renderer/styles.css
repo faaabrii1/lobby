@@ -2983,3 +2983,24 @@ body:has(.vc-view) .vc-dock { display: none; }
 .ch-field select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .ch-tray { padding-top: 18px; }
 .ch-att .ch-icon { top: -10px; right: -10px; }
+
+/* ============ Modo claro: arreglos generales (1.18.1) ============ */
+body.light .chip.on { background: var(--text); color: #fff; }
+body.light .chip.on .n { color: rgba(255,255,255,.6); }
+body.light .hw-temp { color: #14924a; } body.light .hw-temp.warm { color: #b86e00; } body.light .hw-temp.hot { color: #d42a2a; }
+body.light .dl-graph { background: rgba(0,0,0,.05); }
+body:has(.modal-bg) .dl-dock { opacity: 0; pointer-events: none; transform: translateY(20px); }
+body.light .menu button.danger, body.light .menu button.danger svg { color: #d42a2a; }
+/* Verdes, rojos y amarillos pensados para fondo negro: más oscuros en modo claro */
+body.light :is(.btn-danger, .col-del:hover) { color: #c9282d; }
+body.light :is(.price b.free, .friend span, .pf-tile small, .inv-live, .h-ach span) { color: #14924a; }
+body.light .act-stat.fire .as-v b { color: #b86e00; }
+body.light .subs-opt.on b { color: #14924a; }
+body.light .ch-srv.home.on, body.light .ch-srv.home:hover { background: var(--accent); color: #fff; }
+body.light .about p { color: var(--text); }
+body.light .sitem-member, body.light .cmp-row.best .cmp-price { color: #14924a; }
+body.light .rare span { color: #7a3fc9; }
+body.light .ch-text { color: var(--text); }
+/* Logos de tiendas: en oscuro se invierten a blanco; en claro quedan negros */
+body.light :is(.src img, .connect > img, .gp-connect > img, .gs-name img, .gs-name svg, .subs-btn img, .subs-pop .pf-head img, .pg-logo img, .plat-banner .pb-logo img, .fpf .chip img, .sitem-member img) { filter: none; }
+body.light .fpf .chip.on img { filter: invert(1); }

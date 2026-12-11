@@ -3933,7 +3933,7 @@ function dlGraph(it) {
   cv.width = W * dpr; cv.height = H * dpr; const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
   const max = Math.max(1, ...h) * 1.15, n = 60, step = W / (n - 1), pts = h.slice(-n);
   const acc = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#ff3b47';
-  ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = document.body.classList.contains('light') ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
   for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(0, H * k / 4 + .5); ctx.lineTo(W, H * k / 4 + .5); ctx.stroke(); }
   if (pts.length > 1) {
     const x0 = W - (pts.length - 1) * step, y = v => H - 2 - v / max * (H - 6);
