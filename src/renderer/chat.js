@@ -2317,7 +2317,7 @@ function renderVoiceDock() {
   document.body.classList.add('in-call');
   const people = voicePeople(V.key), alone = people.length <= 1;
   const connected = [...V.peers.values()].some(p => p.pc.connectionState === 'connected');
-  const state = V.calling ? 'Llamando…' : alone ? 'Esperando a que entre alguien' : connected ? 'Voz conectada' : 'Conectando…';
+  const state = V.calling ? 'Llamando…' : alone ? 'Esperando a alguien' : connected ? 'Voz conectada' : 'Conectando…';
   const shares = people.filter(p => p.id !== C.me.id && screenOf(p.id));
   const cams = people.filter(p => p.id !== C.me.id && camOf(p.id));
   const ok = state === 'Voz conectada', ping = ok && V.rtt != null ? V.rtt : null;
