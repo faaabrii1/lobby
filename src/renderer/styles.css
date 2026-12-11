@@ -2280,7 +2280,7 @@ body.has-dl .update-pill { bottom: auto; top: 76px; }
 .ch-friend span { display: flex; align-items: center; gap: 5px; color: var(--faint); font-size: 13px; }
 .ch-friend span svg { width: 14px; height: 14px; color: #3ddc84; }
 .btn.sm { height: 34px; padding: 0 14px; font-size: 13.5px; border-radius: 10px; }
-.btn.danger { color: var(--accent); }
+.btn-plain.danger { color: var(--accent); }
 
 /* Miembros */
 .ch-members { background: var(--ink-1); overflow-y: auto; padding: 12px 8px; scrollbar-width: thin; }
@@ -3087,3 +3087,160 @@ body.light .hk-msg { color: #c9282d; } body.light .hk-keys kbd { box-shadow: 0 2
 .ch-me { position: relative; z-index: 3; margin: 8px 8px 8px -68px; }
 .ch-rail { padding-bottom: 84px; }
 .vs-scale span { text-transform: none; letter-spacing: 0; font-weight: 500; margin: 0; }
+
+/* ============ Grupos, llamadas, fijados, búsqueda y panel de voz (1.21) ============ */
+/* Ícono de grupo */
+.cv.grp { border-radius: 50%; color: hsl(var(--h) 85% 90%); background: linear-gradient(140deg, hsl(var(--h) 55% 42%), hsl(calc(var(--h) + 40) 50% 28%)); }
+.cv.grp svg { width: 55%; height: 55%; stroke-width: 2; }
+.cv.grp img { border-radius: 50%; }
+/* Mensajes de sistema: llamadas y novedades del grupo */
+.ch-msg.sys { display: flex; align-items: center; gap: 14px; padding: 6px 70px 6px 20px; margin-top: 8px; color: var(--muted); font-size: 14px; }
+.ch-msg.sys + .ch-msg.sys { margin-top: 2px; }
+.ch-sys-i { flex: none; width: 40px; display: grid; place-items: center; color: var(--faint); }
+.ch-sys-i svg { width: 18px; height: 18px; }
+.ch-msg.sys.live .ch-sys-i, .ch-msg.sys.in .ch-sys-i { color: #3ddc84; }
+.ch-msg.sys.miss .ch-sys-i, .ch-msg.sys.out .ch-sys-i { color: var(--accent); }
+.ch-msg.sys.live .ch-sys-i svg { animation: chRingIc 1.6s ease-in-out infinite; }
+@keyframes chRingIc { 0%, 60%, 100% { transform: rotate(0); } 10%, 30%, 50% { transform: rotate(-14deg); } 20%, 40% { transform: rotate(14deg); } }
+.ch-sys-t { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; line-height: 1.45; }
+.ch-sys-t b { color: var(--text); font-weight: 600; }
+.ch-sys-t .ch-author { cursor: pointer; } .ch-sys-t .ch-author:hover { text-decoration: underline; }
+.ch-sys-t time { margin-left: 4px; font-size: 11.5px; color: var(--faint); }
+.ch-sys-btn { height: 26px; padding: 0 12px; border-radius: 7px; background: #23a55a; color: #fff; font: 700 12.5px var(--ui); transition: filter .15s, transform .2s var(--ease-spring); }
+.ch-sys-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.ch-sys-in { font-size: 12px; font-weight: 700; color: #3ddc84; }
+/* Fijados */
+.ch-msg.pinned { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+.ch-pinned { display: inline-grid; color: var(--accent); margin-left: 6px; } .ch-pinned svg { width: 13px; height: 13px; }
+.ch-tools button.on { color: var(--accent); }
+.ch-tools svg, .ch-head-act svg { stroke-linecap: round; stroke-linejoin: round; }
+/* Atrás y adelante */
+.ch-nav { display: flex; gap: 0; margin-left: -10px; }
+.ch-nav .ch-icon { width: 28px; }
+.ch-nav .ch-icon:disabled { opacity: .3; pointer-events: none; }
+/* Buscar mensajes arriba a la derecha */
+.ch-hsearch { flex: none; width: 130px; height: 30px; margin-left: 6px; transition: width .25s var(--ease-out), border-color .15s; }
+.ch-hsearch:focus-within { width: 230px; }
+.ch-hsearch input { font-size: 13px; }
+/* Ventanita de fijados y resultados */
+.ch-pop.pins { z-index: 116; }
+.ch-pins { width: 420px; max-height: min(560px, 70vh); display: flex; flex-direction: column; border-radius: 14px; background: var(--pop, #141418); border: 1px solid var(--line-2); box-shadow: 0 22px 50px rgba(0,0,0,.5); overflow: hidden; }
+.ch-pins-h { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--ch-line, var(--line)); font-size: 15px; }
+.ch-pins-h svg { width: 18px; height: 18px; color: var(--muted); }
+.ch-pins-l { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.ch-pins-l .ch-loading { padding: 30px 0; }
+.ch-hit { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; padding: 10px; border-radius: 10px; background: var(--ink-1); border: 1px solid var(--ch-line, var(--line)); transition: border-color .15s; }
+.ch-hit:hover { border-color: var(--line-2); }
+.ch-hit-b { min-width: 0; }
+.ch-hit-h { display: flex; align-items: baseline; gap: 8px; } .ch-hit-h b { font-size: 13.5px; } .ch-hit-h time { font-size: 11.5px; color: var(--faint); }
+.ch-hit p { margin: 3px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ch-hit mark { background: color-mix(in srgb, #f5b400 35%, transparent); color: var(--text); border-radius: 3px; padding: 0 1px; }
+.ch-hit-a { display: flex; align-items: flex-start; gap: 2px; opacity: 0; transition: opacity .12s; }
+.ch-hit:hover .ch-hit-a { opacity: 1; }
+.ch-hit-a .ch-sys-btn { background: var(--ink-3); color: var(--text); height: 26px; }
+.ch-pins-e { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 34px 24px; text-align: center; color: var(--muted); font-size: 13.5px; }
+.ch-pins-e i { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--ink-2); color: var(--faint); margin-bottom: 6px; }
+.ch-pins-e i svg { width: 24px; height: 24px; }
+.ch-pins-e b { color: var(--text); font-size: 14.5px; }
+/* Elegir micrófono y salida */
+.ch-ctx.dev { width: 290px; }
+.ch-ctx-h { padding: 6px 10px 8px; font: 700 11.5px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.ch-ctx.dev > button[data-chsetdev] { justify-content: space-between; }
+.ch-ctx.dev > button span { min-width: 0; display: flex; flex-direction: column; }
+.ch-ctx.dev > button b { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-ctx.dev > button small { font-size: 11.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-ctx.dev > button:hover b { color: #fff; }
+.ch-radio { flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--faint); }
+.ch-ctx.dev > button.on .ch-radio { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 5px var(--pop, #141418), inset 0 0 0 9px var(--accent); }
+.ch-ctx.dev > button.on:hover .ch-radio { box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 5px var(--accent), inset 0 0 0 9px #fff; }
+.ch-ctx-e { padding: 8px 10px; color: var(--faint); font-size: 13px; }
+/* Tarjeta de abajo: llamada + juego + vos, todo junto y ocupando también la columna de servidores */
+.ch-foot { position: relative; z-index: 3; flex: none; margin: 8px 8px 8px -68px; border-radius: 12px; border: 1px solid var(--ch-line); background: var(--ink-1); overflow: hidden; }
+.ch-foot .ch-me { margin: 0; border: 0; border-radius: 0; background: transparent !important; }
+.ch-app:has(.ch-vbar) .ch-rail { padding-bottom: 170px; }
+.ch-app:has(.ch-gbar) .ch-rail { padding-bottom: 148px; }
+.ch-app:has(.ch-vbar):has(.ch-gbar) .ch-rail { padding-bottom: 234px; }
+.ch-dock:empty { display: none; }
+.ch-dock > div { border-bottom: 1px solid var(--ch-line); animation: fadeUp .2s var(--ease-out); }
+.ch-vbar { padding: 10px 10px 8px 12px; }
+.ch-vbar-t { display: flex; align-items: center; gap: 10px; }
+.ch-vbar-t > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ch-vbar-t b { font-size: 13.5px; color: #f5b400; } .ch-vbar-t b.ok { color: #3ddc84; }
+.ch-vbar-t small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ch-vbar-t small:hover { color: var(--text); text-decoration: underline; }
+.ch-vbar-t .ch-icon svg { width: 18px; height: 18px; }
+.ch-vbar-a { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 9px; }
+.ch-vbtn { height: 32px; display: grid; place-items: center; border-radius: 8px; background: var(--ink-2); color: var(--muted); transition: background .12s, color .12s, transform .2s var(--ease-spring); }
+.ch-vbtn svg { width: 18px; height: 18px; }
+.ch-vbtn:hover { background: var(--ink-3); color: var(--text); transform: translateY(-1px); }
+.ch-vbtn.on { background: color-mix(in srgb, #3ddc84 22%, var(--ink-2)); color: #3ddc84; }
+.ch-vbtn.live { background: color-mix(in srgb, var(--accent) 22%, var(--ink-2)); color: var(--accent); }
+.ch-vbtn.hang:hover { background: #da373c; color: #fff; }
+.ch-vwatch { width: 100%; display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, var(--ink-2)); color: var(--muted); font-size: 12.5px; text-align: left; }
+.ch-vwatch svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.ch-vwatch span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ch-vwatch b { color: var(--text); }
+.ch-vwatch em { font-style: normal; font-weight: 700; color: var(--text); }
+.ch-gbar { display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
+.ch-gbar img, .ch-gbar > i { width: 34px; height: 46px; flex: none; border-radius: 6px; object-fit: cover; box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+.ch-gbar > i { display: grid; place-items: center; background: var(--ink-2); color: var(--faint); } .ch-gbar > i svg { width: 18px; height: 18px; }
+.ch-gbar div { min-width: 0; display: flex; flex-direction: column; }
+.ch-gbar small { font: 700 10.5px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: #3ddc84; }
+.ch-gbar b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-gbar span { font-size: 11.5px; color: var(--faint); }
+/* Mute y ensordecer con su flechita */
+.ch-me-dev { display: flex; align-items: center; border-radius: 8px; transition: background .12s; }
+.ch-me-dev:hover { background: var(--hover, rgba(255,255,255,.06)); }
+.ch-me-dev .ch-icon { width: 30px; }
+.ch-me-dev .ch-icon:hover { background: transparent; }
+.ch-caret { width: 16px; height: 30px; display: grid; place-items: center; margin-left: -4px; border-radius: 6px; color: var(--faint); transition: color .12s; }
+.ch-caret svg { width: 13px; height: 13px; }
+.ch-caret:hover { color: var(--text); }
+/* Elegir amigos para el grupo */
+.ch-dlg.grp { width: 460px; }
+.ch-dlg.grp .ch-find { margin: 4px 0 10px; height: 38px; }
+.ch-gcount { color: var(--accent); font-weight: 700; }
+.ch-gpick { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -6px 12px; padding: 0 6px; }
+.ch-gp { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 9px; cursor: pointer; transition: background .1s; }
+.ch-gp:hover { background: var(--hover-2, rgba(255,255,255,.08)); }
+.ch-gp[hidden] { display: none; }
+.ch-gp input { position: absolute; opacity: 0; pointer-events: none; }
+.ch-gp span { flex: 1; min-width: 0; display: flex; flex-direction: column; } .ch-gp b { font-weight: 600; font-size: 14px; } .ch-gp small { color: var(--faint); font-size: 12px; }
+.ch-gcheck { width: 22px; height: 22px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--line-2); display: grid; place-items: center; transition: background .12s, box-shadow .12s; }
+.ch-gp input:checked ~ .ch-gcheck { background: var(--accent); box-shadow: none; }
+.ch-gp input:checked ~ .ch-gcheck::after { content: ''; width: 10px; height: 5px; margin-top: -3px; border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); }
+.ch-gp input:focus-visible ~ .ch-gcheck { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Sacar a alguien del grupo */
+.ch-mem { position: relative; }
+.ch-mem-x { margin-left: auto; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--faint); opacity: 0; transition: opacity .12s, color .12s, background .12s; }
+.ch-mem:hover .ch-mem-x { opacity: 1; } .ch-mem-x:hover { color: var(--accent); background: rgba(255,59,71,.12); }
+.ch-mem-x svg { width: 14px; height: 14px; }
+/* En el chat la llamada ya está en la tarjeta de abajo */
+body.in-chat .vc-dock { display: none; }
+body.light .ch-pins, body.light .ch-ctx { box-shadow: 0 18px 40px rgba(0,0,0,.14); }
+body.light .ch-hit mark { background: #ffe27a; }
+@media (prefers-reduced-motion: reduce) { .ch-msg.sys.live .ch-sys-i svg { animation: none; } }
+/* "Cerrar juego" y otros botones rojos: letra blanca para que se lea */
+.btn.danger:not(.btn-plain) { background: #d63a3a; color: #fff; }
+.btn.danger:not(.btn-plain):hover { background: #e24848; color: #fff; }
+.btn-plain.danger { background: transparent; }
+.btn-plain.danger:hover { background: rgba(229,72,77,.12); }
+/* Barra para subir y bajar en el chat, como en Discord */
+.ch-msgs { scrollbar-width: auto; scrollbar-color: auto; }
+.ch-msgs::-webkit-scrollbar { width: 16px; }
+.ch-msgs::-webkit-scrollbar-track { background: var(--ink-1); border-radius: 8px; border: 4px solid transparent; background-clip: padding-box; }
+.ch-msgs::-webkit-scrollbar-thumb { background: #4a4b53; border-radius: 8px; border: 4px solid transparent; background-clip: padding-box; min-height: 40px; }
+.ch-msgs::-webkit-scrollbar-thumb:hover { background: #5e5f68; background-clip: padding-box; }
+body.light .ch-msgs::-webkit-scrollbar-track { background: rgba(0,0,0,.06); background-clip: padding-box; }
+body.light .ch-msgs::-webkit-scrollbar-thumb { background: rgba(0,0,0,.28); background-clip: padding-box; }
+/* Línea roja "NUEVO" donde empiezan los mensajes que no leíste */
+.ch-new { position: relative; height: 0; margin: 14px 20px 6px; border-top: 1px solid #f23f43; }
+.ch-new span { position: absolute; right: -2px; top: -9px; height: 17px; padding: 0 6px 0 10px; display: flex; align-items: center; background: #f23f43; color: #fff; font: 800 10.5px/1 var(--ui); letter-spacing: .04em; border-radius: 0 4px 4px 0; clip-path: polygon(7px 0, 100% 0, 100% 100%, 7px 100%, 0 50%); }
+.ch-new + .ch-msg.grouped { margin-top: 10px; }
+/* Encabezado: que el nombre no se parta en dos líneas */
+.ch-head > b { min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.ch-head-act { flex: none; align-items: center; }
+.ch-head-sub { flex: 1 1 0; min-width: 40px; }
+.ch-live { white-space: nowrap; flex: none; }
+.ch-sys-t { display: block; }
+.ch-sys-t time { display: inline-block; margin-left: 8px; }
+.ch-sys-btn, .ch-sys-in { margin-left: 8px; vertical-align: 1px; }
