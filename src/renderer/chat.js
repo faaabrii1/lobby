@@ -156,7 +156,8 @@ const sqlErr = e => /relation .* does not exist|schema cache|Could not find the 
 // Avisos: el mismo texto no se repite si tocás muchas veces
 const toastSeen = new Map();
 function say(msg, icon) { const t = toastSeen.get(msg) || 0; if (Date.now() - t < 2500) return; toastSeen.set(msg, Date.now()); toast(msg, icon || I.check); }
-const oops = (msg, e) => say(e && /^spam|modo lento/i.test(e.message || '') ? (e.message || '').replace(/^spam: /, '') : msg + (e && e.message && !/fetch/i.test(e.message) ? ': ' + e.message : ''), I.info);
+const SPAM_TXT = 'Pará un poco: estás mandando muy rápido';
+const oops = (msg, e) => say(e && /^spam/i.test(e.message || '') ? SPAM_TXT : e && /^modo lento/i.test(e.message || '') ? e.message : msg + (e && e.message && !/fetch/i.test(e.message) ? ': ' + e.message : ''), I.info);
 // Permisos en el servidor que estás viendo
 const curServer = () => C.view.type === 'server' ? C.servers.find(s => s.id === C.view.id) : null;
 function permsIn(sid) {
@@ -978,7 +979,7 @@ async function send() {
   if (!body && !C.attach.length) return;
   // Anti-spam de este lado: avisa antes de que la base lo frene
   const now = Date.now(); C.sentTimes = C.sentTimes.filter(t => now - t < 10e3);
-  if (C.sentTimes.length >= 7) return say('Pará un poco: estás mandando muy rápido', I.info);
+  if (C.sentTimes.length >= 7) return say(SPAM_TXT, I.info);
   if (body.includes('@todos') && C.room.type === 'channel' && !can(P.EVERYONE)) return say('No tenés permiso para mencionar a todos', I.info);
   const ch = C.room.type === 'channel' && C.channels.find(c => c.id === C.room.id);
   if (ch && ch.slowmode && !can(P.MSGS)) { const last = [...C.msgs].reverse().find(m => m.author === C.me.id); const wait = last ? ch.slowmode - (now - new Date(last.created_at)) / 1e3 : 0; if (wait > 0) return say(`Modo lento: esperá ${Math.ceil(wait)} s`, I.info); }
