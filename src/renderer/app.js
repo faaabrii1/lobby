@@ -437,8 +437,8 @@ function openMenu(id, x, y) {
 const closeMenu = () => { $('#menu').hidden = true; };
 
 /* ---------- Modales ---------- */
-function modal(html, onReady) { $('#modalBox').innerHTML = html; $('#modal').hidden = false; onReady && onReady($('#modalBox')); }
-const closeModal = () => { $('#modal').hidden = true; $('#modalBox').innerHTML = ''; };
+function modal(html, onReady, full) { $('#modal').classList.toggle('full', !!full); $('#modalBox').classList.toggle('set-full', !!full); $('#modalBox').innerHTML = html; $('#modal').hidden = false; onReady && onReady($('#modalBox')); }
+const closeModal = () => { $('#modal').hidden = true; $('#modal').classList.remove('full'); $('#modalBox').classList.remove('set-full'); $('#modalBox').innerHTML = ''; };
 function prompt_(title, lead, value, cb) {
   modal(`<h3>${esc(title)}</h3><p class="lead">${esc(lead)}</p><input class="field" id="pv" value="${esc(value)}">
     <div class="actions"><button class="btn btn-plain" data-close>Cancelar</button><button class="btn btn-primary" id="pok">Guardar</button></div>`, box => {
@@ -521,45 +521,77 @@ function openKeyHelp(invalid, after) {
   });
 }
 
-function openSettings() {
+let setSec = 'look';
+const SI = {
+  gear: '<svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
+  look: '<svg viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2.5a1.5 1.5 0 0 0-1 2.6c.6.6.4 1.6-.3 2.2-.6.5-1.4 1.2-2.2 1.2z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="11" cy="6.5" r="1"/><circle cx="16" cy="8" r="1"/></svg>',
+  general: '<svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
+  accounts: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+  library: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><rect x="2" y="6" width="20" height="12" rx="6"/></svg>',
+  store: '<svg viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg>',
+  about: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+};
+function openSettings(sec) {
+  if (sec) setSec = sec;
   const s = st.settings;
   const hidden = st.games.filter(g => g.hidden);
   const tg = (k, label, sub) => `<div class="row"><label>${label}<small>${sub}</small></label><button class="toggle ${s[k] ? 'on' : ''}" data-tg="${k}" aria-pressed="${!!s[k]}" title="${label}"></button></div>`;
+  const SECS = [['look', 'Apariencia', SI.look], ['general', 'General', SI.general], ['accounts', 'Cuentas', SI.accounts], ['library', 'Biblioteca', SI.library], ['play', 'Mientras jugás', SI.play], ['store', 'Tienda', SI.store], ['about', 'Acerca de Nexo', SI.about]];
   modal(`
-    <h3>Ajustes</h3><p class="lead">Hacé que tu biblioteca se vea como vos quieras.</p>
+    <aside class="set-nav"><div class="set-nav-h">${SI.gear}Ajustes</div>${SECS.map(([k, n, ic]) => `<button data-setsec="${k}" class="${setSec === k ? 'on' : ''}">${ic}<span>${n}</span></button>`).join('')}
+      <div class="set-nav-foot">Nexo ${esc(upd.current || '')}</div></aside>
+    <div class="set-main">
+    <button class="set-close" data-close title="Cerrar (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg><small>ESC</small></button>
+    <section class="set-sec" data-sec="look" ${setSec === 'look' ? '' : 'hidden'}><h3>Apariencia</h3><p class="lead">Colores, tema y cómo se ven tus juegos.</p>
     <div class="row"><label>Color principal<small>El del botón Jugar y los detalles.</small></label><div class="swatches">
       ${ACCENTS.map(c => `<button class="swatch ${s.accent === c ? 'on' : ''}" data-accent="${c}" style="background:${c}" title="${c}"></button>`).join('')}
       <label class="swatch swatch-custom ${ACCENTS.includes(s.accent) ? '' : 'on'}" title="Elegir otro color"><input type="color" id="accentPick" value="${s.accent}"></label>
     </div></div>
+    <div class="row"><label>Tema<small>Oscuro o claro.</small></label><div class="seg mini"><button id="themeDark" data-themebtn class="${s.theme !== 'light' ? 'on' : ''}">Oscuro</button><button id="themeLight" data-themebtn class="${s.theme === 'light' ? 'on' : ''}">Claro</button></div></div>
+    <div class="row"><label>Fondo propio<small>Una imagen tuya detrás de toda la app.</small></label><div class="row-btns"><button class="btn btn-plain" id="bgPick">${I.image}Elegir imagen</button>${s.bgUrl ? '<button class="btn btn-plain" id="bgClear">Quitar</button>' : ''}</div></div>
     <div class="row"><label>Tamaño de las tarjetas<small>Más chicas para ver más juegos a la vez.</small></label><input type="range" id="cardSize" min="140" max="250" step="5" value="${s.cardSize}"></div>
     ${tg('showTitles', 'Nombres en las tarjetas', 'El nombre del juego sobre cada portada.')}
     ${tg('ambient', 'Fondo ambiente', 'El fondo toma los colores del juego destacado.')}
-    <div class="row"><label>Tema<small>Oscuro o claro.</small></label><div class="seg mini"><button id="themeDark" data-themebtn class="${s.theme !== 'light' ? 'on' : ''}">Oscuro</button><button id="themeLight" data-themebtn class="${s.theme === 'light' ? 'on' : ''}">Claro</button></div></div>
-    <div class="row"><label>Fondo propio<small>Una imagen tuya detrás de toda la app.</small></label><div class="row-btns"><button class="btn btn-plain" id="bgPick">${I.image}Elegir imagen</button>${s.bgUrl ? '<button class="btn btn-plain" id="bgClear">Quitar</button>' : ''}</div></div>
     <div class="row"><label>Formato de la hora<small>Cómo se ve el reloj de arriba.</small></label><div class="seg mini"><button data-clockfmt="24" class="${s.clock24 === false ? '' : 'on'}">24 horas</button><button data-clockfmt="12" class="${s.clock24 === false ? 'on' : ''}">12 horas</button></div></div>
-    ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Nexo se esconde cuando abrís un juego.')}
+    </section>
+    <section class="set-sec" data-sec="general" ${setSec === 'general' ? '' : 'hidden'}><h3>General</h3><p class="lead">Cómo se comporta Nexo en tu PC.</p>
+    <div class="row"><label>Iniciar con Windows<small>Nexo arranca escondido en el ícono al lado del reloj, listo para medir horas y avisarte de ofertas.</small></label><button class="toggle ${s.startWithWindows ? 'on' : ''}" id="swStart" title="Iniciar con Windows"></button></div>
     ${tg('closeToTray', 'Seguir abierto al cerrar', 'Al tocar la X, Nexo queda en el ícono al lado del reloj: sigue midiendo horas y avisando ofertas. Clic derecho en el ícono para abrir tus últimos juegos.')}
-    <div class="row" id="discordRow" hidden>${'<label>Discord<small>Muestra en tu perfil de Discord a qué estás jugando, también con juegos que Discord no reconoce.</small></label>'}<button class="toggle ${s.discord !== false ? 'on' : ''}" data-tg="discord" title="Discord"></button></div>
-    <div class="row"><label>Cuenta de Steam en Nexo<small>Para ver los juegos en común con tus amigos.</small></label><span class="pane-note" id="steamSesTxt">…</span></div>
+    ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Nexo se esconde cuando abrís un juego.')}
     ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Nexo está abierto, aunque esté minimizado.')}
-    <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
-    <div class="row" id="xboxRow" hidden><label>Cuenta de Xbox<small>Para ver tus juegos de Xbox sin instalar.</small></label><span class="pane-note">…</span></div>
+    <div class="row" id="discordRow" hidden>${'<label>Discord<small>Muestra en tu perfil de Discord a qué estás jugando, también con juegos que Discord no reconoce.</small></label>'}<button class="toggle ${s.discord !== false ? 'on' : ''}" data-tg="discord" title="Discord"></button></div>
+    </section>
+    <section class="set-sec" data-sec="accounts" ${setSec === 'accounts' ? '' : 'hidden'}><h3>Cuentas</h3><p class="lead">Conectá tus tiendas para ver todos tus juegos, también los que no instalaste.</p>
+    <div class="row"><label>Cuenta de Steam en Nexo<small>Para ver los juegos en común con tus amigos.</small></label><span class="pane-note" id="steamSesTxt">…</span></div>
     <div class="row" id="epicRow"><label>Cuenta de Epic Games<small>Para ver tus juegos de Epic sin instalar.</small></label><span class="pane-note">…</span></div>
+    <div class="row" id="xboxRow" hidden><label>Cuenta de Xbox<small>Para ver tus juegos de Xbox sin instalar.</small></label><span class="pane-note">…</span></div>
     <div class="row"><label>Portadas y logos de internet<small>Automático con SteamGridDB.${s.sgdbKey ? ' Usando tu propia clave.' : ''}</small></label><button class="btn btn-plain" id="sgOpen">${s.sgdbKey ? 'Cambiar clave' : 'Usar mi clave'}</button></div>
+    </section>
+    <section class="set-sec" data-sec="library" ${setSec === 'library' ? '' : 'hidden'}><h3>Biblioteca</h3><p class="lead">Tus juegos, los que escondiste y tu copia de seguridad.</p>
+    <div class="row"><label>Buscar juegos de nuevo<small>Revisa todas las tiendas por si instalaste algo y no aparece.</small></label><button class="btn btn-plain" id="sRescan">Buscar ahora</button></div>
     <div class="row"><label>Copia de seguridad<small>Favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
     <div class="row col"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la biblioteca.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
       ${hidden.length ? `<div class="hidden-list">${hidden.map(g => `<div><span>${esc(g.name)}</span><button data-unhide="${esc(g.id)}">Mostrar</button></div>`).join('')}</div>` : ''}</div>
-    <div class="row"><label>Iniciar con Windows<small>Nexo arranca escondido en el ícono al lado del reloj, listo para medir horas y avisarte de ofertas.</small></label><button class="toggle ${s.startWithWindows ? 'on' : ''}" id="swStart" title="Iniciar con Windows"></button></div>
+    </section>
+    <section class="set-sec" data-sec="play" ${setSec === 'play' ? '' : 'hidden'}><h3>Mientras jugás</h3><p class="lead">La barra de rendimiento, el joystick y los atajos.</p>
     <div class="row"><label>Barra de rendimiento<small>CPU, placa de video, temperatura y RAM arriba del juego. Se ve con juegos en ventana o en pantalla completa sin bordes.</small></label><div class="row-btns"><div class="seg mini corner-seg" title="En qué esquina">${[['tl','↖'],['tr','↗'],['bl','↙'],['br','↘']].map(([k, a]) => `<button data-ovcorner="${k}" class="${(s.overlayCorner || 'tl') === k ? 'on' : ''}">${a}</button>`).join('')}</div><button class="toggle ${ovOn ? 'on' : ''}" data-ovtoggle title="Barra de rendimiento"></button></div></div>
     <div class="row"><label>Botones del joystick<small>Cómo se dibujan los botones en la ayuda de abajo. En automático se ajusta al joystick que estés usando (si tenés DSX abierto, muestra los de PlayStation).</small></label><div class="seg mini">${[['auto', 'Automático'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['nin', 'Nintendo']].map(([k, n]) => `<button data-padstyle="${k}" class="${(s.padStyle || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
     <div class="row"><label>Atajos de teclado<small>Funcionan aunque estés en otra ventana.</small></label><div class="keys"><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd>Mostrar u ocultar Nexo</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>O</kbd>Barra de rendimiento</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>G</kbd>Panel mientras jugás</span></div></div>
+    </section>
+    <section class="set-sec" data-sec="store" ${setSec === 'store' ? '' : 'hidden'}><h3>Tienda</h3><p class="lead">Cómo se calculan los precios en pesos.</p>
+    <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
+    </section>
+    <section class="set-sec" data-sec="about" ${setSec === 'about' ? '' : 'hidden'}><h3>Acerca de Nexo</h3><p class="lead">Versión y actualizaciones.</p>
     <div class="row"><label>Versión de Nexo<small><span>${esc(upd.current || '')}</span> · <span id="verStatus">${esc(updateText(upd))}</span></small></label>${upd.packaged ? '<button class="btn btn-plain" id="checkUpd">Buscar actualizaciones</button>' : ''}</div>
     <div class="row col"><label>¿Cómo se actualizan los juegos?</label>
       <div class="info-box">${I.info}<div>Nexo abre cada juego con su tienda (Steam, Epic, EA, Rockstar, Ubisoft, Xbox o Roblox). La tienda revisa si hay una actualización y la descarga <b>antes</b> de iniciar la partida.</div></div></div>
-    <div class="actions"><button class="btn btn-plain" id="sRescan">Buscar juegos de nuevo</button><button class="btn btn-primary" data-close>Listo</button></div>`,
+    </section>
+    </div>`,
   box => {
     box.onclick = async e => {
       const t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.setsec) { setSec = t.dataset.setsec; box.querySelectorAll('[data-setsec]').forEach(b => b.classList.toggle('on', b === t)); box.querySelectorAll('.set-sec').forEach(x => x.hidden = x.dataset.sec !== setSec); box.querySelector('.set-main').scrollTop = 0; return; }
       if (t.dataset.accent) { await setSetting({ accent: t.dataset.accent }); box.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === t)); }
       else if (t.dataset.tg) { await setSetting({ [t.dataset.tg]: !st.settings[t.dataset.tg] }); t.classList.toggle('on', !!st.settings[t.dataset.tg]); }
       else if (t.dataset.unhide) { await update(await api.override(t.dataset.unhide, { hidden: null })); openSettings(); }
@@ -584,7 +616,7 @@ function openSettings() {
     });
     api.epicStatus().then(e => { const r = box.querySelector('#epicRow'); if (r) r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="epicOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="epicConnect">Conectar</button>'; });
     box.querySelector('#iibb').onchange = e => setSetting({ iibb: Math.max(0, Math.min(10, Number(e.target.value) || 0)) }).then(() => { if (shop.data) renderStore(); });
-  });
+  }, true);
 }
 
 /* ---------- Actualizaciones de Nexo ---------- */
@@ -629,7 +661,7 @@ document.addEventListener('click', e => {
   const so = t.closest('[data-sopen]'); if (so) { api.steamOpen('store', so.dataset.sopen); return toast('Abriendo en la tienda de Steam', I.ext); }
   const sec = t.closest('[data-ssec]'); if (sec) { shop.sec = sec.dataset.ssec; return renderStore(); }
   if (t.closest('#storeRefresh')) return loadStore(true);
-  if (t.closest('#storeTaxes')) return openSettings();
+  if (t.closest('#storeTaxes')) return openSettings('store');
   const p = t.closest('[data-play]'); if (p) { e.stopPropagation(); return play(p.dataset.play); }
   const f = t.closest('[data-fav]'); if (f) return toggleFav(f.dataset.fav);
   const mo = t.closest('[data-more]'); if (mo) { const r = mo.getBoundingClientRect(); return openMenu(mo.dataset.more, r.left, r.bottom + 8); }
@@ -679,7 +711,7 @@ $('#q').addEventListener('input', e => {
 $('#sort').addEventListener('change', e => setSetting({ sort: e.target.value }).then(renderGrid));
 $('#rescan').addEventListener('click', () => rescan(false));
 $('#addGame').addEventListener('click', addGame);
-$('#openSettings').addEventListener('click', openSettings);
+$('#openSettings').addEventListener('click', () => openSettings());
 $('#main').addEventListener('scroll', closeMenu, { passive: true });
 window.addEventListener('blur', closeMenu);
 
