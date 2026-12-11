@@ -180,8 +180,8 @@ while ($true) {
   });
 
   /* ================= Archivos propios de Nexo (supresión de ruido) ================= */
-  const VENDOR = new Set(['rnnoise_simd.wasm', 'rnnoise.wasm']);
-  ipcMain.handle('vendor-file', (_e, name) => { if (!VENDOR.has(name)) return null; try { return fs.readFileSync(path.join(__dirname, 'renderer', 'vendor', 'rnnoise', name)); } catch { return null; } });
+  const VENDOR = new Map([['rnnoise_simd.wasm', 'rnnoise/rnnoise_simd.wasm'], ['rnnoise.wasm', 'rnnoise/rnnoise.wasm'], ['dfn3.wasm', 'dfn/denoise_voice_core_bg.wasm']]);
+  ipcMain.handle('vendor-file', (_e, name) => { if (!VENDOR.has(name)) return null; try { return fs.readFileSync(path.join(__dirname, 'renderer', 'vendor', VENDOR.get(name))); } catch { return null; } });
 
   /* ================= Chat en el panel del juego =================
      La ventana principal manda un resumen (llamada, últimos mensajes) y el panel lo muestra. */

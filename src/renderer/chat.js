@@ -1828,7 +1828,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#chSet'
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun1.l.google.com:19302' }];
 const prefs = JSON.parse(localStorage.getItem('nexo-voice') || '{"muted":false,"deaf":false}');
 // Ajustes del micrófono y del sonido
-const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, sounds: true, mode: 'vad', pttKey: null, pttDelay: 200, rnn: false, showListen: true, showWatch: false, prewarm: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
+const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, sounds: true, mode: 'vad', pttKey: null, pttDelay: 200, rnn: false, nsLevel: 50, showListen: true, showWatch: false, prewarm: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
 const saveVP = () => localStorage.setItem('nexo-voice-prefs', JSON.stringify(VP));
 const V = { key: null, label: '', raw: null, stream: null, gateNode: null, peers: new Map(), chans: new Map(), list: new Map(), metas: new Map(), muted: prefs.muted, deaf: prefs.deaf, ring: null, incoming: null, ctx: null, meters: new Map(), levels: new Map(), tone: null, calling: null, screen: null, cam: null, videos: new Map(), watching: null, view: false, focus: null };
 const savePrefs = () => localStorage.setItem('nexo-voice', JSON.stringify({ muted: V.muted, deaf: V.deaf }));
@@ -1890,32 +1890,34 @@ function dropChan(key) { const ch = V.chans.get(key); if (ch && V.key !== key) {
 const myMeta = () => ({ id: C.me.id, w: 1, muted: V.muted, deaf: V.deaf, sharing: !!V.screen, cam: !!V.cam, camId: V.cam ? V.cam.id : null, screenId: V.screen ? V.screen.id : null, at: Date.now() });
 function pushMeta() { const ch = V.key && V.chans.get(V.key); if (ch) ch.track(myMeta()); trackMe(); }
 const actx = () => V.ctx || new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
-// Supresión de ruido fuerte (RNNoise, una red neuronal chiquita que corre en la PC)
+document.addEventListener('input', e => { if (e.target && e.target.name === 'nsLevel') { const em = e.target.closest('form, .ss-perm') && e.target.closest('label').querySelector('[data-nslvl]'); if (em) em.textContent = e.target.value; } });
+// Supresión de ruido con IA (DeepFilterNet 3, corre en la PC: el audio no sale a ningún lado)
 async function rnnNode(ctx) {
   if (!V.rnnReady || V.rnnCtx !== ctx) {
     V.rnnCtx = ctx;
     V.rnnReady = (async () => {
-      const b = await api.vendorFile('rnnoise_simd.wasm'); if (!b) throw new Error('falta el archivo');
-      await ctx.audioWorklet.addModule('vendor/rnnoise/workletProcessor.js');
-      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+      const b = await api.vendorFile('dfn3.wasm'); if (!b) throw new Error('falta el archivo');
+      const [mod] = await Promise.all([WebAssembly.compile(b), ctx.audioWorklet.addModule('vendor/dfn/voiceClarity.worklet.js')]);
+      return mod;
     })();
     V.rnnReady.catch(() => { V.rnnReady = null; });
   }
-  const wasmBinary = await V.rnnReady;
-  return new AudioWorkletNode(ctx, '@sapphi-red/web-noise-suppressor/rnnoise', { processorOptions: { maxChannels: 1, wasmBinary } });
+  const wasmModule = await V.rnnReady;
+  // DeepFilterNet 3: saca teclado, mouse, ventiladores y voces de fondo mucho mejor que RNNoise
+  return new AudioWorkletNode(ctx, 'voice-clarity-processor', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit', processorOptions: { wasmModule, enabled: true, attenuationLimitDb: VP.nsLevel, presenceGainDb: 2 } });
 }
 // Deja lista la supresión de ruido fuerte antes de la primera llamada (no usa el micrófono)
-if (VP.rnn) (window.requestIdleCallback || setTimeout)(() => { try { V.ctx = actx(); rnnNode(V.ctx).then(n => { try { n.port.postMessage('destroy'); } catch {} }).catch(() => {}); } catch {} }, { timeout: 8000 });
-const audioConstraints = () => ({ deviceId: VP.input ? { ideal: VP.input } : undefined, echoCancellation: VP.ec, noiseSuppression: VP.ns, autoGainControl: VP.agc, channelCount: 1 });
+if (VP.rnn) (window.requestIdleCallback || setTimeout)(() => { try { V.ctx = actx(); rnnNode(V.ctx).then(n => { try { n.port.postMessage({ type: 'destroy' }); } catch {} }).catch(() => {}); } catch {} }, { timeout: 8000 });
+const audioConstraints = () => ({ deviceId: VP.input ? { ideal: VP.input } : undefined, echoCancellation: VP.ec, noiseSuppression: VP.ns && !VP.rnn, autoGainControl: VP.agc, channelCount: 1 });
 // El micrófono pasa por una "puerta": si el sonido es más bajo que la sensibilidad elegida, no se manda
 async function openMic() {
   const raw = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(), video: false });
   const ctx = V.ctx = actx(); if (ctx.state === 'suspended') ctx.resume();
   const src = ctx.createMediaStreamSource(raw), gain = ctx.createGain(), dest = ctx.createMediaStreamDestination(), an = ctx.createAnalyser();
   an.fftSize = 1024;
-  if (V.rnn) { try { V.rnn.port.postMessage('destroy'); V.rnn.disconnect(); } catch {} V.rnn = null; }
+  if (V.rnn) { try { V.rnn.port.postMessage({ type: 'destroy' }); V.rnn.disconnect(); } catch {} V.rnn = null; }
   let head = src;
-  if (VP.rnn) { try { V.rnn = await rnnNode(ctx); src.connect(V.rnn); head = V.rnn; } catch (e) { console.warn('rnnoise', e); say('No pude prender la supresión de ruido fuerte; sigue la normal', I.info); } }
+  if (VP.rnn) { try { V.rnn = await rnnNode(ctx); src.connect(V.rnn); head = V.rnn; } catch (e) { console.warn('rnnoise', e); say('No pude prender la supresión de ruido con IA; sigue la normal', I.info); } }
   head.connect(an); head.connect(gain).connect(dest);
   V.raw = raw; V.gateNode = { gain, an, buf: new Float32Array(1024), open: 0, st: { floor: -70 } };
   return dest.stream;
@@ -2110,7 +2112,7 @@ function makePeer(id, warm) {
     e.track.onended = gone; e.track.onmute = gone; e.track.onunmute = () => { const m = V.videos.get(id) || new Map(); m.set(s.id, s); V.videos.set(id, m); renderVoiceDock(); renderCallView(); };
     renderVoiceDock(); renderCallView();
   };
-  pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'checking') diag('Probando caminos'); };
+  pc.oniceconnectionstatechange = () => { if (!peer.warm && pc.iceConnectionState === 'checking') diag('Probando caminos'); };
   pc.onnegotiationneeded = async () => {
     try { peer.making = true; await pc.setLocalDescription(); peer.sig({ sdp: pc.localDescription.toJSON() }); } catch {} finally { peer.making = false; }
   };
@@ -2438,7 +2440,8 @@ async function voiceSettings() {
     ${callDiagHTML()}
     <div class="vs-test"><button type="button" class="btn btn-plain sm" data-vstest>${vIc.mic}Probar micrófono</button><small>Te escuchás a vos mismo para ver cómo sonás.</small></div>
     <div class="ch-field"><span>Procesamiento de voz</span>
-      <label class="ss-perm slim"><div><b>Supresión de ruido fuerte <i class="vs-new">IA</i></b><small>Una red neuronal saca el teclado, el mouse, ventiladores y voces de fondo. Usa un poco más de procesador</small></div><input type="checkbox" class="sw" name="rnn" ${VP.rnn ? 'checked' : ''}></label>
+      <label class="ss-perm slim"><div><b>Supresión de ruido con IA <i class="vs-new">IA</i></b><small>Saca el teclado, el mouse, ventiladores y voces de fondo (DeepFilterNet 3). Corre en tu PC y usa un poco de procesador</small></div><input type="checkbox" class="sw" name="rnn" ${VP.rnn ? 'checked' : ''}></label>
+      <label class="ss-perm slim vs-nslvl"><div><b>Cuánto ruido sacar <em data-nslvl>${VP.nsLevel}</em></b><small>Más alto saca todo. Si te corta la voz cuando hablás bajo, bajalo</small></div><input type="range" name="nsLevel" min="20" max="100" step="5" value="${VP.nsLevel}"></label>
       <label class="ss-perm slim"><div><b>Supresión de ruido</b><small>La de Windows y Chrome: saca ruido parejo como el ventilador</small></div><input type="checkbox" class="sw" name="ns" ${VP.ns ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Cancelación de eco</b><small>Que no se escuche lo que sale de tus parlantes</small></div><input type="checkbox" class="sw" name="ec" ${VP.ec ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Volumen automático</b><small>Sube o baja tu voz para que se escuche pareja</small></div><input type="checkbox" class="sw" name="agc" ${VP.agc ? 'checked' : ''}></label></div>
@@ -2452,10 +2455,10 @@ async function voiceSettings() {
       ${localStorage.getItem('nexo-giphy') ? `<div class="ss-perm slim"><div><b>GIFs de GIPHY</b><small>Estás usando tu propia clave</small></div><button type="button" class="btn btn-plain sm" data-gifreset>Usar la de Nexo</button></div>` : ''}
       <div class="ss-perm slim"><div><b>Emojis propios</b><small>Poné imágenes PNG en la carpeta <code>emoji\\chat</code> de los datos de Nexo (por ejemplo 1f602.png) y se usan en vez de los emojis normales. Hay ${Object.keys(C.emo).length} cargados.</small></div></div></div>
   </div>`, 'Guardar', f => {
-    const changed = VP.input !== f.in.value || VP.ns !== f.ns.checked || VP.ec !== f.ec.checked || VP.agc !== f.agc.checked || VP.rnn !== f.rnn.checked;
+    const changed = VP.input !== f.in.value || VP.ns !== f.ns.checked || VP.ec !== f.ec.checked || VP.agc !== f.agc.checked || VP.rnn !== f.rnn.checked || (f.rnn.checked && VP.nsLevel !== Number(f.nsLevel.value));
     const mode = f.mode.value === 'ptt' && pttPick ? 'ptt' : 'vad';
     if (f.mode.value === 'ptt' && !pttPick) say('Para pulsar para hablar elegí una tecla. Quedó en detección de voz', I.info);
-    Object.assign(VP, { input: f.in.value, output: f.out.value, camera: f.cam.value, ns: f.ns.checked, ec: f.ec.checked, agc: f.agc.checked, sounds: f.snd.checked, rnn: f.rnn.checked, mode, pttKey: pttPick, pttDelay: Number(f.pttDelay.value), showListen: f.showListen.checked, showWatch: f.showWatch.checked, prewarm: f.prewarm.checked }); saveVP(); warmSync();
+    Object.assign(VP, { input: f.in.value, output: f.out.value, camera: f.cam.value, ns: f.ns.checked, ec: f.ec.checked, agc: f.agc.checked, sounds: f.snd.checked, rnn: f.rnn.checked, nsLevel: Number(f.nsLevel.value), mode, pttKey: pttPick, pttDelay: Number(f.pttDelay.value), showListen: f.showListen.checked, showWatch: f.showWatch.checked, prewarm: f.prewarm.checked }); saveVP(); warmSync();
     syncPtt(); lastMedia = '-'; trackMedia();
     V.peers.forEach(p => { try { if (p.audio.setSinkId) p.audio.setSinkId(VP.output || ''); } catch {} });
     if (f.compact.checked) localStorage.setItem('nexo-chat-compact', '1'); else localStorage.removeItem('nexo-chat-compact');
