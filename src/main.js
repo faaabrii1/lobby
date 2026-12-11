@@ -414,14 +414,15 @@ ipcMain.handle('set-sgdb-key', async (_e, key) => {
 });
 
 // ---- Copia de seguridad ----
-ipcMain.handle('backup-save', async () => {
+ipcMain.handle('backup-save', async (_e, local) => {
   const day = new Date().toISOString().slice(0, 10);
   const r = await dialog.showSaveDialog(win, { title: 'Guardar copia de Nexo', defaultPath: path.join(app.getPath('documents'), `Nexo-copia-${day}.lobby`), filters: [{ name: 'Copia de Nexo', extensions: ['lobby'] }] });
   if (r.canceled || !r.filePath) return null;
   const images = {};
   for (const o of Object.values(db.overrides)) for (const k of ['cover', 'heroFile', 'logoFile']) if (o[k] && fs.existsSync(o[k])) images[path.basename(o[k])] = fs.readFileSync(o[k]).toString('base64');
   const { sgdbKey, ...settings } = db.settings;
-  fs.writeFileSync(r.filePath, JSON.stringify({ app: 'lobby', version: app.getVersion(), date: Date.now(), data: { ...db, settings }, images }));
+  const loc = local && typeof local === 'object' ? Object.fromEntries(Object.entries(local).filter(([k, v]) => /^nexo-/.test(k) && typeof v === 'string' && v.length < 200000)) : {};
+  fs.writeFileSync(r.filePath, JSON.stringify({ app: 'lobby', version: app.getVersion(), date: Date.now(), data: { ...db, settings }, images, local: loc }));
   return r.filePath;
 });
 ipcMain.handle('backup-restore', async () => {
@@ -431,11 +432,13 @@ ipcMain.handle('backup-restore', async () => {
   if (!b || b.app !== 'lobby' || !b.data) return { error: true };
   const dir = file('covers'); fs.mkdirSync(dir, { recursive: true });
   for (const [name, data] of Object.entries(b.images || {})) fs.writeFileSync(path.join(dir, path.basename(name)), Buffer.from(data, 'base64'));
+  // Antes de reemplazar, queda una copia de lo que había (no se borra nunca)
+  try { const t = new Date(), pad = n => String(n).padStart(2, '0'); fs.writeFileSync(file(`library.antes-de-restaurar-${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}-${pad(t.getHours())}${pad(t.getMinutes())}.json`), JSON.stringify(db)); } catch {}
   const d = b.data;
   for (const o of Object.values(d.overrides || {})) for (const k of ['cover', 'heroFile', 'logoFile']) if (o[k]) o[k] = path.join(dir, path.basename(o[k]));
   db = { overrides: {}, manual: [], lastPlayed: {}, playCount: {}, ...d, settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}), sgdbKey: db.settings.sgdbKey || '' } };
   save();
-  return state();
+  return { ...state(), local: b.local && typeof b.local === 'object' ? b.local : {} };
 });
 
 // ---- Detalle del juego: info de la tienda + logros reales ----
@@ -856,14 +859,15 @@ app.whenReady().then(() => session.defaultSession.setDisplayMediaRequestHandler(
 const dlLibArg = shotMode ? process.argv.indexOf('--dllib') : -1;
 require('./nexo115')({ ipcMain, shell, getWin: () => win, steamInfo, extraLibs: dlLibArg > -1 ? [process.argv[dlLibArg + 1]] : [] });
 const n18 = require('./nexo18')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, shotMode });
+const n122 = require('./nexo122')({ app, ipcMain, shell, dialog, getWin: () => win, getDb: () => db, save, dataDir, shotMode });
 
 /* ---------- Atajos de teclado (se pueden cambiar en Ajustes) ---------- */
-const HK_DEFAULT = { show: 'Control+Alt+N', overlay: 'Control+Alt+O', panel: 'Control+Alt+G' };
+const HK_DEFAULT = { show: 'Control+Alt+N', overlay: 'Control+Alt+O', panel: 'Control+Alt+G', clip: 'Control+Alt+R' };
 const hotkeys = () => ({ ...HK_DEFAULT, ...((db.settings && db.settings.hotkeys) || {}) });
 function applyHotkeys() {
   const { globalShortcut } = require('electron');
   globalShortcut.unregisterAll();
-  const acts = { show: n18.toggleMain, overlay: n18.toggleOverlay, panel: n111.openPanel }, res = {}, hk = hotkeys();
+  const acts = { show: n18.toggleMain, overlay: n18.toggleOverlay, panel: n111.openPanel, clip: n122.clipHotkey }, res = {}, hk = hotkeys();
   for (const k of Object.keys(acts)) {
     if (!hk[k]) { res[k] = 'off'; continue; }
     try { res[k] = globalShortcut.register(hk[k], acts[k]) ? 'ok' : 'busy'; } catch { res[k] = 'bad'; }

@@ -66,6 +66,36 @@
   .btn { flex: 1; height: 40px; border-radius: 12px; background: rgba(255,255,255,.08); font-weight: 600; transition: background .2s, transform .2s; }
   .btn:hover { background: rgba(255,255,255,.14); } .btn:active { transform: scale(.97); }
   .btn.pri { background: var(--accent); color: #fff; }
+  /* Llamada y chat de Nexo */
+  .av { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center; overflow: hidden; background: hsl(var(--h) 45% 42%); font: 700 12px "Sora", sans-serif; color: #fff; }
+  .av img { width: 100%; height: 100%; object-fit: cover; }
+  .vc-ppl { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .vc-p { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 52px; }
+  .vc-p .av { width: 40px; height: 40px; box-shadow: 0 0 0 2px transparent; transition: box-shadow .15s; }
+  .vc-p.spk .av { box-shadow: 0 0 0 2.5px #3fd47a; }
+  .vc-p small { max-width: 100%; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vc-p .m { position: absolute; top: 26px; right: 4px; width: 16px; height: 16px; border-radius: 50%; background: #ff4d57; display: grid; place-items: center; }
+  .vc-p .m svg { width: 10px; height: 10px; stroke: #fff; stroke-width: 2.4; fill: none; }
+  .vc-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .vc-btns button { height: 36px; border-radius: 10px; background: rgba(255,255,255,.08); display: grid; place-items: center; transition: background .2s, transform .15s; }
+  .vc-btns button:hover { background: rgba(255,255,255,.14); } .vc-btns button:active { transform: scale(.95); }
+  .vc-btns button.on { background: rgba(255,77,87,.22); color: #ff8088; }
+  .vc-btns button.end { background: #e5343f; color: #fff; } .vc-btns button.end:hover { background: #ff4d57; }
+  .vc-btns svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .vc-ptt { margin: -4px 0 10px; font-size: 12px; color: var(--faint); }
+  .cm { display: flex; gap: 9px; padding: 5px 0; }
+  .cm .av { width: 26px; height: 26px; font-size: 11px; margin-top: 1px; }
+  .cm div { min-width: 0; flex: 1; } .cm b { font-size: 13px; } .cm b.me { color: var(--accent); }
+  .cm time { margin-left: 6px; font-size: 11px; color: var(--faint); }
+  .cm p { margin: 1px 0 0; font-size: 13px; color: rgba(255,255,255,.86); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .cm-form { display: flex; gap: 6px; margin-top: 10px; }
+  .cm-form input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: rgba(0,0,0,.3); box-shadow: inset 0 0 0 1px var(--line); color: #fff; font: inherit; outline: none; }
+  .cm-form input:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .cm-form button { width: 38px; height: 38px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; }
+  .cm-form svg { width: 16px; height: 16px; stroke: #fff; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .unr { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .unr span { padding: 3px 9px; border-radius: 99px; background: rgba(255,255,255,.07); font-size: 12px; color: var(--muted); }
+  .unr span b { color: #fff; margin-left: 4px; }
   .hint { text-align: center; color: var(--faint); font-size: 12px; }
   kbd { font: 600 11px "Barlow", sans-serif; padding: 2px 6px; border-radius: 5px; background: rgba(255,255,255,.1); }
 </style>

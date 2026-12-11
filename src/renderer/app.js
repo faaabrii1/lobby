@@ -560,6 +560,7 @@ function openSettings(sec) {
     ${tg('closeToTray', 'Seguir abierto al cerrar', 'Al tocar la X, Nexo queda en el ícono al lado del reloj: sigue midiendo horas y avisando ofertas. Clic derecho en el ícono para abrir tus últimos juegos.')}
     ${tg('minimizeOnPlay', 'Minimizar al jugar', 'Nexo se esconde cuando abrís un juego.')}
     ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Nexo está abierto, aunque esté minimizado.')}
+    <div class="row sub-row ${s.notify ? '' : 'dim'}"><label>Ofertas de deseados: avisarme desde<small>Solo te avisa si el descuento llega a este número o si el precio vuelve a bajar.</small></label><div class="seg mini">${[0, 25, 50, 75].map(v => `<button data-salemin="${v}" class="${(s.saleMin || 0) === v ? 'on' : ''}">${v ? '-' + v + '%' : 'Cualquiera'}</button>`).join('')}</div></div>
     <div class="row" id="discordRow" hidden>${'<label>Discord<small>Muestra en tu perfil de Discord a qué estás jugando, también con juegos que Discord no reconoce.</small></label>'}<button class="toggle ${s.discord !== false ? 'on' : ''}" data-tg="discord" title="Discord"></button></div>
     </section>
     <section class="set-sec" data-sec="accounts" ${setSec === 'accounts' ? '' : 'hidden'}><h3>Cuentas</h3><p class="lead">Conectá tus tiendas para ver todos tus juegos, también los que no instalaste.</p>
@@ -570,13 +571,14 @@ function openSettings(sec) {
     </section>
     <section class="set-sec" data-sec="library" ${setSec === 'library' ? '' : 'hidden'}><h3>Biblioteca</h3><p class="lead">Tus juegos, los que escondiste y tu copia de seguridad.</p>
     <div class="row"><label>Buscar juegos de nuevo<small>Revisa todas las tiendas por si instalaste algo y no aparece.</small></label><button class="btn btn-plain" id="sRescan">Buscar ahora</button></div>
-    <div class="row"><label>Copia de seguridad<small>Favoritos, portadas, nombres y ajustes en un archivo, para no perderlos si cambiás de PC.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
+    <div class="row"><label>Copia de seguridad<small>Favoritos, portadas, nombres, horas jugadas, deseados y ajustes (también los del chat y la voz) en un archivo, para no perderlos si cambiás de PC. Las cuentas no se guardan: en la otra PC volvés a entrar.</small></label><div style="display:flex;gap:8px"><button class="btn btn-plain" id="bkSave">Guardar</button><button class="btn btn-plain" id="bkLoad">Restaurar</button></div></div>
     <div class="row col"><label>Juegos ocultos<small>${hidden.length ? 'Tocá “Mostrar” para devolverlos a la biblioteca.' : 'No tenés juegos ocultos. Podés ocultar uno con clic derecho.'}</small></label>
       ${hidden.length ? `<div class="hidden-list">${hidden.map(g => `<div><span>${esc(g.name)}</span><button data-unhide="${esc(g.id)}">Mostrar</button></div>`).join('')}</div>` : ''}</div>
     </section>
     <section class="set-sec" data-sec="play" ${setSec === 'play' ? '' : 'hidden'}><h3>Mientras jugás</h3><p class="lead">La barra de rendimiento, el joystick y los atajos.</p>
     <div class="row"><label>Barra de rendimiento<small>CPU, placa de video, temperatura y RAM arriba del juego. Se ve con juegos en ventana o en pantalla completa sin bordes.</small></label><div class="row-btns"><div class="seg mini corner-seg" title="En qué esquina">${[['tl','↖'],['tr','↗'],['bl','↙'],['br','↘']].map(([k, a]) => `<button data-ovcorner="${k}" class="${(s.overlayCorner || 'tl') === k ? 'on' : ''}">${a}</button>`).join('')}</div><button class="toggle ${ovOn ? 'on' : ''}" data-ovtoggle title="Barra de rendimiento"></button></div></div>
     <div class="row"><label>Botones del joystick<small>Cómo se dibujan los botones en la ayuda de abajo. En automático se ajusta al joystick que estés usando (si tenés DSX abierto, muestra los de PlayStation).</small></label><div class="seg mini">${[['auto', 'Automático'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['nin', 'Nintendo']].map(([k, n]) => `<button data-padstyle="${k}" class="${(s.padStyle || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+    <div id="replayBox">${window.replayRow ? window.replayRow() : ''}</div>
     <div class="row col"><label>Atajos de teclado<small>Funcionan aunque estés en otra ventana. Tocá uno para cambiarlo y apretá la combinación nueva.</small></label><div class="hk-list" id="hkList"></div></div>
     </section>
     <section class="set-sec" data-sec="store" ${setSec === 'store' ? '' : 'hidden'}><h3>Tienda</h3><p class="lead">Cómo se calculan los precios en pesos.</p>
@@ -597,11 +599,12 @@ function openSettings(sec) {
       else if (t.dataset.unhide) { await update(await api.override(t.dataset.unhide, { hidden: null })); openSettings(); }
       else if (t.id === 'sRescan') { closeModal(); rescan(); }
       else if (t.id === 'sgOpen') openKeyHelp(false);
-      else if (t.id === 'bkSave') { const f = await api.backupSave(); if (f) toast('Copia guardada'); }
+      else if (t.id === 'bkSave') { const loc = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^nexo-/.test(k)) loc[k] = localStorage.getItem(k); } const f = await api.backupSave(loc); if (f) toast('Copia guardada'); }
       else if (t.id === 'bkLoad') confirm_('¿Restaurar una copia?', 'Vas a reemplazar tus favoritos, portadas, nombres y ajustes actuales por los de la copia.', 'Elegir copia', async () => {
         const r = await api.backupRestore(); if (!r) return;
         if (r.error) return toast('Ese archivo no es una copia de Nexo', I.info);
-        await update(r); toast('Copia restaurada');
+        const { local, ...rest } = r; for (const [k, v] of Object.entries(local || {})) if (/^nexo-/.test(k) && typeof v === 'string') localStorage.setItem(k, v);
+        await update(rest); toast(Object.keys(local || {}).length ? 'Copia restaurada. Los ajustes del chat se aplican al reiniciar Nexo' : 'Copia restaurada');
       });
     };
     box.querySelector('#cardSize').oninput = e => document.documentElement.style.setProperty('--card', e.target.value + 'px');
@@ -621,7 +624,7 @@ function openSettings(sec) {
 }
 
 /* ---------- Atajos de teclado editables ---------- */
-const HK_INFO = [['show', 'Mostrar u ocultar Nexo', 'Trae Nexo al frente o lo esconde.'], ['overlay', 'Barra de rendimiento', 'Prende o apaga la barra arriba del juego.'], ['panel', 'Panel mientras jugás', 'Abre el panel rápido encima del juego.']];
+const HK_INFO = [['show', 'Mostrar u ocultar Nexo', 'Trae Nexo al frente o lo esconde.'], ['overlay', 'Barra de rendimiento', 'Prende o apaga la barra arriba del juego.'], ['panel', 'Panel mientras jugás', 'Abre el panel rápido encima del juego.'], ['clip', 'Guardar repetición', 'Guarda los últimos segundos de tu pantalla (hay que prender la repetición instantánea).']];
 const HK_NAMES = { Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Super: 'Win', Up: '↑', Down: '↓', Left: '←', Right: '→', Plus: '+', Minus: '-', Space: 'Espacio', Backspace: 'Borrar', Delete: 'Supr', PageUp: 'RePág', PageDown: 'AvPág', Insert: 'Insert', Home: 'Inicio', End: 'Fin', Tab: 'Tab' };
 const hkKbd = acc => acc ? acc.split('+').map(k => `<kbd>${esc(HK_NAMES[k] || k)}</kbd>`).join('') : '<span class="hk-off">Sin atajo</span>';
 function hkFromEvent(e) {
@@ -1120,6 +1123,30 @@ async function loadActivity() {
     const m = totAll[i], lvl = !m ? 0 : m < maxAll * .25 ? 1 : m < maxAll * .5 ? 2 : m < maxAll * .75 ? 3 : 4;
     return `<i class="hm l${lvl}" title="${new Date(d.day + 'T12:00').toLocaleDateString('es', { day: 'numeric', month: 'short' })}: ${m ? hm(m) : 'sin jugar'}"></i>`;
   })).join('');
+  // Horas por semana (de lunes a domingo) y cómo viene esta semana contra la anterior
+  const wk = []; { let cur = null; for (let i = 0; i < all.length; i++) { const dt = new Date(all[i].day + 'T12:00'); if (!cur || dt.getDay() === 1) { cur = { start: dt, m: 0, n: 0, games: {} }; wk.push(cur); } cur.m += totAll[i]; cur.n++; if (totAll[i] >= 10) cur.days = (cur.days || 0) + 1; for (const [id, m] of Object.entries(all[i].games)) cur.games[id] = (cur.games[id] || 0) + m; } }
+  // Solo las semanas desde que Nexo empezó a medir
+  const sinceD = new Date(a.since || 0); sinceD.setHours(0, 0, 0, 0); const sinceMon = new Date(sinceD); sinceMon.setDate(sinceD.getDate() - (sinceD.getDay() + 6) % 7);
+  const weeks = wk.filter(w => w.start >= sinceMon - 864e5 / 2).slice(-12);
+  const thisW = wk[wk.length - 1], prevW = wk.length > 1 ? wk[wk.length - 2] : null;
+  // Para comparar justo: los mismos días de la semana pasada
+  const prevSame = prevW ? all.slice(Math.max(0, all.length - thisW.n - 7), all.length - 7).reduce((x, d) => x + sum(d), 0) : 0;
+  const diff = prevW && prevW.start >= sinceMon - 864e5 / 2 && sinceD <= prevW.start ? thisW.m - prevSame : null;
+  const maxW = Math.max(60, ...weeks.map(w => w.m));
+  const wTop = Object.entries(thisW.games).map(([id, m]) => ({ g: st.games.find(x => x.id === id), m })).filter(x => x.g).sort((x, y) => y.m - x.m)[0];
+  const avgW = weeks.length > 1 ? Math.round(weeks.slice(0, -1).reduce((x, w) => x + w.m, 0) / (weeks.length - 1)) : 0;
+  const wLbl = d => d.toLocaleDateString('es', { day: 'numeric', month: 'short' }).replace('.', '');
+  const weekHTML = `<div class="act-week">
+      <div class="hw wk-sum"><div class="hw-head"><span class="hw-kind">Tu semana</span><span class="wk-range">desde el lunes ${wLbl(thisW.start)}</span></div>
+        <div class="hw-big"><b>${thisW.m >= 60 ? hours(thisW.m) : thisW.m}</b><span>${thisW.m >= 60 ? 'horas' : 'minutos'} esta semana</span></div>
+        <div class="wk-facts">
+          ${diff === null ? '' : `<div class="wk-fact ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}"><b>${diff === 0 ? 'Igual' : (diff > 0 ? '↑ ' : '↓ ') + hm(Math.abs(diff))}</b><span>${diff === 0 ? 'que' : diff > 0 ? 'más que' : 'menos que'} a esta altura de la semana pasada</span></div>`}
+          <div class="wk-fact"><b>${thisW.days || 0} de ${thisW.n}</b><span>días con al menos 10 minutos</span></div>
+          ${wTop ? `<button class="wk-fact game" data-open="${esc(wTop.g.id)}">${wTop.g.cover ? `<img src="${esc(wTop.g.cover)}" alt="">` : ''}<span><b>${esc(wTop.g.name)}</b><span>lo que más jugaste · ${hm(wTop.m)}</span></span></button>` : ''}
+        </div></div>
+      <div class="hw wk-chart"><div class="hw-head"><span class="hw-kind">Horas por semana</span>${avgW ? `<span class="wk-range">promedio ${hm(avgW)}</span>` : ''}</div>
+        <div class="wbars" style="--avg:${avgW / maxW * 100}%">${avgW ? '<i class="wavg"></i>' : ''}${weeks.map((w, i) => { const last = i === weeks.length - 1; return `<div class="wbar${last ? ' now' : ''}" title="Semana del ${wLbl(w.start)}: ${w.m ? hm(w.m) : 'sin jugar'}"><em>${w.m >= 60 ? Math.round(w.m / 60) + ' h' : w.m ? w.m + 'm' : ''}</em><i style="height:${w.m / maxW * 100}%"></i><span>${last ? 'esta' : wLbl(w.start)}</span></div>`; }).join('')}</div></div>
+    </div>`;
   const playing = a.playing.map(id => st.games.find(x => x.id === id)).filter(Boolean);
   let fr = '';
   if (f.status === 'ok') {
@@ -1141,6 +1168,7 @@ async function loadActivity() {
       <div class="hw"><div class="hw-head"><span class="hw-kind">Lo que más jugaste ${actRange === 'month' ? 'este mes' : 'esta semana'}</span></div>
         ${top.length ? `<div class="toplist">${top.map(({ g, m }) => `<button class="top-row" data-open="${esc(g.id)}"><span class="top-name">${storeLogo(g.source)}${esc(g.name)}</span>${bar(m / top[0].m * 100, 'flat')}<b>${hm(m)}</b></button>`).join('')}</div>` : '<p class="pane-note">Todavía no hay datos. Jugá algo con Nexo abierto y aparece acá.</p>'}</div>
     </div>
+    ${weekHTML}
     <h3 class="sec-title">Últimos 3 meses<span>Cada cuadrado es un día: más color, más tiempo jugado</span></h3>
     <div class="heat"><div class="heat-days"><span>lun</span><span></span><span>mié</span><span></span><span>vie</span><span></span><span>dom</span></div><div class="heat-grid">${cells}</div></div>
     <h3 class="sec-title">Amigos de Steam${f.status === 'ok' ? `<button class="link" data-friendroul>${I.dice}Sortear un juego con amigos</button>` : ''}</h3>${fr}
@@ -2191,6 +2219,7 @@ document.addEventListener('click', e => {
   if (t.closest('#bigBtn')) return openBig();
 });
 
+document.addEventListener('click', e => { const b = e.target.closest('[data-salemin]'); if (!b) return; const v = Number(b.dataset.salemin); setSetting({ saleMin: v }).then(() => { document.querySelectorAll('[data-salemin]').forEach(x => x.classList.toggle('on', x === b)); toast(v ? `Te aviso cuando un deseado tenga -${v}% o más` : 'Te aviso de cualquier oferta de tus deseados'); }); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-padstyle]'); if (!b) return; setSetting({ padStyle: b.dataset.padstyle }).then(() => { document.querySelectorAll('[data-padstyle]').forEach(x => x.classList.toggle('on', x === b)); padHints(); toast(b.dataset.padstyle === 'auto' ? 'Los botones se ajustan a tu joystick' : 'Botones de ' + PAD_NAMES[b.dataset.padstyle], I.check); }); });
 
 

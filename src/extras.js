@@ -297,7 +297,7 @@ module.exports = function extras(ctx) {
       const p = prices[id], it = w[id]; if (!p || p.free) continue;
       const dropped = it.lastFinal != null && p.final < it.lastFinal - 0.001;
       const newSale = p.discount > 0 && !(it.lastDiscount > 0);
-      if ((dropped || newSale) && p.discount > 0) notify(`${it.name} está en oferta`, `-${p.discount}%: ahora ${await ars(p.final)} (antes ${await ars(p.initial)})`, `https://store.steampowered.com/app/${id}/`);
+      if ((dropped || newSale) && p.discount > 0 && p.discount >= (Number(d.settings && d.settings.saleMin) || 0)) notify(`${it.name} está en oferta`, `-${p.discount}%: ahora ${await ars(p.final)} (antes ${await ars(p.initial)})`, `https://store.steampowered.com/app/${id}/`);
       it.lastFinal = p.final; it.lastDiscount = p.discount;
     }
     save();
