@@ -3944,9 +3944,12 @@ body.light span.nf.nf-chrome { background: linear-gradient(180deg, #4b5563 0%, #
 .pe-colors .pe-none { width: auto; height: 30px; padding: 0 12px; border-radius: 9px; background: var(--ink-0); box-shadow: none; transform: none; }
 .pe-colors .pe-none.on { box-shadow: none; }
 .pf.themed .pf-banner:not([style*="url("]) { background: radial-gradient(70% 120% at 85% 0%, color-mix(in srgb, var(--t1) 75%, transparent), transparent 70%), linear-gradient(150deg, color-mix(in srgb, var(--t1) 55%, #000) 0%, color-mix(in srgb, var(--t2) 45%, transparent) 100%) !important; }
-/* La actividad en la lista de miembros se lee entera (hasta 2 líneas) */
-.ch-mem small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow: hidden; line-height: 1.32; overflow-wrap: anywhere; margin-top: 1px; }
-.ch-mem small svg { display: inline-block; vertical-align: -2px; margin-right: 4px; }
-.ch-mem small > * { vertical-align: middle; }
-.ch-mem small .act { display: inline; white-space: normal; overflow: visible; }
+/* La actividad en la lista de miembros: una línea; si no entra, se desliza ida y vuelta.
+   Solo con CSS (unidades del contenedor): si el texto entra, el desplazamiento da 0 y no se mueve. */
+.ch-mem small { display: block; white-space: nowrap; overflow: hidden; container-type: inline-size; margin-top: 1px; line-height: 1.35;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 5px, #000 calc(100% - 14px), transparent); mask: linear-gradient(90deg, transparent, #000 5px, #000 calc(100% - 14px), transparent); padding-left: 2px; }
+.ch-mem small .act { display: inline-block; overflow: visible; white-space: nowrap; animation: memMq 11s ease-in-out infinite; will-change: transform; }
 .ch-mem small .act svg { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+.ch-mem:hover small .act { animation-duration: 7s; }
+@keyframes memMq { 0%, 18% { transform: translateX(0); } 50%, 68% { transform: translateX(min(0px, calc(100cqw - 100% - 6px))); } 100% { transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) { .ch-mem small .act { animation: none; } }
