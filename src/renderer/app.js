@@ -391,6 +391,18 @@ async function addGame() {
 }
 
 /* ---------- Menú contextual ---------- */
+// Ubica un menú dentro de la ventana. Mide el tamaño real (offsetWidth/Height no cuentan la animación de entrada);
+// si no entra hacia abajo se abre hacia arriba, y si la ventana es muy baja se puede desplazar.
+function placeMenu(m, x, y) {
+  m.style.maxHeight = ''; m.style.left = '0px'; m.style.top = '0px';
+  const full = m.offsetHeight, w = m.offsetWidth, h = Math.min(full, innerHeight - 16);
+  if (full > h) m.style.maxHeight = h + 'px';
+  const top = h <= innerHeight - y - 10 ? y : h <= y - 10 ? y - h : innerHeight - h - 8;
+  const left = x + w > innerWidth - 10 ? x - w : x;
+  m.style.transformOrigin = `${left < x ? 'right' : 'left'} ${top < y ? 'bottom' : 'top'}`;
+  m.style.left = Math.max(8, Math.min(left, innerWidth - w - 8)) + 'px';
+  m.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px';
+}
 function openMenu(id, x, y) {
   const g = byId(id); if (!g) return;
   const m = $('#menu');
@@ -411,9 +423,7 @@ function openMenu(id, x, y) {
     <button data-m="uninstall" class="danger">${I.trash}Desinstalar…</button>
     ${g.source === 'manual' ? `<button data-m="remove">${I.eyeOff}Quitar de Nexo (sin borrar)</button>` : ''}`;
   m.hidden = false;
-  const r = m.getBoundingClientRect();
-  m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 10)) + 'px';
-  m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 10)) + 'px';
+  placeMenu(m, x, y);
   m.onclick = async e => {
     const b = e.target.closest('[data-m]'); if (!b) return;
     closeMenu();

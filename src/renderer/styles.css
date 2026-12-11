@@ -3953,3 +3953,5 @@ body.light span.nf.nf-chrome { background: linear-gradient(180deg, #4b5563 0%, #
 .ch-mem:hover small .act { animation-duration: 7s; }
 @keyframes memMq { 0%, 18% { transform: translateX(0); } 50%, 68% { transform: translateX(min(0px, calc(100cqw - 100% - 6px))); } 100% { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { .ch-mem small .act { animation: none; } }
+
+.menu { overflow-y: auto; scrollbar-width: thin; }
