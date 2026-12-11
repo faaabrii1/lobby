@@ -1648,11 +1648,11 @@ function profileDialog() {
     const upd = { name, pronouns: f.pr.value.trim() || null, bio: f.b.value.trim() || null, custom_status: f.cs.value.trim() || null, avatar: draft.avatar || null, banner: draft.banner || null, accent: draft.accent || null };
     const dk = Object.fromEntries(Object.entries(draft.deco).filter(([, v]) => v)); upd.deco = Object.keys(dk).length ? dk : null;
     let { data, error } = await sb.from('profiles').update(upd).eq('id', C.me.id).select().single();
-    if (error && /deco/.test(error.message || '')) { delete upd.deco; ({ data, error } = await sb.from('profiles').update(upd).eq('id', C.me.id).select().single()); if (!error) say('Se guardó el perfil, pero para la decoración falta correr chat6.sql en Supabase', I.info); }
+    if (error && upd.deco !== undefined && /deco|permission denied/i.test(error.message || '')) { delete upd.deco; ({ data, error } = await sb.from('profiles').update(upd).eq('id', C.me.id).select().single()); if (!error) { say('Se guardó el perfil, pero para la decoración falta correr chat6.sql en Supabase', I.info); upd.noDeco = 1; } }
     if (error) { oops(sqlErr(error) ? 'Falta correr chat2.sql en Supabase' : 'No se pudo guardar', error); return false; }
     C.me = data; C.profiles.set(data.id, data);
     localStorage.setItem('nexo-share-games', f.g.checked ? '1' : '0'); shareGames();
-    renderSoft(); if (C.room) renderMsgs(); say('Perfil guardado');
+    renderSoft(); if (C.room) renderMsgs(); if (!upd.noDeco) say('Perfil guardado');
   }, 'wide');
   const f = bg.querySelector('form');
   const prev = () => {

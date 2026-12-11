@@ -10,3 +10,7 @@ alter table public.profiles drop constraint if exists profiles_deco_ok;
 alter table public.profiles add constraint profiles_deco_ok check (
   deco is null or (jsonb_typeof(deco) = 'object' and octet_length(deco::text) <= 400)
 );
+
+-- Permiso para que cada uno pueda cambiar su propia decoración
+-- (la tabla da permisos de edición columna por columna).
+grant update (deco) on public.profiles to authenticated;
