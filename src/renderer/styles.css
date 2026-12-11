@@ -3752,3 +3752,42 @@ body.in-chat.has-tray .chat, body.in-chat.has-tray .ss { bottom: 64px; }
 #nxTray .tb-game { padding: 0 12px 0 6px; }
 #nxTray .tb-clip { padding: 0 12px 0 10px; }
 @media (max-width: 1000px) { #nxTray .tb-music { width: 230px; flex-basis: 230px; } #nxTray .vc-top > div, #nxTray .vc-ppl { display: none; } }
+/* 1.24.1: isla prolija */
+#nxTray > * + *::after { content: none; }
+#nxTray > .tb-sep { margin-left: 9px; }
+#nxTray > .tb-sep::before { content: ""; position: absolute; left: -7px; top: 9px; bottom: 9px; width: 1px; background: rgba(255,255,255,.1); pointer-events: none; }
+body.light #nxTray > .tb-sep::before { background: rgba(0,0,0,.1); }
+/* misma letra y mismo alto para todo */
+#nxTray .tb-t b, #nxTray .vc-top b, #nxTray .dl-head-t b { font-size: 12.5px; font-weight: 600; line-height: 16px; color: var(--text); }
+#nxTray .tb-t small, #nxTray .vc-top small { font-size: 11px; line-height: 14px; color: var(--muted); }
+/* llamada en dos líneas como lo demás */
+#nxTray .vc-top > div { flex-direction: column; align-items: flex-start; gap: 0; margin-right: 6px; }
+#nxTray .vc-top small { display: flex; }
+#nxTray .vc-top small em { display: none; }
+#nxTray .vc-top b { max-width: 140px; }
+#nxTray .vc-ppl { padding: 0 6px 0 0; }
+#nxTray .vc-ctl { gap: 2px; padding-left: 0; }
+#nxTray .vc-ctl > * { width: 30px; height: 30px; border-radius: 50%; }
+#nxTray .vc-hang { width: 40px; height: 30px; border-radius: 15px; margin-left: 4px; }
+/* música: tapa limpia y barrita solo debajo del texto */
+#nxTray .tb-music { padding: 0 6px 0 5px; gap: 10px; }
+#nxTray .tb-src { right: -3px; bottom: -3px; width: 12px; height: 12px; box-shadow: 0 0 0 2px rgba(18,18,22,1); }
+#nxTray .tb-src svg { width: 12px; height: 12px; }
+#nxTray .tb-mtxt { padding-bottom: 3px; }
+#nxTray .tb-mbar { left: 45px; right: 102px; bottom: 3px; height: 8px; }
+#nxTray .tb-mbar::before, #nxTray .tb-mbar i { border-radius: 2px; }
+#nxTray .tb-mctl { gap: 2px; }
+/* juego */
+#nxTray .tb-game { gap: 10px; padding: 0 12px 0 5px; }
+#nxTray .tb-game img { width: 23px; height: 30px; }
+/* clips */
+#nxTray .tb-clip { gap: 10px; }
+/* descargas */
+#nxTray .dl-head { gap: 10px; }
+#nxTray .dl-head-t { align-items: center; }
+@media (max-width: 1000px) { #nxTray .tb-mbar { left: 45px; right: 40px; } }
+#nxTray .tb-music { overflow: visible; min-width: 210px; flex: 0 1 300px; }
+#nxTray .tb-game, #nxTray .tb-clip, #nxTray .vc-dock, #nxTray .dl-dock { flex-shrink: 0; }
+#nxTray .tb-game .tb-t b { max-width: 150px; }
+#nxTray .tb-clip .tb-t, #nxTray .tb-game .tb-t, #nxTray .vc-top > div { flex: none; }
+#nxTray .tb-clip, #nxTray .tb-game { width: max-content; }

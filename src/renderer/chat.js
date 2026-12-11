@@ -1838,7 +1838,7 @@ const vIc = {
   micOff: '<svg viewBox="0 0 24 24"><path d="M15 9.5V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5M5 11a7 7 0 0 0 11.4 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/></svg>',
   head: '<svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3M4 15a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2zM20 15a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2z"/></svg>',
   headOff: '<svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 12.5-6.6M20 12v3M4 15a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2zM17 13h1a2 2 0 0 1 2 2v3M3 3l18 18"/></svg>',
-  hang: '<svg viewBox="0 0 24 24"><path d="M3 14.5c5-5 13-5 18 0l-2 3-3.5-1.5v-3a10 10 0 0 0-7 0v3L5 17.5z"/></svg>',
+  hang: '<svg viewBox="0 0 24 24"><path transform="translate(0 -2.1)" d="M3 14.5c5-5 13-5 18 0l-2 3-3.5-1.5v-3a10 10 0 0 0-7 0v3L5 17.5z"/></svg>',
   vol: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
   screen: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M12 13V7M9 10l3-3 3 3"/></svg>',
   screenOff: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M9.5 7.5l5 5M14.5 7.5l-5 5"/></svg>',
@@ -1866,6 +1866,8 @@ function voiceChan(key) {
   // Saludo al entrar: la conexión arranca sin esperar a que se actualice la lista de presentes
   ch.on('broadcast', { event: 'hello' }, ({ payload: p }) => {
     if (V.key !== key || !p || p.id === C.me.id || (p.to && p.to !== C.me.id)) return;
+    // Si el que entró ya manda la oferta, se espera; por las dudas, a los 2,5 s se arranca igual
+    if (Array.isArray(p.offering) && p.offering.includes(C.me.id)) { setTimeout(() => { if (V.key === key && !V.peers.has(p.id) && C.me.id < p.id) makePeer(p.id); }, 2500); return; }
     if (C.me.id < p.id) { if (!V.peers.has(p.id)) makePeer(p.id); }
     else if (!p.to) ch.send({ type: 'broadcast', event: 'hello', payload: { id: C.me.id, to: p.id } });
   });
@@ -1891,6 +1893,8 @@ async function rnnNode(ctx) {
   const wasmBinary = await V.rnnReady;
   return new AudioWorkletNode(ctx, '@sapphi-red/web-noise-suppressor/rnnoise', { processorOptions: { maxChannels: 1, wasmBinary } });
 }
+// Deja lista la supresión de ruido fuerte antes de la primera llamada (no usa el micrófono)
+if (VP.rnn) (window.requestIdleCallback || setTimeout)(() => { try { V.ctx = actx(); rnnNode(V.ctx).then(n => { try { n.port.postMessage('destroy'); } catch {} }).catch(() => {}); } catch {} }, { timeout: 8000 });
 const audioConstraints = () => ({ deviceId: VP.input ? { ideal: VP.input } : undefined, echoCancellation: VP.ec, noiseSuppression: VP.ns, autoGainControl: VP.agc, channelCount: 1 });
 // El micrófono pasa por una "puerta": si el sonido es más bajo que la sensibilidad elegida, no se manda
 async function openMic() {
@@ -1948,7 +1952,10 @@ async function joinVoice(key, label, withCam) {
   V.key = key; V.label = label; V.stream = stream;
   V.stream.getAudioTracks().forEach(t => t.enabled = !V.muted);
   meter(C.me.id, V.raw);
-  ch.send({ type: 'broadcast', event: 'hello', payload: { id: C.me.id } });
+  // El que entra arranca la conexión con los que ya están: un viaje menos por el servidor
+  const here = Object.keys(ch.presenceState()).filter(id => id !== C.me.id);
+  ch.send({ type: 'broadcast', event: 'hello', payload: { id: C.me.id, offering: here } });
+  for (const id of here) if (!V.peers.has(id)) makePeer(id);
   await ch.track(myMeta());
   syncPeers(Object.keys(ch.presenceState()));
   diag('Entraste');
@@ -2038,12 +2045,12 @@ function makePeer(id) {
   const kick = () => {
     if (V.peers.get(id) !== peer || pc.connectionState === 'connected' || pc.signalingState === 'closed') return;
     // Si se está armando (probando caminos), se le da tiempo: reiniciar ahí lo hace más lento
-    const stuck = !pc.remoteDescription || ['disconnected', 'failed'].includes(pc.iceConnectionState) || Date.now() - peer.born > 15000;
+    const stuck = !pc.remoteDescription || ['disconnected', 'failed'].includes(pc.iceConnectionState) || Date.now() - peer.born > 7000;
     if (!stuck) { peer.wd = setTimeout(kick, 2000); return; }
     peer.tries = (peer.tries || 0) + 1; if (peer.tries > 3) return;
     diag('Reintento ' + peer.tries); try { pc.restartIce(); } catch {} peer.born = Date.now(); peer.wd = setTimeout(kick, 6000);
   };
-  peer.wd = setTimeout(kick, 5000);
+  peer.wd = setTimeout(kick, 3500);
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'connected') { pc.getSenders().filter(x => x.track && x.track.kind === 'audio').forEach(x => { try { const pr = x.getParameters(); if (!pr.encodings || !pr.encodings.length) pr.encodings = [{}]; pr.encodings[0].maxBitrate = (V.bitrate || 64) * 1000; x.setParameters(pr).catch(() => {}); } catch {} }); clearTimeout(peer.wd); peer.tries = 0; diag('Voz conectada'); pairInfo(pc).then(i => { if (i) { V.rtt = i.rtt; saveDiag({ type: i.type, rtt: i.rtt }); renderChDock(); } else saveDiag(); }); }
     if (pc.iceConnectionState === 'checking') diag('Probando caminos');

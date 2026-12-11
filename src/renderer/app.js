@@ -4011,7 +4011,12 @@ PAD_ATTRS.push('data-rgo', 'data-ropt', 'data-rplanet', 'data-rjump');
 function nxTray() { let t = document.getElementById('nxTray'); if (!t) { t = document.createElement('div'); t.id = 'nxTray'; document.body.append(t); } return t; }
 function syncTray() {
   const t = document.getElementById('nxTray'); if (!t) return;
-  const vis = [...t.children].some(c => !c.classList.contains('out') && getComputedStyle(c).display !== 'none');
+  // Orden fijo (juego, llamada, música, grabación, descargas) y una línea entre cada cosa que se ve
+  const rank = c => ({ tbGame: 1, vcDock: 2, tbMusic: 3, tbClip: 4, dlDock: 9 }[c.id] || 5);
+  const kids = [...t.children], sorted = [...kids].sort((a, b) => rank(a) - rank(b));
+  if (sorted.some((c, i) => c !== kids[i])) sorted.forEach(c => t.append(c));
+  let first = true, vis = false;
+  for (const c of sorted) { const on = !c.classList.contains('out') && getComputedStyle(c).display !== 'none'; c.classList.toggle('tb-sep', on && !first); if (on) { first = false; vis = true; } }
   document.body.classList.toggle('has-tray', vis);
 }
 window.nxTray = nxTray; window.syncTray = syncTray;
