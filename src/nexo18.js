@@ -94,12 +94,10 @@ module.exports = function nexo18(ctx) {
 
   function setup() {
     if (shotMode) return;
-    globalShortcut.register(KEYS.show, toggleMain);
-    globalShortcut.register(KEYS.overlay, toggleOverlay);
     app.on('will-quit', () => globalShortcut.unregisterAll());
     applyLogin();
     setTimeout(checkUpdates, 90e3);
     setInterval(checkUpdates, 10 * 60e3);
   }
-  return { setup, keys: KEYS };
+  return { setup, keys: KEYS, toggleMain, toggleOverlay };
 };

@@ -295,10 +295,9 @@ module.exports = function nexo111(ctx) {
 
   function setup() {
     if (!shotMode) {
-      try { globalShortcut.register(PANEL_KEY, openPanel); } catch {}
       setTimeout(() => checkFreebies().catch(() => {}), 60e3);
       setInterval(() => checkFreebies().catch(() => {}), 4 * 3600e3);
     }
   }
-  return { setup, PANEL_KEY };
+  return { setup, PANEL_KEY, openPanel };
 };

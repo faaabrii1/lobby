@@ -38,6 +38,7 @@ const QUICK = ['👍', '❤️', '😂', '🔥', '😮', '😢', '🎮', '🏆']
 const lastRead = JSON.parse(localStorage.getItem('nexo-chat-read') || '{}');
 const saveRead = () => localStorage.setItem('nexo-chat-read', JSON.stringify(lastRead));
 const ic = {
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   hash: '<svg viewBox="0 0 24 24"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/></svg>',
@@ -396,7 +397,7 @@ function render() {
       <small>No hace falta mail ni contraseña: tu cuenta queda guardada en este Nexo.</small></div></div>`;
     return;
   }
-  v.innerHTML = `<div class="ch-app">
+  v.innerHTML = `<div class="ch-app ${localStorage.getItem('nexo-chat-nomem') ? 'no-mem' : ''}">
     <nav class="ch-rail" id="chRail"></nav>
     <aside class="ch-side" id="chSide"></aside>
     <section class="ch-main" id="chMain"></section>
@@ -430,12 +431,13 @@ function renderSide() {
   const el = $('#chSide'); if (!el) return;
   if (C.view.type === 'home') {
     const req = C.friends.filter(f => !f.accepted && f.requested_by !== C.me.id);
-    el.innerHTML = `<div class="ch-side-h"><b>Mensajes directos</b></div>
+    el.innerHTML = `<div class="ch-side-h"><label class="ch-find">${ic.search || ''}<input id="chDmFind" placeholder="Buscar conversación" autocomplete="off"></label></div>
       <div class="ch-side-list">
         <button class="ch-row ${!C.room ? 'on' : ''}" data-chfriends>${ic.users}<span>Amigos</span>${req.length ? `<i class="ch-pill">${req.length}</i>` : ''}</button>
         <div class="ch-label">Conversaciones</div>
         ${C.dms.length ? C.dms.map(d => { const p = prof(d.other), k = 'dm:' + d.id, n = C.unread.get(k); return `<button class="ch-row dm ${roomKey() === k ? 'on' : ''} ${n ? 'unread' : ''}" data-chdm="${d.id}">${avatar(p, 'sm')}<span><b>${esc(p ? p.name : '…')}</b>${activity(p) ? `<small>${activity(p)}</small>` : ''}</span>${n ? `<i class="ch-pill">${n}</i>` : ''}</button>`; }).join('') : '<p class="ch-empty-s">Todavía no hablaste con nadie. Sumá un amigo con su código.</p>'}
       </div>${meCard()}`;
+    const fi = $('#chDmFind'); if (fi) fi.oninput = () => { const q = fi.value.trim().toLowerCase(); el.querySelectorAll('.ch-row.dm').forEach(b => b.hidden = q && !b.textContent.toLowerCase().includes(q)); };
     return;
   }
   const s = curServer(); if (!s) return;
@@ -462,7 +464,8 @@ function renderHeader() {
   const inCall = C.room && C.room.type === 'dm' && V.key === 'vd:' + C.room.id;
   h.innerHTML = `<span class="ch-head-i">${t.icon}</span><b ${t.uid ? `class="ch-head-who" data-chuser="${t.uid}"` : ''}>${esc(t.name)}</b>${t.sub ? `<span class="ch-head-sub">${emoText(esc(t.sub))}</span>` : ''}
     <div class="ch-head-act">${C.room && C.room.type === 'dm' ? (inCall ? '<span class="ch-live">En llamada</span>' : `<button class="ch-icon" data-chcall="${C.room.id}" title="Llamar">${vIc.phone}</button><button class="ch-icon" data-chcall="${C.room.id}" data-cam="1" title="Videollamada">${vIc.cam}</button>`) : ''}
-    ${C.room ? `<button class="ch-icon" data-chsched title="Mensajes programados">${ic.clock}</button>` : ''}</div>`;
+    ${C.room ? `<button class="ch-icon" data-chsched title="Mensajes programados">${ic.clock}</button>` : ''}
+    <button class="ch-icon ${localStorage.getItem('nexo-chat-nomem') ? '' : 'on'}" data-chmemtoggle title="${C.room && C.room.type === 'dm' ? 'Mostrar el perfil' : 'Mostrar la lista de miembros'}">${ic.users}</button></div>`;
 }
 function renderMain() {
   const el = $('#chMain'); if (!el) return;
@@ -1216,7 +1219,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#chSet'
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun1.l.google.com:19302' }];
 const prefs = JSON.parse(localStorage.getItem('nexo-voice') || '{"muted":false,"deaf":false}');
 // Ajustes del micrófono y del sonido
-const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gate: 18, vols: {}, sounds: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
+const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, sounds: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
 const saveVP = () => localStorage.setItem('nexo-voice-prefs', JSON.stringify(VP));
 const V = { key: null, label: '', raw: null, stream: null, gateNode: null, peers: new Map(), chans: new Map(), list: new Map(), metas: new Map(), muted: prefs.muted, deaf: prefs.deaf, ring: null, incoming: null, ctx: null, meters: new Map(), levels: new Map(), tone: null, calling: null, screen: null, cam: null, videos: new Map(), watching: null, view: false, focus: null };
 const savePrefs = () => localStorage.setItem('nexo-voice', JSON.stringify({ muted: V.muted, deaf: V.deaf }));
@@ -1270,19 +1273,28 @@ async function openMic() {
   const raw = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(), video: false });
   const ctx = V.ctx = V.ctx || new AudioContext(); if (ctx.state === 'suspended') ctx.resume();
   const src = ctx.createMediaStreamSource(raw), gain = ctx.createGain(), dest = ctx.createMediaStreamDestination(), an = ctx.createAnalyser();
-  an.fftSize = 512; src.connect(an); src.connect(gain).connect(dest);
-  V.raw = raw; V.gateNode = { gain, an, buf: new Uint8Array(512), open: 0 };
+  an.fftSize = 1024; src.connect(an); src.connect(gain).connect(dest);
+  V.raw = raw; V.gateNode = { gain, an, buf: new Float32Array(1024), open: 0, st: { floor: -70 } };
   return dest.stream;
 }
+// Nivel en decibeles (como Discord): -100 dB es silencio, 0 dB es lo más fuerte
+function micDb(an, buf) { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; const rms = Math.sqrt(s / buf.length); return Math.max(-100, 20 * Math.log10(rms || 1e-9)); }
+// Umbral: el que elegiste, o en automático uno que se adapta al ruido de tu cuarto
+function gateTh(db, st) {
+  if (!VP.auto) return VP.gateDb;
+  st.floor = db < st.floor ? st.floor * .8 + db * .2 : st.floor + .02;
+  st.floor = Math.max(-90, Math.min(-45, st.floor));
+  return Math.max(-75, Math.min(-48, st.floor + 9));
+}
+const GATE_HOLD = 700; // ms que sigue abierto después de que dejás de hablar, para no cortar el final de las palabras
 setInterval(() => {
   const g = V.gateNode; if (!g || !V.key) return;
-  g.an.getByteTimeDomainData(g.buf); let s = 0; for (const v of g.buf) s += (v - 128) ** 2;
-  const lvl = Math.min(100, Math.sqrt(s / g.buf.length) * 4); V.levels.set('me', lvl);
-  const th = VP.auto ? 8 : VP.gate;
-  if (lvl >= th) g.open = Date.now();
-  const on = Date.now() - g.open < 350;
-  g.gain.gain.setTargetAtTime(on ? 1 : 0, V.ctx.currentTime, on ? .005 : .06);
-}, 40);
+  const db = micDb(g.an, g.buf); V.levels.set('me', db + 100);
+  const th = gateTh(db, g.st);
+  if (db >= th) g.open = Date.now();
+  const on = Date.now() - g.open < GATE_HOLD;
+  g.gain.gain.setTargetAtTime(on ? 1 : 0, V.ctx.currentTime, on ? .003 : .08);
+}, 20);
 async function joinVoice(key, label, withCam) {
   if (V.key === key) return;
   if (V.key) await leaveVoice();
@@ -1570,8 +1582,9 @@ async function voiceSettings() {
     <div class="ch-row2"><label class="ch-field"><span>Micrófono</span><select name="in">${opt('audioinput', VP.input)}</select></label><label class="ch-field"><span>Parlantes o auriculares</span><select name="out">${opt('audiooutput', VP.output)}</select></label></div>
     <div class="ch-field"><span>Sensibilidad del micrófono</span>
       <label class="ss-perm slim"><div><b>Ajustar sola</b><small>Nexo decide cuándo estás hablando</small></div><input type="checkbox" class="sw" name="auto" ${VP.auto ? 'checked' : ''}></label>
-      <div class="vs-meter ${VP.auto ? 'auto' : ''}"><div class="vs-lvl" id="vsLvl"></div><input type="range" name="gate" min="0" max="60" value="${VP.gate}" ${VP.auto ? 'disabled' : ''}></div>
-      <small class="vs-hint">Hablá y mirá la barra: lo que queda a la izquierda de la marca no se manda.</small></div>
+      <div class="vs-meter ${VP.auto ? 'auto' : ''}"><div class="vs-lvl" id="vsLvl"></div><i class="vs-mark" id="vsMark"></i><input type="range" name="gate" min="-100" max="0" value="${VP.gateDb}" ${VP.auto ? 'disabled' : ''}></div>
+      <div class="vs-scale"><span>-100 dB</span><span>-50 dB</span><span>0 dB</span></div>
+      <small class="vs-hint" id="vsHint">${VP.auto ? 'Nexo mide el ruido de tu cuarto y se ajusta solo. Si la barra se pone verde cuando hablás, estás bien.' : 'Mové la marca: cuando hablás la barra tiene que pasarla y ponerse verde. Lo que queda a la izquierda no se manda.'}</small></div>
     <div class="vs-test"><button type="button" class="btn btn-plain sm" data-vstest>${vIc.mic}Probar micrófono</button><small>Te escuchás a vos mismo para ver cómo sonás.</small></div>
     <div class="ch-field"><span>Procesamiento de voz</span>
       <label class="ss-perm slim"><div><b>Supresión de ruido</b><small>Saca ventiladores, teclado y ruido de fondo</small></div><input type="checkbox" class="sw" name="ns" ${VP.ns ? 'checked' : ''}></label>
@@ -1584,7 +1597,7 @@ async function voiceSettings() {
       <div class="ss-perm slim"><div><b>Emojis propios</b><small>Poné imágenes PNG en la carpeta <code>emoji\\chat</code> de los datos de Nexo (por ejemplo 1f602.png) y se usan en vez de los emojis normales. Hay ${Object.keys(C.emo).length} cargados.</small></div></div></div>
   </div>`, 'Guardar', f => {
     const changed = VP.input !== f.in.value || VP.ns !== f.ns.checked || VP.ec !== f.ec.checked || VP.agc !== f.agc.checked;
-    Object.assign(VP, { input: f.in.value, output: f.out.value, camera: f.cam.value, auto: f.auto.checked, gate: Number(f.gate.value), ns: f.ns.checked, ec: f.ec.checked, agc: f.agc.checked, sounds: f.snd.checked }); saveVP();
+    Object.assign(VP, { input: f.in.value, output: f.out.value, camera: f.cam.value, auto: f.auto.checked, gateDb: Number(f.gate.value), ns: f.ns.checked, ec: f.ec.checked, agc: f.agc.checked, sounds: f.snd.checked }); saveVP();
     V.peers.forEach(p => { try { if (p.audio.setSinkId) p.audio.setSinkId(VP.output || ''); } catch {} });
     if (changed && V.key) restartMic();
     say('Ajustes guardados');
@@ -1593,17 +1606,19 @@ async function voiceSettings() {
   const f = bg.querySelector('form'); let test = null, echo = null, cam = null;
   const stopAll = () => { [test, cam].forEach(s => s && s.getTracks().forEach(t => t.stop())); if (echo) { echo.pause(); echo.srcObject = null; } clearInterval(tick); };
   try { test = await navigator.mediaDevices.getUserMedia({ audio: { ...audioConstraints(), deviceId: f.in.value ? { exact: f.in.value } : undefined } }); } catch {}
-  let an, buf = new Uint8Array(512);
-  const hook = () => { try { V.ctx = V.ctx || new AudioContext(); an = V.ctx.createAnalyser(); an.fftSize = 512; V.ctx.createMediaStreamSource(test).connect(an); } catch {} };
+  let an, buf = new Float32Array(1024), gst = { floor: -70 }, open = 0;
+  const hook = () => { try { V.ctx = V.ctx || new AudioContext(); an = V.ctx.createAnalyser(); an.fftSize = 1024; V.ctx.createMediaStreamSource(test).connect(an); } catch {} };
   if (test) hook();
   const tick = setInterval(() => {
     if (!document.body.contains(bg)) return stopAll();
-    if (!an) return; an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2;
-    const lvl = Math.min(100, Math.sqrt(s / buf.length) * 4), th = f.auto.checked ? 8 : Number(f.gate.value);
-    const el = $('#vsLvl'); if (el) { el.style.width = (lvl / 60 * 100) + '%'; el.classList.toggle('open', lvl >= th); }
-  }, 50);
+    if (!an) return; const db = micDb(an, buf);
+    const prev = VP.auto, pg = VP.gateDb; VP.auto = f.auto.checked; VP.gateDb = Number(f.gate.value); const th = gateTh(db, gst); VP.auto = prev; VP.gateDb = pg;
+    if (db >= th) open = Date.now();
+    const el = $('#vsLvl'); if (el) { el.style.width = (db + 100) + '%'; el.classList.toggle('open', Date.now() - open < GATE_HOLD); }
+    const mk = $('#vsMark'); if (mk) mk.style.left = (th + 100) + '%';
+  }, 40);
   f.addEventListener('change', async e => {
-    if (e.target.name === 'auto') { f.gate.disabled = e.target.checked; f.querySelector('.vs-meter').classList.toggle('auto', e.target.checked); }
+    if (e.target.name === 'auto') { f.gate.disabled = e.target.checked; f.querySelector('.vs-meter').classList.toggle('auto', e.target.checked); $('#vsHint').textContent = e.target.checked ? 'Nexo mide el ruido de tu cuarto y se ajusta solo. Si la barra se pone verde cuando hablás, estás bien.' : 'Mové la marca: cuando hablás la barra tiene que pasarla y ponerse verde. Lo que queda a la izquierda no se manda.'; }
     if (['in', 'ns', 'ec', 'agc'].includes(e.target.name)) { if (test) test.getTracks().forEach(t => t.stop()); try { test = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: f.in.value ? { exact: f.in.value } : undefined, noiseSuppression: f.ns.checked, echoCancellation: f.ec.checked, autoGainControl: f.agc.checked } }); hook(); if (echo) echo.srcObject = test; } catch {} }
     if (e.target.name === 'out' && echo && echo.setSinkId) echo.setSinkId(f.out.value || '').catch(() => {});
   });
@@ -1667,6 +1682,7 @@ document.addEventListener('click', async e => {
     return popup(`<div class="ch-ctx">${canF ? `<button data-chimg>${ic.file}Subir archivos</button>` : ''}${canP ? `<button data-chpoll>${ic.poll}Crear encuesta</button>` : ''}<button data-chsched>${ic.clock}Programar mensaje</button>${C.view.type === 'server' && can(P.INVITE) ? `<button data-chinvite>${ic.addf}Invitar gente</button>` : ''}</div>`, b);
   }
   if (q('[data-chpoll]')) { closePop(); return pollDialog(); }
+  if (q('[data-chmemtoggle]')) { const off = !localStorage.getItem('nexo-chat-nomem'); off ? localStorage.setItem('nexo-chat-nomem', '1') : localStorage.removeItem('nexo-chat-nomem'); const app = document.querySelector('.ch-app'); if (app) app.classList.toggle('no-mem', off); renderHeader(); return; }
   if (q('[data-chsched]')) { closePop(); return schedDialog(); }
   if (q('[data-chfriends]')) { saveDraft(); C.room = null; return render(); }
   if ((b = q('[data-chedch]'))) { e.stopPropagation(); return channelDialog(b.dataset.chedch); }

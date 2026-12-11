@@ -232,7 +232,7 @@ ipcMain.handle('update-install', () => autoUpdater.quitAndInstall(true, true));
 app.whenReady().then(() => {
   createWindow();
   mo.setupTray();
-  n18.setup(); n111.setup();
+  n18.setup(); n111.setup(); if (!shotMode) applyHotkeys();
   setupUpdater();
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
@@ -856,6 +856,33 @@ app.whenReady().then(() => session.defaultSession.setDisplayMediaRequestHandler(
 const dlLibArg = shotMode ? process.argv.indexOf('--dllib') : -1;
 require('./nexo115')({ ipcMain, shell, getWin: () => win, steamInfo, extraLibs: dlLibArg > -1 ? [process.argv[dlLibArg + 1]] : [] });
 const n18 = require('./nexo18')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, shotMode });
+
+/* ---------- Atajos de teclado (se pueden cambiar en Ajustes) ---------- */
+const HK_DEFAULT = { show: 'Control+Alt+N', overlay: 'Control+Alt+O', panel: 'Control+Alt+G' };
+const hotkeys = () => ({ ...HK_DEFAULT, ...((db.settings && db.settings.hotkeys) || {}) });
+function applyHotkeys() {
+  const { globalShortcut } = require('electron');
+  globalShortcut.unregisterAll();
+  const acts = { show: n18.toggleMain, overlay: n18.toggleOverlay, panel: n111.openPanel }, res = {}, hk = hotkeys();
+  for (const k of Object.keys(acts)) {
+    if (!hk[k]) { res[k] = 'off'; continue; }
+    try { res[k] = globalShortcut.register(hk[k], acts[k]) ? 'ok' : 'busy'; } catch { res[k] = 'bad'; }
+  }
+  return res;
+}
+const HK_RE = /^(?:(?:Control|Alt|Shift|Super)\+){1,3}(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|Plus|Minus|=|,|\.|\/|;|'|\[|\]|\\|`)$/;
+ipcMain.handle('hotkeys-get', () => ({ keys: hotkeys(), defaults: HK_DEFAULT }));
+ipcMain.handle('hotkeys-pause', () => { require('electron').globalShortcut.unregisterAll(); return true; });
+ipcMain.handle('hotkeys-resume', () => applyHotkeys());
+ipcMain.handle('hotkeys-set', (_e, patch) => {
+  const cur = { ...((db.settings && db.settings.hotkeys) || {}) };
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (!(k in HK_DEFAULT)) continue;
+    if (v === null) delete cur[k]; else if (v === '' || HK_RE.test(String(v))) cur[k] = String(v);
+  }
+  db.settings = { ...db.settings, hotkeys: cur }; save();
+  return { keys: hotkeys(), res: shotMode ? {} : applyHotkeys() };
+});
 
 // ================= Tienda: precios en pesos con impuestos (como Steamcito) =================
 let rateCache = null;

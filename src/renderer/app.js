@@ -577,7 +577,7 @@ function openSettings(sec) {
     <section class="set-sec" data-sec="play" ${setSec === 'play' ? '' : 'hidden'}><h3>Mientras jugás</h3><p class="lead">La barra de rendimiento, el joystick y los atajos.</p>
     <div class="row"><label>Barra de rendimiento<small>CPU, placa de video, temperatura y RAM arriba del juego. Se ve con juegos en ventana o en pantalla completa sin bordes.</small></label><div class="row-btns"><div class="seg mini corner-seg" title="En qué esquina">${[['tl','↖'],['tr','↗'],['bl','↙'],['br','↘']].map(([k, a]) => `<button data-ovcorner="${k}" class="${(s.overlayCorner || 'tl') === k ? 'on' : ''}">${a}</button>`).join('')}</div><button class="toggle ${ovOn ? 'on' : ''}" data-ovtoggle title="Barra de rendimiento"></button></div></div>
     <div class="row"><label>Botones del joystick<small>Cómo se dibujan los botones en la ayuda de abajo. En automático se ajusta al joystick que estés usando (si tenés DSX abierto, muestra los de PlayStation).</small></label><div class="seg mini">${[['auto', 'Automático'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['nin', 'Nintendo']].map(([k, n]) => `<button data-padstyle="${k}" class="${(s.padStyle || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-    <div class="row"><label>Atajos de teclado<small>Funcionan aunque estés en otra ventana.</small></label><div class="keys"><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd>Mostrar u ocultar Nexo</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>O</kbd>Barra de rendimiento</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>G</kbd>Panel mientras jugás</span></div></div>
+    <div class="row col"><label>Atajos de teclado<small>Funcionan aunque estés en otra ventana. Tocá uno para cambiarlo y apretá la combinación nueva.</small></label><div class="hk-list" id="hkList"></div></div>
     </section>
     <section class="set-sec" data-sec="store" ${setSec === 'store' ? '' : 'hidden'}><h3>Tienda</h3><p class="lead">Cómo se calculan los precios en pesos.</p>
     <div class="row"><label>Ingresos Brutos de tu provincia<small>Se suma al IVA en los precios de la Tienda. En CABA y Provincia de Buenos Aires es 2%. Steamcito usa 0% si no lo configurás.</small></label><div class="iibb"><input type="number" id="iibb" min="0" max="10" step="0.5" value="${Number(s.iibb) || 0}"><span>%</span></div></div>
@@ -608,6 +608,7 @@ function openSettings(sec) {
     box.querySelector('#cardSize').onchange = e => setSetting({ cardSize: +e.target.value });
     box.querySelector('#accentPick').onchange = e => setSetting({ accent: e.target.value });
     api.xboxStatus().then(e => { const r = box.querySelector('#xboxRow'); if (!r || (!e.connected && !e.configured)) return; r.hidden = false; r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="xboxOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="xboxConnect">Conectar</button>'; });
+    renderHotkeys(box);
     api.discordStatus().then(d => { const r = box.querySelector('#discordRow'); if (r && d.configured) r.hidden = false; });
     api.steamSession().then(x => {
       const el = box.querySelector('#steamSesTxt'); if (!el) return;
@@ -617,6 +618,53 @@ function openSettings(sec) {
     api.epicStatus().then(e => { const r = box.querySelector('#epicRow'); if (r) r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="epicOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="epicConnect">Conectar</button>'; });
     box.querySelector('#iibb').onchange = e => setSetting({ iibb: Math.max(0, Math.min(10, Number(e.target.value) || 0)) }).then(() => { if (shop.data) renderStore(); });
   }, true);
+}
+
+/* ---------- Atajos de teclado editables ---------- */
+const HK_INFO = [['show', 'Mostrar u ocultar Nexo', 'Trae Nexo al frente o lo esconde.'], ['overlay', 'Barra de rendimiento', 'Prende o apaga la barra arriba del juego.'], ['panel', 'Panel mientras jugás', 'Abre el panel rápido encima del juego.']];
+const HK_NAMES = { Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Super: 'Win', Up: '↑', Down: '↓', Left: '←', Right: '→', Plus: '+', Minus: '-', Space: 'Espacio', Backspace: 'Borrar', Delete: 'Supr', PageUp: 'RePág', PageDown: 'AvPág', Insert: 'Insert', Home: 'Inicio', End: 'Fin', Tab: 'Tab' };
+const hkKbd = acc => acc ? acc.split('+').map(k => `<kbd>${esc(HK_NAMES[k] || k)}</kbd>`).join('') : '<span class="hk-off">Sin atajo</span>';
+function hkFromEvent(e) {
+  const c = e.code; let k = null;
+  if (/^Key[A-Z]$/.test(c)) k = c.slice(3); else if (/^Digit\d$/.test(c)) k = c.slice(5); else if (/^Numpad\d$/.test(c)) k = c.slice(6);
+  else if (/^F([1-9]|1\d|2[0-4])$/.test(c)) k = c;
+  else k = { Space: 'Space', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Minus: 'Minus', Equal: '=', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`' }[c] || null;
+  const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
+  return { k, mods };
+}
+async function renderHotkeys(box, msg) {
+  const el = box.querySelector('#hkList'); if (!el) return;
+  const { keys, defaults } = await api.hotkeysGet();
+  el.innerHTML = HK_INFO.map(([k, n, d]) => `<div class="hk-row" data-hkrow="${k}"><div><b>${n}</b><small>${d}</small></div>
+    <button class="hk-keys" data-hk="${k}" title="Cambiar">${hkKbd(keys[k])}</button>
+    <button class="hk-reset" data-hkreset="${k}" title="Volver al de fábrica (${esc((defaults[k] || '').replace(/Control/g, 'Ctrl'))})" ${keys[k] === defaults[k] ? 'hidden' : ''}>${I.undo}</button></div>`).join('') + (msg ? `<p class="hk-msg">${msg}</p>` : '');
+  el.onclick = async e => {
+    const r = e.target.closest('[data-hkreset]');
+    if (r) { e.stopPropagation(); await api.hotkeysSet({ [r.dataset.hkreset]: null }); return renderHotkeys(box); }
+    const b = e.target.closest('[data-hk]'); if (!b) return; e.stopPropagation();
+    const id = b.dataset.hk; if (el.querySelector('.hk-keys.rec')) return;
+    b.classList.add('rec'); b.innerHTML = '<span class="hk-wait">Apretá las teclas… <small>Esc cancela · Borrar lo quita</small></span>';
+    await api.hotkeysPause();
+    const done = async (val, note) => {
+      removeEventListener('keydown', onKey, true); removeEventListener('mousedown', onOut, true);
+      if (val === undefined) { await api.hotkeysResume(); return renderHotkeys(box, note); }
+      const res = await api.hotkeysSet({ [id]: val });
+      const st_ = res.res && res.res[id];
+      renderHotkeys(box, st_ === 'busy' || st_ === 'bad' ? 'Esa combinación ya la usa otro programa o Windows. Probá con otra.' : note);
+    };
+    const onOut = ev => { if (!ev.target.closest('[data-hk="' + id + '"]')) done(undefined); };
+    const onKey = ev => {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      if (ev.key === 'Escape') return done(undefined);
+      if ((ev.key === 'Backspace' || ev.key === 'Delete') && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey) return done('');
+      const { k, mods } = hkFromEvent(ev);
+      if (!k) { b.innerHTML = mods.length ? hkKbd(mods.join('+')) + '<span class="hk-wait">+ …</span>' : b.innerHTML; return; }
+      if (!mods.length) { b.innerHTML = '<span class="hk-wait">Sumale Ctrl, Alt o Shift</span>'; return; }
+      const acc = [...mods, k].join('+');
+      done(acc);
+    };
+    addEventListener('keydown', onKey, true); addEventListener('mousedown', onOut, true);
+  };
 }
 
 /* ---------- Actualizaciones de Nexo ---------- */

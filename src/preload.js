@@ -100,6 +100,7 @@ contextBridge.exposeInMainWorld('lobby', {
   onGotoUpdates: fn => ipcRenderer.on('goto-updates', () => fn()),
   emojiOwn: () => call('emoji-own'),
   emojiChat: () => call('emoji-chat'),
+  hotkeysGet: () => call('hotkeys-get'), hotkeysSet: patch => call('hotkeys-set', patch), hotkeysPause: () => call('hotkeys-pause'), hotkeysResume: () => call('hotkeys-resume'),
   screenSources: () => call('screen-sources'),
   screenPick: id => call('screen-pick', id),
   playingNow: () => call('playing-now'),
