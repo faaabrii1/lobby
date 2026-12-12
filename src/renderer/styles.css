@@ -3955,3 +3955,5 @@ body.light span.nf.nf-chrome { background: linear-gradient(180deg, #4b5563 0%, #
 @media (prefers-reduced-motion: reduce) { .ch-mem small .act { animation: none; } }
 
 .menu { overflow-y: auto; scrollbar-width: thin; }
+.ch-ctx-vol > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ch-ctx-vol em { font: 700 12px var(--ui); font-style: normal; color: var(--text); font-variant-numeric: tabular-nums; }

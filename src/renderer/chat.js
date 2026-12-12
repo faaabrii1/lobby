@@ -319,7 +319,8 @@ function subscribe() {
       refreshServer(sid);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'channels' }, ({ new: n, old: o }) => { const sid = (n && n.server_id) || (o && o.server_id); if (sid) refreshServer(sid); if (C.chanServer && n && n.id) C.chanServer.set(n.id, n.server_id); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'friends' }, async () => { await loadFriends(); badge(); if (C.view.type === 'home') { renderSide(); if (!C.room) renderMain(); } renderMembers(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'friends' }, async () => { const was = new Map(C.friends.map(f => [f.other, f.accepted])); await loadFriends();
+      for (const f of C.friends) { if (!was.has(f.other) && !f.accepted && f.requested_by !== C.me.id) { sfx('friendReq'); say(`${(prof(f.other) || {}).name || 'Alguien'} te mandó una solicitud de amistad`, I.info); } else if (was.get(f.other) === false && f.accepted && f.requested_by === C.me.id) { sfx('friendOk'); say(`${(prof(f.other) || {}).name || 'Alguien'} aceptó tu solicitud`); } } badge(); if (C.view.type === 'home') { renderSide(); if (!C.room) renderMain(); } renderMembers(); })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, ({ new: p }) => { C.profiles.set(p.id, p); if (p.id === C.me.id) C.me = p; renderSoft(); })
     .subscribe();
   // Las tablas nuevas (chat2.sql) van aparte: si todavía no existen, no rompen lo demás
@@ -1479,7 +1480,7 @@ async function devMenu(kind, at) {
 function setDevice(kind, id) {
   closePop();
   if (kind === 'in') { VP.input = id; saveVP(); if (V.key) restartMic(); }
-  else { VP.output = id; saveVP(); V.peers.forEach(p => { try { if (p.audio.setSinkId) p.audio.setSinkId(id || ''); } catch {} }); try { if (AP.el && AP.el.setSinkId) AP.el.setSinkId(id || ''); } catch {} }
+  else { VP.output = id; saveVP(); V.peers.forEach(p => { try { if (p.audio.setSinkId) p.audio.setSinkId(id || ''); } catch {} }); try { if (V.out && V.out.setSinkId) V.out.setSinkId(id || '').catch(() => {}); } catch {} try { if (AP.el && AP.el.setSinkId) AP.el.setSinkId(id || ''); } catch {} }
   say(kind === 'in' ? 'Micrófono cambiado' : 'Salida de audio cambiada');
 }
 function newServerDialog() {
@@ -1910,8 +1911,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#chSet'
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun1.l.google.com:19302' }];
 const prefs = JSON.parse(localStorage.getItem('nexo-voice') || '{"muted":false,"deaf":false}');
 // Ajustes del micrófono y del sonido
-const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, sounds: true, mode: 'vad', pttKey: null, pttDelay: 200, rnn: false, nsLevel: 50, showListen: true, showWatch: false, prewarm: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
+const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, sounds: true, mode: 'vad', pttKey: null, pttDelay: 200, rnn: true, nsLevel: 70, showListen: true, showWatch: false, prewarm: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
 const saveVP = () => localStorage.setItem('nexo-voice-prefs', JSON.stringify(VP));
+// 1.26: la supresión con IA pasa a estar prendida para todos (la de Chrome deja pasar música y teclado)
+if (!VP.nsv2) { VP.nsv2 = 1; VP.rnn = true; VP.nsLevel = Math.max(Number(VP.nsLevel) || 0, 70); saveVP(); }
 const V = { key: null, label: '', raw: null, stream: null, gateNode: null, peers: new Map(), chans: new Map(), list: new Map(), metas: new Map(), muted: prefs.muted, deaf: prefs.deaf, ring: null, incoming: null, ctx: null, meters: new Map(), levels: new Map(), tone: null, calling: null, screen: null, cam: null, videos: new Map(), watching: null, view: false, focus: null };
 const savePrefs = () => localStorage.setItem('nexo-voice', JSON.stringify({ muted: V.muted, deaf: V.deaf }));
 const vIc = {
@@ -1936,8 +1939,18 @@ function voiceChan(key) {
   ch.on('presence', { event: 'sync' }, () => {
     const state = ch.presenceState(), ids = Object.keys(state), before = V.list.get(key) || [];
     V.list.set(key, ids);
+    const prevMeta = new Map(ids.map(id => [id, V.metas.get(id)]));
     for (const id of ids) { const m = state[id]; V.metas.set(id, m[m.length - 1] || {}); }
     if (V.key === key) {
+      for (const id of ids) {
+        if (id === C.me.id || !before.includes(id)) continue;
+        const a = prevMeta.get(id) || {}, b = V.metas.get(id) || {}, who = (prof(id) || {}).name || 'Alguien';
+        if (!a.sharing && b.sharing) { sfx('shareOn'); say(`${who} empezó a compartir su pantalla`, I.info); }
+        else if (a.sharing && !b.sharing) sfx('shareOff');
+        if (!a.cam && b.cam) sfx('camOn'); else if (a.cam && !b.cam) sfx('camOff');
+        if (!a.deaf !== !b.deaf) sfx(b.deaf ? 'otherDeaf' : 'otherUndeaf');
+        else if (!a.muted !== !b.muted) sfx(b.muted ? 'otherMute' : 'otherUnmute');
+      }
       if (before.length && ids.some(id => !before.includes(id))) blip(true);
       if (before.some(id => id !== C.me.id && !ids.includes(id))) blip(false);
       syncPeers(ids);
@@ -2030,6 +2043,9 @@ setInterval(() => {
   if (pttOn()) { const held = V.pttDown || Date.now() - (V.pttUpAt || 0) < VP.pttDelay; if (held && db > -70) g.open = Date.now(); on = held; }
   else { const th = gateTh(db, g.st); if (db >= th) g.open = Date.now(); on = true; }
   g.gain.gain.setTargetAtTime(on ? 1 : 0, V.ctx.currentTime, on ? .003 : .08);
+  // Si hablás estando silenciado, te avisa (los demás no te escuchan)
+  if (V.muted && !V.deaf && !pttOn() && db > -38) { g.mutedTalk = (g.mutedTalk || 0) + 1; if (g.mutedTalk === 40 && Date.now() - (V.mutedWarnAt || 0) > 20000) { V.mutedWarnAt = Date.now(); sfx('mute'); say('Estás silenciado: los demás no te escuchan. Tocá el micrófono para hablar', I.info); } }
+  else if (g.mutedTalk) g.mutedTalk = Math.max(0, g.mutedTalk - 2);
 }, 20);
 async function joinVoice(key, label, withCam) {
   if (V.key === key) return;
@@ -2058,7 +2074,8 @@ async function joinVoice(key, label, withCam) {
   await ch.track(myMeta());
   syncPeers(Object.keys(ch.presenceState()));
   diag('Entraste');
-  blip(true); renderVoiceDock(); renderSoft(); trackMe(); syncPtt(); if (C.room && C.room.type === 'dm') renderMsgs();
+  blip(true); if (V.deaf) say('Entraste ensordecido: no escuchás ni te escuchan', I.info); else if (V.muted) say('Entraste silenciado: los demás no te escuchan', I.info);
+  renderVoiceDock(); renderSoft(); trackMe(); syncPtt(); if (C.room && C.room.type === 'dm') renderMsgs();
   if (key.startsWith('vd:') && C.v3) sb.rpc('call_start', { p_dm: key.slice(3) }).then(r => { if (r.error) console.warn('call_start', r.error.message); });
   if (withCam) toggleCam();
   warmSync();
@@ -2162,8 +2179,8 @@ function adoptWarm(id, w) {
   diag('Conexión lista de antes'); diag('Otra persona encontrada');
   w.warm = null; w.born = Date.now(); V.peers.set(id, w);
   const t = V.stream && V.stream.getAudioTracks()[0]; if (t && w.tx) w.tx.sender.replaceTrack(t).catch(() => {});
-  w.audio.muted = V.deaf;
-  if (w.audio.srcObject) { w.audio.play().catch(() => {}); meter(id, w.audio.srcObject); }
+  applyVol(w);
+  if (w.audio.srcObject) { w.audio.play().catch(() => {}); peerOut(w); meter(id, w.audio.srcObject); }
   if (V.screen) w.screenSender = w.pc.addTrack(V.screen.getVideoTracks()[0], V.screen);
   if (V.cam) w.camSender = w.pc.addTrack(V.cam.getVideoTracks()[0], V.cam);
   if (w.pc.connectionState === 'connected') w.pc.onconnectionstatechange(); else w.wd = setTimeout(w.kick, 3500);
@@ -2172,9 +2189,9 @@ function makePeer(id, warm) {
   if (!V.stream && !warm) return null;
   if (!warm) diag('Otra persona encontrada');
   const pc = new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 2, bundlePolicy: 'max-bundle' });
-  const peer = { pc, audio: new Audio(), queue: [], making: false, ignore: false, polite: C.me.id > id, screenSender: null, camSender: null, born: Date.now(), warm: warm || null };
+  const peer = { id, pc, audio: new Audio(), queue: [], making: false, ignore: false, polite: C.me.id > id, screenSender: null, camSender: null, born: Date.now(), warm: warm || null };
   peer.sig = d => peer.warm ? warmSig(peer.warm.key, id, d) : sig(id, d);
-  peer.audio.autoplay = true; peer.audio.muted = V.deaf; peer.audio.volume = Math.min(1, (VP.vols[id] == null ? 100 : VP.vols[id]) / 100);
+  peer.audio.autoplay = true; applyVol(peer);
   try { if (VP.output && peer.audio.setSinkId) peer.audio.setSinkId(VP.output); } catch {}
   if (warm) { V.warm.set(warm.key + '|' + id, peer); peer.audio.muted = true; if (warm.out) peer.tx = pc.addTransceiver('audio', { direction: 'sendrecv' }); }
   else {
@@ -2187,7 +2204,7 @@ function makePeer(id, warm) {
   peer.cq = [];
   pc.onicecandidate = e => { if (!e.candidate) return; peer.cq.push(e.candidate.toJSON()); if (!peer.cqT) peer.cqT = setTimeout(() => { peer.cqT = null; const c = peer.cq.splice(0); if (c.length) peer.sig({ cands: c }); }, 30); };
   pc.ontrack = e => {
-    if (e.track.kind === 'audio') { peer.audio.srcObject = e.streams[0] || new MediaStream([e.track]); if (!peer.warm) { peer.audio.play().catch(() => {}); meter(id, peer.audio.srcObject); } return; }
+    if (e.track.kind === 'audio') { peer.audio.srcObject = e.streams[0] || new MediaStream([e.track]); if (!peer.warm) { peer.audio.play().catch(() => {}); peerOut(peer); meter(id, peer.audio.srcObject); } return; }
     const s = e.streams[0] || new MediaStream([e.track]);
     const vids = V.videos.get(id) || new Map(); vids.set(s.id, s); V.videos.set(id, vids);
     const gone = () => { const m = V.videos.get(id); if (m && m.get(s.id) === s) { m.delete(s.id); if (V.watching === id && !screenOf(id)) closeStage(); renderVoiceDock(); renderCallView(); } };
@@ -2218,7 +2235,7 @@ function makePeer(id, warm) {
   };
   return peer;
 }
-function closePeer(id) { const p = V.peers.get(id); if (!p) return; clearTimeout(p.wd); clearTimeout(p.cqT); try { p.pc.close(); } catch {} p.audio.srcObject = null; V.peers.delete(id); V.meters.delete(id); V.videos.delete(id); if (V.watching === id) closeStage(); renderCallView(); }
+function closePeer(id) { const p = V.peers.get(id); if (!p) return; clearTimeout(p.wd); clearTimeout(p.cqT); try { p.pc.close(); } catch {} p.audio.srcObject = null; try { if (p.gsrc) p.gsrc.disconnect(); if (p.gain) p.gain.disconnect(); } catch {} V.peers.delete(id); V.meters.delete(id); V.videos.delete(id); if (V.watching === id) closeStage(); renderCallView(); }
 function sig(to, data) { const ch = V.chans.get(V.key); if (ch) ch.send({ type: 'broadcast', event: 'sig', payload: { to, from: C.me.id, ...data } }); }
 async function onSignal(p, warmKey) {
   const offer = p.sdp && p.sdp.type === 'offer';
@@ -2255,6 +2272,7 @@ async function toggleCam() {
   const track = V.cam.getVideoTracks()[0]; track.contentHint = 'motion'; track.onended = () => stopCam();
   pushMeta();
   for (const peer of V.peers.values()) peer.camSender = peer.pc.addTrack(track, V.cam);
+  sfx('camOn');
   renderVoiceDock(); openCallView();
 }
 function stopCam(quiet) {
@@ -2262,7 +2280,7 @@ function stopCam(quiet) {
   V.cam.getTracks().forEach(t => t.stop());
   for (const peer of V.peers.values()) if (peer.camSender) { try { peer.pc.removeTrack(peer.camSender); } catch {} peer.camSender = null; }
   V.cam = null;
-  if (!quiet) { pushMeta(); renderVoiceDock(); renderCallView(); }
+  if (!quiet) { sfx('camOff'); pushMeta(); renderVoiceDock(); renderCallView(); }
 }
 // Pantalla compartida: elegís pantalla o ventana con miniaturas
 async function pickShare() {
@@ -2295,14 +2313,14 @@ async function startShare(sourceId) {
   track.onended = () => stopShare();
   pushMeta();
   for (const peer of V.peers.values()) peer.screenSender = peer.pc.addTrack(track, V.screen);
-  renderVoiceDock(); renderCallView(); say('Estás compartiendo tu pantalla');
+  renderVoiceDock(); renderCallView(); sfx('shareOn'); say('Estás compartiendo tu pantalla');
 }
 function stopShare(quiet) {
   if (!V.screen) return;
   V.screen.getTracks().forEach(t => t.stop());
   for (const peer of V.peers.values()) if (peer.screenSender) { try { peer.pc.removeTrack(peer.screenSender); } catch {} peer.screenSender = null; }
   V.screen = null; if (V.watching === C.me.id) closeStage();
-  if (!quiet) { pushMeta(); renderVoiceDock(); renderCallView(); }
+  if (!quiet) { sfx('shareOff'); pushMeta(); renderVoiceDock(); renderCallView(); }
 }
 /* ---------- Franja de llamada en privados y grupos (como Discord) ---------- */
 function renderCallStage() {
@@ -2426,11 +2444,29 @@ if (api.onOvChatCmd) api.onOvChatCmd(async c => {
   }
   pushOverlay();
 });
-function setMute(v) { V.muted = v; if (!v && V.deaf) { V.deaf = false; V.peers.forEach(p => p.audio.muted = false); } if (V.stream) V.stream.getAudioTracks().forEach(t => t.enabled = !v); if (VP.sounds) note(v ? [520, 390] : [390, 520], .08, .06); savePrefs(); pushMeta(); renderVoiceDock(); renderMeBar(); renderCallView(); }
-function setDeaf(v) { V.deaf = v; V.peers.forEach(p => p.audio.muted = v); V.muted = v ? true : false; if (V.stream) V.stream.getAudioTracks().forEach(t => t.enabled = !V.muted); if (VP.sounds) note(v ? [440, 330] : [330, 440], .08, .06); savePrefs(); pushMeta(); renderVoiceDock(); renderMeBar(); renderCallView(); }
+function setMute(v) { V.muted = v; if (!v && V.deaf) { V.deaf = false; V.peers.forEach(applyVol); } if (V.stream) V.stream.getAudioTracks().forEach(t => t.enabled = !v); if (VP.sounds) SFX[v ? 'mute' : 'unmute'](); savePrefs(); pushMeta(); renderVoiceDock(); renderMeBar(); renderCallView(); }
+function setDeaf(v) { V.deaf = v; V.peers.forEach(applyVol); V.muted = v ? true : false; if (V.stream) V.stream.getAudioTracks().forEach(t => t.enabled = !V.muted); if (VP.sounds) SFX[v ? 'deaf' : 'undeaf'](); savePrefs(); pushMeta(); renderVoiceDock(); renderMeBar(); renderCallView(); }
 // Sonidos cortitos (hechos acá, sin archivos)
-function note(freqs, len = .16, vol = .1) { try { V.ctx = actx(); const t0 = V.ctx.currentTime; freqs.forEach((f, i) => { const o = V.ctx.createOscillator(), g = V.ctx.createGain(), t = t0 + i * len * .8; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(g).connect(V.ctx.destination); o.start(t); o.stop(t + len + .02); }); } catch {} }
+function note(freqs, len = .16, vol = .1, type = 'sine', gap = .8) { try { V.ctx = actx(); const t0 = V.ctx.currentTime; freqs.forEach((f, i) => { const o = V.ctx.createOscillator(), g = V.ctx.createGain(), t = t0 + i * len * gap; o.type = type; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .012); g.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(g).connect(V.ctx.destination); o.start(t); o.stop(t + len + .02); }); } catch {} }
 const blip = up => VP.sounds && note(up ? [523, 784] : [659, 440], .14);
+// Sonidos de cosas que pasan, para no tener que adivinar
+const SFX = {
+  shareOn: () => note([523, 659, 784, 1047], .13, .07, 'triangle', .6),   // alguien empezó a transmitir: sube
+  shareOff: () => note([1047, 784, 523], .12, .06, 'triangle', .6),        // dejó de transmitir: baja
+  camOn: () => note([784, 1175], .1, .05, 'triangle', .7),
+  camOff: () => note([1175, 784], .09, .045, 'triangle', .7),
+  friendReq: () => note([659, 988, 1319], .14, .06, 'sine', .55),          // te mandaron una solicitud
+  mute: () => note([620, 440], .09, .075, 'triangle', .75),               // silenciarse: baja
+  unmute: () => note([440, 620], .09, .075, 'triangle', .75),             // volver a hablar: sube
+  deaf: () => note([520, 390, 290], .09, .075, 'triangle', .75),
+  undeaf: () => note([290, 390, 520], .09, .075, 'triangle', .75),
+  otherMute: () => note([520, 390], .07, .035, 'triangle', .75),          // los demás: más bajito
+  otherUnmute: () => note([390, 520], .07, .035, 'triangle', .75),
+  otherDeaf: () => note([440, 330, 250], .07, .035, 'triangle', .75),
+  otherUndeaf: () => note([250, 330, 440], .07, .035, 'triangle', .75),
+  friendOk: () => note([523, 659, 784, 1047], .16, .06, 'sine', .45),      // aceptaron tu solicitud
+};
+const sfx = k => { if (VP.sounds && C.me && C.me.status !== 'dnd' && SFX[k]) SFX[k](); };
 const ping = () => { if (VP.sounds && C.me && C.me.status !== 'dnd') note([880, 1175], .12, .06); };
 function startTone() { stopTone(); let n = 0; const beep = () => { note(n++ % 2 ? [784, 659] : [659, 784], .18, .08); }; beep(); V.tone = setInterval(beep, 1600); }
 function stopTone() { clearInterval(V.tone); V.tone = null; }
@@ -2501,7 +2537,23 @@ function renderMeBar() {
   document.querySelectorAll('.ch-me [data-vcdeaf]').forEach(b => { b.classList.toggle('muted', V.deaf); b.innerHTML = V.deaf ? vIc.headOff : vIc.head; b.title = V.deaf ? 'Volver a escuchar' : 'Ensordecer'; });
 }
 // Volumen de cada persona (clic derecho en alguien de la llamada)
-function setUserVol(id, v) { VP.vols[id] = v; saveVP(); const p = V.peers.get(id); if (p) p.audio.volume = Math.min(1, v / 100); }
+function setUserVol(id, v) { VP.vols[id] = v; saveVP(); const p = V.peers.get(id); if (p) applyVol(p); document.querySelectorAll(`[data-uvolv="${id}"]`).forEach(e => e.textContent = v + '%'); }
+// El audio de cada persona pasa por su propio control de volumen (deja subir hasta 200%).
+// El reproductor queda prendido pero mudo: Chromium necesita que exista para que suene el audio que llega.
+const outCtx = () => { if (!V.out) { V.out = new AudioContext({ latencyHint: 'interactive' }); if (VP.output && V.out.setSinkId) V.out.setSinkId(VP.output).catch(() => {}); } if (V.out.state === 'suspended') V.out.resume().catch(() => {}); return V.out; };
+function peerOut(peer) {
+  const st = peer.audio.srcObject; if (!st || !st.getAudioTracks().length) return applyVol(peer);
+  try {
+    const ctx = outCtx();
+    if (peer.gsrcStream !== st) { try { if (peer.gsrc) peer.gsrc.disconnect(); } catch {} peer.gsrc = ctx.createMediaStreamSource(st); peer.gsrcStream = st; if (!peer.gain) { peer.gain = ctx.createGain(); peer.gain.connect(ctx.destination); } peer.gsrc.connect(peer.gain); }
+  } catch { peer.gain = null; }
+  applyVol(peer);
+}
+function applyVol(peer) {
+  const v = Math.max(0, Math.min(200, VP.vols[peer.id] == null ? 100 : VP.vols[peer.id])) / 100, off = V.deaf || V.testing || !!peer.warm;
+  if (peer.gain) { peer.audio.muted = true; peer.gain.gain.setTargetAtTime(off ? 0 : v, peer.gain.context.currentTime, .015); }
+  else { peer.audio.muted = off; peer.audio.volume = Math.min(1, v); }
+}
 
 /* ---------- Ajustes de voz, video y chat ---------- */
 async function voiceSettings() {
@@ -2520,7 +2572,7 @@ async function voiceSettings() {
       <div class="vs-meter auto nolimit"><div class="vs-lvl" id="vsLvl"></div></div>
       <small class="vs-hint">La barra se mueve cuando hablás. Se manda todo lo que capta tu micrófono, sin límite ni cortes. El ruido de fondo lo sacan las opciones de abajo.</small></div>
     ${callDiagHTML()}
-    <div class="vs-test"><button type="button" class="btn btn-plain sm" data-vstest>${vIc.mic}Probar micrófono</button><small>Te escuchás a vos mismo para ver cómo sonás.</small></div>
+    <div class="vs-test"><button type="button" class="btn btn-plain sm" data-vstest>${vIc.mic}Probar micrófono</button><small>Te escuchás a vos mismo para ver cómo sonás. Mientras probás, la llamada se silencia sola.</small></div>
     <div class="ch-field"><span>Procesamiento de voz</span>
       <label class="ss-perm slim"><div><b>Supresión de ruido con IA <i class="vs-new">IA</i></b><small>Saca el teclado, el mouse, ventiladores y voces de fondo (DeepFilterNet 3). Corre en tu PC y usa un poco de procesador</small></div><input type="checkbox" class="sw" name="rnn" ${VP.rnn ? 'checked' : ''}></label>
       <label class="ss-perm slim vs-nslvl"><div><b>Cuánto ruido sacar <em data-nslvl>${VP.nsLevel}</em></b><small>Más alto saca todo. Si te corta la voz cuando hablás bajo, bajalo</small></div><input type="range" name="nsLevel" min="20" max="100" step="5" value="${VP.nsLevel}"></label>
@@ -2529,7 +2581,7 @@ async function voiceSettings() {
       <label class="ss-perm slim"><div><b>Volumen automático</b><small>Sube o baja tu voz para que se escuche pareja</small></div><input type="checkbox" class="sw" name="agc" ${VP.agc ? 'checked' : ''}></label></div>
     <div class="ch-row2"><label class="ch-field"><span>Cámara</span><select name="cam">${opt('videoinput', VP.camera)}</select></label><div class="vs-cam"><video id="vsCam" muted playsinline></video><button type="button" class="btn btn-plain sm" data-vscam>${vIc.cam}Ver cámara</button></div></div>
     <div class="ch-field"><span>Chat</span>
-      <label class="ss-perm slim"><div><b>Sonidos</b><small>Mensajes nuevos, entrar y salir de llamadas</small></div><input type="checkbox" class="sw" name="snd" ${VP.sounds ? 'checked' : ''}></label>
+      <label class="ss-perm slim"><div><b>Sonidos</b><small>Mensajes, llamadas, pantalla y cámara compartida, solicitudes de amistad</small></div><input type="checkbox" class="sw" name="snd" ${VP.sounds ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Entrar a la voz al instante</b><small>Mientras mirás un servidor, Nexo ya se conecta (sin audio) con los que están en la voz. Ellos pueden ver tu IP, como en cualquier llamada</small></div><input type="checkbox" class="sw" name="prewarm" ${VP.prewarm ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Mostrar lo que escucho</b><small>Tus amigos ven la canción de Spotify o YouTube Music</small></div><input type="checkbox" class="sw" name="showListen" ${VP.showListen ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Mostrar lo que miro</b><small>Tus amigos ven el título de lo que mirás en YouTube, Twitch, Netflix y otros. Solo el título, nunca otras pestañas</small></div><input type="checkbox" class="sw" name="showWatch" ${VP.showWatch ? 'checked' : ''}></label>
@@ -2542,7 +2594,7 @@ async function voiceSettings() {
     if (f.mode.value === 'ptt' && !pttPick) say('Para pulsar para hablar elegí una tecla. Quedó en detección de voz', I.info);
     Object.assign(VP, { input: f.in.value, output: f.out.value, camera: f.cam.value, ns: f.ns.checked, ec: f.ec.checked, agc: f.agc.checked, sounds: f.snd.checked, rnn: f.rnn.checked, nsLevel: Number(f.nsLevel.value), mode, pttKey: pttPick, pttDelay: Number(f.pttDelay.value), showListen: f.showListen.checked, showWatch: f.showWatch.checked, prewarm: f.prewarm.checked }); saveVP(); warmSync();
     syncPtt(); lastMedia = '-'; trackMedia();
-    V.peers.forEach(p => { try { if (p.audio.setSinkId) p.audio.setSinkId(VP.output || ''); } catch {} });
+    V.peers.forEach(p => { try { if (p.audio.setSinkId) p.audio.setSinkId(VP.output || ''); } catch {} }); try { if (V.out && V.out.setSinkId) V.out.setSinkId(VP.output || '').catch(() => {}); } catch {}
     if (f.compact.checked) localStorage.setItem('nexo-chat-compact', '1'); else localStorage.removeItem('nexo-chat-compact');
     const app = document.querySelector('.ch-app'); if (app) app.classList.toggle('compact', f.compact.checked);
     if (changed && V.key) restartMic();
@@ -2550,6 +2602,7 @@ async function voiceSettings() {
   }, 'wide');
   // Medidor en vivo
   const f = bg.querySelector('form'); let test = null, echo = null, cam = null, pttPick = VP.pttKey;
+  const hush = on => { V.testing = on; V.peers.forEach(applyVol); };
   f.addEventListener('input', e => { if (e.target.name === 'pttDelay') e.target.nextElementSibling.textContent = e.target.value + ' ms'; });
   f.addEventListener('change', e => { if (e.target.name === 'mode') { const ptt = e.target.value === 'ptt'; f.querySelector('.vs-ptt').hidden = !ptt; f.querySelector('.vs-sens').hidden = ptt; } });
   // Elegir la tecla de pulsar para hablar (tecla o botón del mouse)
@@ -2563,7 +2616,7 @@ async function voiceSettings() {
     const onMouse = ev => { if (!MB[ev.button]) return; ev.preventDefault(); ev.stopPropagation(); done({ vk: MB[ev.button][0], name: MB[ev.button][1] }); };
     setTimeout(() => { window.addEventListener('keydown', onKey, true); window.addEventListener('mousedown', onMouse, true); }, 0);
   });
-  const stopAll = () => { [test, cam].forEach(s => s && s.getTracks().forEach(t => t.stop())); if (echo) { echo.pause(); echo.srcObject = null; } clearInterval(tick); };
+  const stopAll = () => { [test, cam].forEach(s => s && s.getTracks().forEach(t => t.stop())); if (echo) { echo.pause(); echo.srcObject = null; hush(false); } clearInterval(tick); };
   try { test = await navigator.mediaDevices.getUserMedia({ audio: { ...audioConstraints(), deviceId: f.in.value ? { exact: f.in.value } : undefined } }); } catch {}
   let an, buf = new Float32Array(1024), gst = { floor: -70 }, open = 0;
   const hook = () => { try { V.ctx = actx(); an = V.ctx.createAnalyser(); an.fftSize = 1024; V.ctx.createMediaStreamSource(test).connect(an); } catch {} };
@@ -2580,7 +2633,7 @@ async function voiceSettings() {
     if (e.target.name === 'out' && echo && echo.setSinkId) echo.setSinkId(f.out.value || '').catch(() => {});
   });
   bg.addEventListener('click', async e => {
-    if (e.target.closest('[data-vstest]')) { const b = e.target.closest('[data-vstest]'); if (echo) { echo.pause(); echo.srcObject = null; echo = null; b.innerHTML = `${vIc.mic}Probar micrófono`; return; } if (!test) return say('No pude usar el micrófono', I.info); echo = new Audio(); echo.srcObject = test; if (f.out.value && echo.setSinkId) echo.setSinkId(f.out.value).catch(() => {}); echo.play(); b.innerHTML = `${ic.x}Dejar de probar`; return; }
+    if (e.target.closest('[data-vstest]')) { const b = e.target.closest('[data-vstest]'); if (echo) { echo.pause(); echo.srcObject = null; echo = null; hush(false); b.innerHTML = `${vIc.mic}Probar micrófono`; return; } if (!test) return say('No pude usar el micrófono', I.info); echo = new Audio(); echo.srcObject = test; if (f.out.value && echo.setSinkId) echo.setSinkId(f.out.value).catch(() => {}); echo.play(); hush(true); b.innerHTML = `${ic.x}Dejar de probar`; return; }
     if (e.target.closest('[data-vscam]')) { const v = $('#vsCam'); if (cam) { cam.getTracks().forEach(t => t.stop()); cam = null; v.srcObject = null; v.parentElement.classList.remove('on'); return; } try { cam = await navigator.mediaDevices.getUserMedia({ video: { deviceId: f.cam.value ? { exact: f.cam.value } : undefined } }); v.srcObject = cam; v.play(); v.parentElement.classList.add('on'); } catch { say('No pude usar la cámara', I.info); } return; }
     if (e.target.closest('[data-gifreset]')) { localStorage.removeItem('nexo-giphy'); e.target.closest('.ss-perm').remove(); say('Listo, usás la clave de Nexo'); }
   });
@@ -2688,7 +2741,7 @@ document.addEventListener('click', async e => {
   if ((b = q('[data-chunfriend]'))) { closePop(); const p = prof(b.dataset.chunfriend); if (!await askConfirm('Sacar de amigos', `¿Sacar a <b>${esc(p ? p.name : '')}</b> de tus amigos?`, 'Sacar')) return; const x = [C.me.id, p.id].sort(); await sb.from('friends').delete().match({ a: x[0], b: x[1] }); await loadFriends(); return render(); }
   if ((b = q('[data-chfriendmenu]')) || (b = q('[data-pfmore]'))) { e.stopPropagation(); const id = b.dataset.chfriendmenu || b.dataset.pfmore, p = prof(id), fr = C.friends.find(f => f.other === id && f.accepted);
     const inCall = V.key && (V.list.get(V.key) || []).includes(id) && id !== C.me.id;
-    return popup(`<div class="ch-ctx"><button data-chmsg="${id}">${ic.mail}Mandar mensaje</button><button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar su código</button>${inCall ? `<div class="ch-ctx-vol"><span>Volumen</span><input type="range" min="0" max="100" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>` : ''}${fr ? `<div class="pf-sep"></div><button class="danger" data-chunfriend="${id}">${ic.x}Sacar de amigos</button>` : ''}</div>`, b); }
+    return popup(`<div class="ch-ctx"><button data-chmsg="${id}">${ic.mail}Mandar mensaje</button><button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar su código</button>${inCall ? `<div class="ch-ctx-vol"><span>Volumen <em data-uvolv="${id}">${VP.vols[id] == null ? 100 : VP.vols[id]}%</em></span><input type="range" min="0" max="200" step="5" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>` : ''}${fr ? `<div class="pf-sep"></div><button class="danger" data-chunfriend="${id}">${ic.x}Sacar de amigos</button>` : ''}</div>`, b); }
   if ((b = q('[data-chaddid]'))) { closePop(); const { error } = await sb.rpc('add_friend', { p_tag: b.dataset.chaddid }); if (error) return say(error.message, I.info); await loadFriends(); say('Solicitud enviada'); return renderSoft(); }
   if (q('[data-chinvite]')) { closePop(); return inviteDialog(); }
   if ((b = q('[data-chjoininv]'))) return joinInvite(b.dataset.chjoininv, b);
@@ -2825,7 +2878,7 @@ document.addEventListener('contextmenu', e => {
     const me = id === C.me.id, inCall = V.key && (V.list.get(V.key) || []).includes(id) && !me, s = curServer();
     const kick = s && !me && topPos(id) < topPos(C.me.id);
     place(popup(`<div class="ch-ctx"><button data-chuser="${id}" data-ctxprof>${ic.users}Ver perfil</button>${me ? '' : `<button data-chmsg="${id}">${ic.mail}Mandar mensaje</button>`}<button data-ctxmention="${esc(p.name)}">@ Mencionar</button><button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar código</button>
-      ${inCall ? `<div class="ch-ctx-vol"><span>Volumen de ${esc(p.name)}</span><input type="range" min="0" max="100" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>` : ''}
+      ${inCall ? `<div class="ch-ctx-vol"><span>Volumen de ${esc(p.name)} <em data-uvolv="${id}">${VP.vols[id] == null ? 100 : VP.vols[id]}%</em></span><input type="range" min="0" max="200" step="5" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>` : ''}
       ${kick && can(P.KICK) ? `<div class="pf-sep"></div><button class="danger" data-ctxkick="${id}">${ic.out}Echar</button>` : ''}${kick && can(P.BAN) ? `<button class="danger" data-ctxban="${id}">${ic.ban}Banear</button>` : ''}</div>`, at));
     return;
   }
@@ -2908,7 +2961,7 @@ document.addEventListener('dragover', e => { if (!C.room || st.tab !== 'chat' ||
 document.addEventListener('dragleave', e => { if (e.relatedTarget) return; const m = $('#chMain'); if (m) m.classList.remove('drop'); });
 document.addEventListener('drop', e => { const m = $('#chMain'); if (m) m.classList.remove('drop'); if (!C.room || st.tab !== 'chat' || !e.dataTransfer.files.length) return; e.preventDefault(); addAttach([...e.dataTransfer.files]); });
 
-window.__chat = { channelDialog, groupEditDialog, profileCardHTML, THEMES, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
+window.__chat = { channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
 window.addEventListener('beforeunload', () => { if (V.key) leaveVoice(true); });
 
 /* ---------- La pestaña ---------- */
