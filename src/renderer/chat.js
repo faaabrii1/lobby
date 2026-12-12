@@ -1911,7 +1911,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#chSet'
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun1.l.google.com:19302' }];
 const prefs = JSON.parse(localStorage.getItem('nexo-voice') || '{"muted":false,"deaf":false}');
 // Ajustes del micrófono y del sonido
-const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, sounds: true, mode: 'vad', pttKey: null, pttDelay: 200, rnn: true, nsLevel: 70, showListen: true, showWatch: false, prewarm: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
+const VP = Object.assign({ input: '', output: '', camera: '', ns: true, ec: true, agc: true, auto: true, gateDb: -55, vols: {}, svols: {}, shareAudio: true, sounds: true, mode: 'vad', pttKey: null, pttDelay: 200, rnn: true, nsLevel: 70, showListen: true, showWatch: false, prewarm: true }, JSON.parse(localStorage.getItem('nexo-voice-prefs') || '{}'));
 const saveVP = () => localStorage.setItem('nexo-voice-prefs', JSON.stringify(VP));
 // 1.26: la supresión con IA pasa a estar prendida para todos (la de Chrome deja pasar música y teclado)
 if (!VP.nsv2) { VP.nsv2 = 1; VP.rnn = true; VP.nsLevel = Math.max(Number(VP.nsLevel) || 0, 70); saveVP(); }
@@ -1982,7 +1982,7 @@ function voiceChan(key) {
   return ch;
 }
 function dropChan(key) { const ch = V.chans.get(key); if (ch && V.key !== key) { for (const k of [...V.warm.keys()]) if (k.startsWith(key + '|')) dropWarm(key, k.slice(key.length + 1), true); sb.removeChannel(ch); V.chans.delete(key); V.list.delete(key); } }
-const myMeta = () => ({ id: C.me.id, w: 1, muted: V.muted, deaf: V.deaf, sharing: !!V.screen, cam: !!V.cam, camId: V.cam ? V.cam.id : null, screenId: V.screen ? V.screen.id : null, at: Date.now() });
+const myMeta = () => ({ id: C.me.id, w: 1, muted: V.muted, deaf: V.deaf, sharing: !!V.screen, cam: !!V.cam, camId: V.cam ? V.cam.id : null, screenId: V.screen ? V.screen.id : null, screenAudio: !!(V.screen && V.screen.getAudioTracks().length), saId: V.screen && V.screen.getAudioTracks().length && V.screenAud ? V.screenAud.id : null, at: Date.now() });
 function pushMeta() { const ch = V.key && V.chans.get(V.key); if (ch) ch.track(myMeta()); trackMe(); }
 const actx = () => V.ctx || new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
 document.addEventListener('input', e => { if (e.target && e.target.name === 'nsLevel') { const em = e.target.closest('form, .ss-perm') && e.target.closest('label').querySelector('[data-nslvl]'); if (em) em.textContent = e.target.value; } });
@@ -2174,6 +2174,11 @@ function warmLive(key, id) {
   // Si no aparece en la lista de la llamada enseguida, se corta: nadie escucha sin figurar
   setTimeout(() => { if (V.peers.get(id) === w && V.key === key && !(V.list.get(key) || []).includes(id)) closePeer(id); }, 6000);
 }
+function addScreen(peer) {
+  const vt = V.screen.getVideoTracks()[0], at = V.screen.getAudioTracks()[0];
+  peer.screenSender = peer.pc.addTrack(vt, V.screen);
+  if (at) { if (!V.screenAud || V.screenAud.getAudioTracks()[0] !== at) V.screenAud = new MediaStream([at]); peer.screenAudioSender = peer.pc.addTrack(at, V.screenAud); }
+}
 function adoptWarm(id, w) {
   if (V.peers.has(id)) closePeer(id);
   diag('Conexión lista de antes'); diag('Otra persona encontrada');
@@ -2181,7 +2186,7 @@ function adoptWarm(id, w) {
   const t = V.stream && V.stream.getAudioTracks()[0]; if (t && w.tx) w.tx.sender.replaceTrack(t).catch(() => {});
   applyVol(w);
   if (w.audio.srcObject) { w.audio.play().catch(() => {}); peerOut(w); meter(id, w.audio.srcObject); }
-  if (V.screen) w.screenSender = w.pc.addTrack(V.screen.getVideoTracks()[0], V.screen);
+  if (V.screen) addScreen(w);
   if (V.cam) w.camSender = w.pc.addTrack(V.cam.getVideoTracks()[0], V.cam);
   if (w.pc.connectionState === 'connected') w.pc.onconnectionstatechange(); else w.wd = setTimeout(w.kick, 3500);
 }
@@ -2197,14 +2202,18 @@ function makePeer(id, warm) {
   else {
     V.peers.set(id, peer);
     V.stream.getTracks().forEach(t => pc.addTrack(t, V.stream));
-    if (V.screen) peer.screenSender = pc.addTrack(V.screen.getVideoTracks()[0], V.screen);
+    if (V.screen) addScreen(peer);
     if (V.cam) peer.camSender = pc.addTrack(V.cam.getVideoTracks()[0], V.cam);
   }
   // Los candidatos van en paquetes: menos mensajes, nada se pierde por el límite de envíos
   peer.cq = [];
   pc.onicecandidate = e => { if (!e.candidate) return; peer.cq.push(e.candidate.toJSON()); if (!peer.cqT) peer.cqT = setTimeout(() => { peer.cqT = null; const c = peer.cq.splice(0); if (c.length) peer.sig({ cands: c }); }, 30); };
   pc.ontrack = e => {
-    if (e.track.kind === 'audio') { peer.audio.srcObject = e.streams[0] || new MediaStream([e.track]); if (!peer.warm) { peer.audio.play().catch(() => {}); peerOut(peer); meter(id, peer.audio.srcObject); } return; }
+    if (e.track.kind === 'audio') {
+      const st0 = e.streams[0], m0 = V.metas.get(id) || {};
+      const micNow = peer.audio.srcObject && peer.audio.srcObject.getAudioTracks().find(t => t.readyState === 'live');
+      if (st0 && (st0.id === m0.saId || st0.id === m0.screenId || st0.getVideoTracks().length || (micNow && micNow !== e.track && !peer.warm && peer.audio.srcObject !== st0))) return screenAudioIn(peer, e.track);
+      peer.audio.srcObject = e.streams[0] || new MediaStream([e.track]); if (!peer.warm) { peer.audio.play().catch(() => {}); peerOut(peer); meter(id, peer.audio.srcObject); } return; }
     const s = e.streams[0] || new MediaStream([e.track]);
     const vids = V.videos.get(id) || new Map(); vids.set(s.id, s); V.videos.set(id, vids);
     const gone = () => { const m = V.videos.get(id); if (m && m.get(s.id) === s) { m.delete(s.id); if (V.watching === id && !screenOf(id)) closeStage(); renderVoiceDock(); renderCallView(); } };
@@ -2235,7 +2244,7 @@ function makePeer(id, warm) {
   };
   return peer;
 }
-function closePeer(id) { const p = V.peers.get(id); if (!p) return; clearTimeout(p.wd); clearTimeout(p.cqT); try { p.pc.close(); } catch {} p.audio.srcObject = null; try { if (p.gsrc) p.gsrc.disconnect(); if (p.gain) p.gain.disconnect(); } catch {} V.peers.delete(id); V.meters.delete(id); V.videos.delete(id); if (V.watching === id) closeStage(); renderCallView(); }
+function closePeer(id) { const p = V.peers.get(id); if (!p) return; clearTimeout(p.wd); clearTimeout(p.cqT); try { p.pc.close(); } catch {} p.audio.srcObject = null; closeScreenAudio(p); try { if (p.gsrc) p.gsrc.disconnect(); if (p.gain) p.gain.disconnect(); } catch {} V.peers.delete(id); V.meters.delete(id); V.videos.delete(id); if (V.watching === id) closeStage(); renderCallView(); }
 function sig(to, data) { const ch = V.chans.get(V.key); if (ch) ch.send({ type: 'broadcast', event: 'sig', payload: { to, from: C.me.id, ...data } }); }
 async function onSignal(p, warmKey) {
   const offer = p.sdp && p.sdp.type === 'offer';
@@ -2295,8 +2304,10 @@ async function pickShare() {
   const bg = document.createElement('div'); bg.className = 'ch-dlg-bg'; bg.id = 'chDlg';
   bg.innerHTML = `<div class="ch-dlg wide"><h3>Compartir pantalla</h3><p class="ch-dlg-p">Elegí qué quieren ver los demás de la llamada.</p>
     <div class="vc-src">${list.map(s => `<button class="vc-src-i" data-vcsrc="${esc(s.id)}"><img src="${s.thumb}" alt=""><span>${s.icon ? `<img src="${s.icon}" alt="">` : ''}${esc(s.name)}</span></button>`).join('')}</div>
+    <label class="vc-src-aud"><input type="checkbox" data-vcaud ${VP.shareAudio ? 'checked' : ''}><span>Compartir también el sonido de la PC<small>Juegos, música, videos. Las voces de la llamada no se mandan.</small></span></label>
     <div class="ch-dlg-a"><button type="button" class="btn btn-plain" data-chclose>Cancelar</button></div></div>`;
   document.body.append(bg);
+  bg.querySelector('[data-vcaud]').addEventListener('change', e => { VP.shareAudio = e.target.checked; saveVP(); });
   bg.addEventListener('click', async e => {
     if (e.target === bg || e.target.closest('[data-chclose]')) return bg.remove();
     const b = e.target.closest('[data-vcsrc]'); if (!b) return;
@@ -2306,20 +2317,23 @@ async function pickShare() {
 async function startShare(sourceId) {
   try {
     await api.screenPick(sourceId);
-    V.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
+    const aud = VP.shareAudio ? { restrictOwnAudio: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false;
+    try { V.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: aud }); }
+    catch (e) { if (!aud) throw e; V.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false }); }
   } catch { V.screen = null; return say('No se pudo compartir la pantalla', I.info); }
   const track = V.screen.getVideoTracks()[0];
   track.contentHint = 'detail';
   track.onended = () => stopShare();
+  const sat = V.screen.getAudioTracks()[0]; V.screenAud = sat ? new MediaStream([sat]) : null;
   pushMeta();
-  for (const peer of V.peers.values()) peer.screenSender = peer.pc.addTrack(track, V.screen);
-  renderVoiceDock(); renderCallView(); sfx('shareOn'); say('Estás compartiendo tu pantalla');
+  for (const peer of V.peers.values()) addScreen(peer);
+  renderVoiceDock(); renderCallView(); sfx('shareOn'); say(V.screen.getAudioTracks().length ? 'Estás compartiendo tu pantalla con sonido' : 'Estás compartiendo tu pantalla');
 }
 function stopShare(quiet) {
   if (!V.screen) return;
   V.screen.getTracks().forEach(t => t.stop());
-  for (const peer of V.peers.values()) if (peer.screenSender) { try { peer.pc.removeTrack(peer.screenSender); } catch {} peer.screenSender = null; }
-  V.screen = null; if (V.watching === C.me.id) closeStage();
+  for (const peer of V.peers.values()) for (const k of ['screenSender', 'screenAudioSender']) if (peer[k]) { try { peer.pc.removeTrack(peer[k]); } catch {} peer[k] = null; }
+  V.screen = null; V.screenAud = null; if (V.watching === C.me.id) closeStage();
   if (!quiet) { sfx('shareOff'); pushMeta(); renderVoiceDock(); renderCallView(); }
 }
 /* ---------- Franja de llamada en privados y grupos (como Discord) ---------- */
@@ -2360,7 +2374,7 @@ function openStage(id) {
   closeStage(); V.watching = id;
   const p = prof(id);
   const el = document.createElement('div'); el.className = 'vc-stage'; el.id = 'vcStage';
-  el.innerHTML = `<div class="vc-stage-h">${avatar(p, 'xs')}<b>${esc(p ? p.name : '')}</b><span class="vc-stage-t">${id === C.me.id ? 'Tu pantalla' : 'está compartiendo su pantalla'}</span><button class="ch-icon" data-vcfull title="Pantalla completa">${vIc.full}</button><button class="ch-icon" data-vcclose title="Cerrar (Esc)">${ic.x}</button></div><video autoplay playsinline muted></video>`;
+  el.innerHTML = `<div class="vc-stage-h">${avatar(p, 'xs')}<b>${esc(p ? p.name : '')}</b><span class="vc-stage-t">${id === C.me.id ? 'Tu pantalla' : 'está compartiendo su pantalla'}</span>${id !== C.me.id && V.peers.get(id) && V.peers.get(id).sa ? `<label class="vc-stage-vol" title="Volumen de la transmisión">${vIc.vol}<input type="range" min="0" max="200" step="5" value="${svolOf(id)}" data-svol="${id}"><em data-svolv="${id}">${svolOf(id)}%</em></label>` : ''}<button class="ch-icon" data-vcfull title="Pantalla completa">${vIc.full}</button><button class="ch-icon" data-vcclose title="Cerrar (Esc)">${ic.x}</button></div><video autoplay playsinline muted></video>`;
   document.body.append(el);
   const v = el.querySelector('video'); v.srcObject = s; v.muted = true; v.play().catch(() => {});
 }
@@ -2549,7 +2563,23 @@ function peerOut(peer) {
   } catch { peer.gain = null; }
   applyVol(peer);
 }
+function screenAudioIn(peer, track) {
+  closeScreenAudio(peer);
+  const el = new Audio(); el.muted = true; el.srcObject = new MediaStream([track]); el.play().catch(() => {});
+  const sa = peer.sa = { el, track };
+  try { const ctx = outCtx(); sa.src = ctx.createMediaStreamSource(el.srcObject); sa.gain = ctx.createGain(); sa.src.connect(sa.gain).connect(ctx.destination); }
+  catch { sa.gain = null; el.muted = false; }
+  track.addEventListener('ended', () => { if (peer.sa === sa) closeScreenAudio(peer); });
+  applyVol(peer); renderVoiceDock();
+}
+function closeScreenAudio(peer) {
+  const sa = peer.sa; if (!sa) return; peer.sa = null;
+  try { sa.el.srcObject = null; if (sa.src) sa.src.disconnect(); if (sa.gain) sa.gain.disconnect(); } catch {}
+}
+function setStreamVol(id, v) { VP.svols[id] = v; saveVP(); const p = V.peers.get(id); if (p) applyVol(p); document.querySelectorAll(`[data-svolv="${id}"]`).forEach(e => e.textContent = v + '%'); }
+const svolOf = id => VP.svols[id] == null ? 100 : VP.svols[id];
 function applyVol(peer) {
+  if (peer.sa) { const sv = Math.max(0, Math.min(200, svolOf(peer.id))) / 100, soff = V.deaf || V.testing || !!peer.warm; if (peer.sa.gain) peer.sa.gain.gain.setTargetAtTime(soff ? 0 : sv, peer.sa.gain.context.currentTime, .015); else { peer.sa.el.muted = soff; peer.sa.el.volume = Math.min(1, sv); } }
   const v = Math.max(0, Math.min(200, VP.vols[peer.id] == null ? 100 : VP.vols[peer.id])) / 100, off = V.deaf || V.testing || !!peer.warm;
   if (peer.gain) { peer.audio.muted = true; peer.gain.gain.setTargetAtTime(off ? 0 : v, peer.gain.context.currentTime, .015); }
   else { peer.audio.muted = off; peer.audio.volume = Math.min(1, v); }
@@ -2741,7 +2771,7 @@ document.addEventListener('click', async e => {
   if ((b = q('[data-chunfriend]'))) { closePop(); const p = prof(b.dataset.chunfriend); if (!await askConfirm('Sacar de amigos', `¿Sacar a <b>${esc(p ? p.name : '')}</b> de tus amigos?`, 'Sacar')) return; const x = [C.me.id, p.id].sort(); await sb.from('friends').delete().match({ a: x[0], b: x[1] }); await loadFriends(); return render(); }
   if ((b = q('[data-chfriendmenu]')) || (b = q('[data-pfmore]'))) { e.stopPropagation(); const id = b.dataset.chfriendmenu || b.dataset.pfmore, p = prof(id), fr = C.friends.find(f => f.other === id && f.accepted);
     const inCall = V.key && (V.list.get(V.key) || []).includes(id) && id !== C.me.id;
-    return popup(`<div class="ch-ctx"><button data-chmsg="${id}">${ic.mail}Mandar mensaje</button><button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar su código</button>${inCall ? `<div class="ch-ctx-vol"><span>Volumen <em data-uvolv="${id}">${VP.vols[id] == null ? 100 : VP.vols[id]}%</em></span><input type="range" min="0" max="200" step="5" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>` : ''}${fr ? `<div class="pf-sep"></div><button class="danger" data-chunfriend="${id}">${ic.x}Sacar de amigos</button>` : ''}</div>`, b); }
+    return popup(`<div class="ch-ctx"><button data-chmsg="${id}">${ic.mail}Mandar mensaje</button><button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar su código</button>${inCall ? `<div class="ch-ctx-vol"><span>Volumen <em data-uvolv="${id}">${VP.vols[id] == null ? 100 : VP.vols[id]}%</em></span><input type="range" min="0" max="200" step="5" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>${streamVolUI(id)}` : ''}${fr ? `<div class="pf-sep"></div><button class="danger" data-chunfriend="${id}">${ic.x}Sacar de amigos</button>` : ''}</div>`, b); }
   if ((b = q('[data-chaddid]'))) { closePop(); const { error } = await sb.rpc('add_friend', { p_tag: b.dataset.chaddid }); if (error) return say(error.message, I.info); await loadFriends(); say('Solicitud enviada'); return renderSoft(); }
   if (q('[data-chinvite]')) { closePop(); return inviteDialog(); }
   if ((b = q('[data-chjoininv]'))) return joinInvite(b.dataset.chjoininv, b);
@@ -2776,7 +2806,8 @@ document.addEventListener('click', async e => {
   if (q('[data-chsend]')) return send();
   if ((b = q('[data-chzoom]'))) { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${esc(b.src)}" alt=""><a class="lb-open" href="${esc(b.src)}" target="_blank" rel="noreferrer">Abrir original</a>`; lb.onclick = ev => { if (!ev.target.closest('a')) lb.remove(); }; document.body.append(lb); }
 });
-document.addEventListener('input', e => { const v = e.target.closest('[data-uvol]'); if (v) setUserVol(v.dataset.uvol, Number(v.value)); });
+document.addEventListener('input', e => { const v = e.target.closest('[data-uvol]'); if (v) setUserVol(v.dataset.uvol, Number(v.value)); const sv = e.target.closest('[data-svol]'); if (sv) setStreamVol(sv.dataset.svol, Number(sv.value)); });
+function streamVolUI(id) { const p = V.peers.get(id); if (!p || !p.sa) return ''; return `<div class="ch-ctx-vol"><span>Sonido de su pantalla <em data-svolv="${id}">${svolOf(id)}%</em></span><input type="range" min="0" max="200" step="5" value="${svolOf(id)}" data-svol="${id}"></div>`; }
 document.addEventListener('submit', async e => {
   if (e.target.matches('[data-pfsend]')) {
     e.preventDefault(); const f = e.target, txt = f.querySelector('input').value.trim(); if (!txt) return;
@@ -2878,7 +2909,7 @@ document.addEventListener('contextmenu', e => {
     const me = id === C.me.id, inCall = V.key && (V.list.get(V.key) || []).includes(id) && !me, s = curServer();
     const kick = s && !me && topPos(id) < topPos(C.me.id);
     place(popup(`<div class="ch-ctx"><button data-chuser="${id}" data-ctxprof>${ic.users}Ver perfil</button>${me ? '' : `<button data-chmsg="${id}">${ic.mail}Mandar mensaje</button>`}<button data-ctxmention="${esc(p.name)}">@ Mencionar</button><button data-chcopy="${esc(p.tag)}">${ic.copy}Copiar código</button>
-      ${inCall ? `<div class="ch-ctx-vol"><span>Volumen de ${esc(p.name)} <em data-uvolv="${id}">${VP.vols[id] == null ? 100 : VP.vols[id]}%</em></span><input type="range" min="0" max="200" step="5" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>` : ''}
+      ${inCall ? `<div class="ch-ctx-vol"><span>Volumen de ${esc(p.name)} <em data-uvolv="${id}">${VP.vols[id] == null ? 100 : VP.vols[id]}%</em></span><input type="range" min="0" max="200" step="5" value="${VP.vols[id] == null ? 100 : VP.vols[id]}" data-uvol="${id}"></div>${streamVolUI(id)}` : ''}
       ${kick && can(P.KICK) ? `<div class="pf-sep"></div><button class="danger" data-ctxkick="${id}">${ic.out}Echar</button>` : ''}${kick && can(P.BAN) ? `<button class="danger" data-ctxban="${id}">${ic.ban}Banear</button>` : ''}</div>`, at));
     return;
   }
@@ -2961,7 +2992,7 @@ document.addEventListener('dragover', e => { if (!C.room || st.tab !== 'chat' ||
 document.addEventListener('dragleave', e => { if (e.relatedTarget) return; const m = $('#chMain'); if (m) m.classList.remove('drop'); });
 document.addEventListener('drop', e => { const m = $('#chMain'); if (m) m.classList.remove('drop'); if (!C.room || st.tab !== 'chat' || !e.dataTransfer.files.length) return; e.preventDefault(); addAttach([...e.dataTransfer.files]); });
 
-window.__chat = { channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
+window.__chat = { setStreamVol, startShare, stopShare, streamVolUI, channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
 window.addEventListener('beforeunload', () => { if (V.key) leaveVoice(true); });
 
 /* ---------- La pestaña ---------- */

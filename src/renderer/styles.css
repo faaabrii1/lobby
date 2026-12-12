@@ -3957,3 +3957,13 @@ body.light span.nf.nf-chrome { background: linear-gradient(180deg, #4b5563 0%, #
 .menu { overflow-y: auto; scrollbar-width: thin; }
 .ch-ctx-vol > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ch-ctx-vol em { font: 700 12px var(--ui); font-style: normal; color: var(--text); font-variant-numeric: tabular-nums; }
+/* Sonido de la pantalla compartida */
+.vc-src-aud { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0 2px; padding: 12px 14px; border-radius: 12px; background: var(--ink-2, #ffffff0a); cursor: pointer; }
+.vc-src-aud input { margin: 2px 0 0; accent-color: var(--accent, #ff4655); width: 16px; height: 16px; flex: none; }
+.vc-src-aud span { display: flex; flex-direction: column; gap: 2px; font-weight: 600; font-size: 13.5px; }
+.vc-src-aud small { font-weight: 400; font-size: 12px; opacity: .65; }
+.vc-stage-vol { display: flex; align-items: center; gap: 8px; margin-left: auto; padding: 4px 10px; border-radius: 99px; background: #0008; font-size: 12px; }
+.vc-stage-vol svg { width: 16px; height: 16px; flex: none; }
+.vc-stage-vol input { width: 110px; accent-color: #fff; }
+.vc-stage-vol em { font-style: normal; min-width: 34px; text-align: right; opacity: .8; }
+.vc-stage-vol + .ch-icon { margin-left: 0; }

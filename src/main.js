@@ -852,8 +852,8 @@ ipcMain.handle('screen-sources', async () => {
   return list.filter(s => s.name && s.name !== 'Nexo').map(s => ({ id: s.id, name: s.id.startsWith('screen') ? (list.filter(x => x.id.startsWith('screen')).length > 1 ? s.name : 'Pantalla completa') : s.name, thumb: s.thumbnail.toDataURL(), icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : null }));
 });
 ipcMain.handle('screen-pick', (_e, id) => { screenPick = String(id || ''); return true; });
-app.whenReady().then(() => session.defaultSession.setDisplayMediaRequestHandler(async (_req, cb) => {
-  try { const all = await desktopCapturer.getSources({ types: ['screen', 'window'] }); const s = all.find(x => x.id === screenPick); cb(s ? { video: s } : {}); } catch { cb({}); }
+app.whenReady().then(() => session.defaultSession.setDisplayMediaRequestHandler(async (req, cb) => {
+  try { const all = await desktopCapturer.getSources({ types: ['screen', 'window'] }); const s = all.find(x => x.id === screenPick); cb(s ? (req.audioRequested && process.platform === 'win32' ? { video: s, audio: 'loopback' } : { video: s }) : {}); } catch { cb({}); }
 }));
 // Descargas en vivo (con --dllib <carpeta> se suma una biblioteca de prueba)
 const dlLibArg = shotMode ? process.argv.indexOf('--dllib') : -1;
