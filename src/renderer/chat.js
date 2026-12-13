@@ -2025,14 +2025,16 @@ function micDb(an, buf) { an.getFloatTimeDomainData(buf); let s = 0; for (const 
 function gateTh(db, st) {
   st.floor = db < st.floor ? st.floor * .8 + db * .2 : st.floor + .02;
   st.floor = Math.max(-90, Math.min(-45, st.floor));
-  if (st.sp == null) st.sp = -32;
   const base = Math.max(-75, Math.min(-48, st.floor + 9));
-  if (db > base && db > st.sp - 10) st.sp = db > st.sp ? st.sp * .7 + db * .3 : st.sp * .995 + db * .005;
-  else st.sp -= .004; // si dejás de hablar un rato, se vuelve a adaptar de a poco
-  st.sp = Math.max(-55, Math.min(-6, st.sp));
-  // Cuánto más bajo que tu voz tiene que estar algo para cortarlo: lo maneja "Cuánto ruido sacar" (70 → 10 dB)
-  const margin = Math.max(8, Math.min(20, 24 - (Number(VP.nsLevel) || 70) / 5));
-  return Math.max(base, st.sp - margin);
+  // Nivel de tu voz: arranca bajo (no corta nada hasta conocerte), sube despacio (un golpe de teclado no lo mueve)
+  // y baja rápido si hablás más bajo, así nunca queda por encima de tu voz
+  if (st.sp == null) st.sp = -70;
+  if (db > base) { st.loud = (st.loud || 0) + 1; if (st.loud >= 4) { if (db > st.sp) st.sp += (db - st.sp) * .04; else if (db > st.sp - 12) st.sp += (db - st.sp) * .003; } }
+  else st.loud = 0;
+  st.sp = Math.max(-70, Math.min(-12, st.sp));
+  // Cuánto más bajo que tu voz tiene que estar algo para cortarlo: lo maneja "Cuánto ruido sacar" (70 → 16 dB)
+  const margin = Math.max(12, Math.min(26, 30 - (Number(VP.nsLevel) || 70) / 5));
+  return Math.min(-30, Math.max(base, st.sp - margin));
 }
 const pttOn = () => VP.mode === 'ptt' && !!VP.pttKey;
 function setPtt(v) {
@@ -2614,7 +2616,7 @@ async function voiceSettings() {
     <div class="vs-test"><button type="button" class="btn btn-plain sm" data-vstest>${vIc.mic}Probar micrófono</button><small>Te escuchás a vos mismo para ver cómo sonás. Mientras probás, la llamada se silencia sola.</small></div>
     <div class="ch-field"><span>Procesamiento de voz</span>
       <label class="ss-perm slim"><div><b>Supresión de ruido con IA <i class="vs-new">IA</i></b><small>Saca el teclado, el mouse, ventiladores y voces de fondo (DeepFilterNet 3). Corre en tu PC y usa un poco de procesador</small></div><input type="checkbox" class="sw" name="rnn" ${VP.rnn ? 'checked' : ''}></label>
-      <label class="ss-perm slim vs-nslvl"><div><b>Cuánto ruido sacar <em data-nslvl>${VP.nsLevel}</em></b><small>Más alto saca más, y corta la música o la tele de fondo cuando no estás hablando. Si te corta el principio de las palabras, bajalo</small></div><input type="range" name="nsLevel" min="20" max="100" step="5" value="${VP.nsLevel}"></label>
+      <label class="ss-perm slim vs-nslvl"><div><b>Cuánto ruido sacar <em data-nslvl>${VP.nsLevel}</em></b><small>Más alto saca más ruido de fondo. Si te corta la voz, bajalo</small></div><input type="range" name="nsLevel" min="20" max="100" step="5" value="${VP.nsLevel}"></label>
       <label class="ss-perm slim"><div><b>Supresión de ruido</b><small>La de Windows y Chrome: saca ruido parejo como el ventilador</small></div><input type="checkbox" class="sw" name="ns" ${VP.ns ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Cancelación de eco</b><small>Que no se escuche lo que sale de tus parlantes</small></div><input type="checkbox" class="sw" name="ec" ${VP.ec ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Volumen automático</b><small>Sube o baja tu voz para que se escuche pareja</small></div><input type="checkbox" class="sw" name="agc" ${VP.agc ? 'checked' : ''}></label></div>
