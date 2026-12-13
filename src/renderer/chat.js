@@ -2020,10 +2020,19 @@ async function openMic() {
 // Nivel en decibeles (como Discord): -100 dB es silencio, 0 dB es lo más fuerte
 function micDb(an, buf) { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; const rms = Math.sqrt(s / buf.length); return Math.max(-100, 20 * Math.log10(rms || 1e-9)); }
 // Umbral: el que elegiste, o en automático uno que se adapta al ruido de tu cuarto
+// Además del ruido del cuarto, sigue qué tan fuerte hablás vos: lo que suena mucho más bajo que tu voz
+// (música de fondo, la tele, el teclado) no abre la puerta. Así se corta todo lo que la IA deja pasar.
 function gateTh(db, st) {
   st.floor = db < st.floor ? st.floor * .8 + db * .2 : st.floor + .02;
   st.floor = Math.max(-90, Math.min(-45, st.floor));
-  return Math.max(-75, Math.min(-48, st.floor + 9));
+  if (st.sp == null) st.sp = -32;
+  const base = Math.max(-75, Math.min(-48, st.floor + 9));
+  if (db > base && db > st.sp - 10) st.sp = db > st.sp ? st.sp * .7 + db * .3 : st.sp * .995 + db * .005;
+  else st.sp -= .004; // si dejás de hablar un rato, se vuelve a adaptar de a poco
+  st.sp = Math.max(-55, Math.min(-6, st.sp));
+  // Cuánto más bajo que tu voz tiene que estar algo para cortarlo: lo maneja "Cuánto ruido sacar" (70 → 10 dB)
+  const margin = Math.max(8, Math.min(20, 24 - (Number(VP.nsLevel) || 70) / 5));
+  return Math.max(base, st.sp - margin);
 }
 const pttOn = () => VP.mode === 'ptt' && !!VP.pttKey;
 function setPtt(v) {
@@ -2041,7 +2050,7 @@ setInterval(() => {
   const db = micDb(g.an, g.buf); V.levels.set('me', db + 100);
   let on;
   if (pttOn()) { const held = V.pttDown || Date.now() - (V.pttUpAt || 0) < VP.pttDelay; if (held && db > -70) g.open = Date.now(); on = held; }
-  else { const th = gateTh(db, g.st); if (db >= th) g.open = Date.now(); on = true; }
+  else { const th = gateTh(db, g.st); if (db >= th) g.open = Date.now(); on = Date.now() - g.open < GATE_HOLD; }
   g.gain.gain.setTargetAtTime(on ? 1 : 0, V.ctx.currentTime, on ? .003 : .08);
   // Si hablás estando silenciado, te avisa (los demás no te escuchan)
   if (V.muted && !V.deaf && !pttOn() && db > -38) { g.mutedTalk = (g.mutedTalk || 0) + 1; if (g.mutedTalk === 40 && Date.now() - (V.mutedWarnAt || 0) > 20000) { V.mutedWarnAt = Date.now(); sfx('mute'); say('Estás silenciado: los demás no te escuchan. Tocá el micrófono para hablar', I.info); } }
@@ -2605,7 +2614,7 @@ async function voiceSettings() {
     <div class="vs-test"><button type="button" class="btn btn-plain sm" data-vstest>${vIc.mic}Probar micrófono</button><small>Te escuchás a vos mismo para ver cómo sonás. Mientras probás, la llamada se silencia sola.</small></div>
     <div class="ch-field"><span>Procesamiento de voz</span>
       <label class="ss-perm slim"><div><b>Supresión de ruido con IA <i class="vs-new">IA</i></b><small>Saca el teclado, el mouse, ventiladores y voces de fondo (DeepFilterNet 3). Corre en tu PC y usa un poco de procesador</small></div><input type="checkbox" class="sw" name="rnn" ${VP.rnn ? 'checked' : ''}></label>
-      <label class="ss-perm slim vs-nslvl"><div><b>Cuánto ruido sacar <em data-nslvl>${VP.nsLevel}</em></b><small>Más alto saca todo. Si te corta la voz cuando hablás bajo, bajalo</small></div><input type="range" name="nsLevel" min="20" max="100" step="5" value="${VP.nsLevel}"></label>
+      <label class="ss-perm slim vs-nslvl"><div><b>Cuánto ruido sacar <em data-nslvl>${VP.nsLevel}</em></b><small>Más alto saca más, y corta la música o la tele de fondo cuando no estás hablando. Si te corta el principio de las palabras, bajalo</small></div><input type="range" name="nsLevel" min="20" max="100" step="5" value="${VP.nsLevel}"></label>
       <label class="ss-perm slim"><div><b>Supresión de ruido</b><small>La de Windows y Chrome: saca ruido parejo como el ventilador</small></div><input type="checkbox" class="sw" name="ns" ${VP.ns ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Cancelación de eco</b><small>Que no se escuche lo que sale de tus parlantes</small></div><input type="checkbox" class="sw" name="ec" ${VP.ec ? 'checked' : ''}></label>
       <label class="ss-perm slim"><div><b>Volumen automático</b><small>Sube o baja tu voz para que se escuche pareja</small></div><input type="checkbox" class="sw" name="agc" ${VP.agc ? 'checked' : ''}></label></div>
@@ -2992,7 +3001,7 @@ document.addEventListener('dragover', e => { if (!C.room || st.tab !== 'chat' ||
 document.addEventListener('dragleave', e => { if (e.relatedTarget) return; const m = $('#chMain'); if (m) m.classList.remove('drop'); });
 document.addEventListener('drop', e => { const m = $('#chMain'); if (m) m.classList.remove('drop'); if (!C.room || st.tab !== 'chat' || !e.dataTransfer.files.length) return; e.preventDefault(); addAttach([...e.dataTransfer.files]); });
 
-window.__chat = { setStreamVol, startShare, stopShare, streamVolUI, channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
+window.__chat = { gateTh, setStreamVol, startShare, stopShare, streamVolUI, channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
 window.addEventListener('beforeunload', () => { if (V.key) leaveVoice(true); });
 
 /* ---------- La pestaña ---------- */
