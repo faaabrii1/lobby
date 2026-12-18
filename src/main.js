@@ -234,6 +234,7 @@ app.whenReady().then(() => {
   mo.setupTray();
   n18.setup(); n111.setup(); if (!shotMode) applyHotkeys();
   setupUpdater();
+  require('./atlas_puerta')(app, () => win);   // apagada salvo en la PC con Atlas
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
       const zi = process.argv.indexOf('--size'); if (zi > -1) { const [w, h] = process.argv[zi + 1].split('x').map(Number); win.setContentSize(w, h); await new Promise(r => setTimeout(r, 800)); }

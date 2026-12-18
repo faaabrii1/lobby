@@ -131,4 +131,8 @@ contextBridge.exposeInMainWorld('lobby', {
   downloadsOpen: store => call('downloads-open', store),
   onDownloads: fn => ipcRenderer.on('downloads', (_e, v) => fn(v)),
   onMaximized: fn => ipcRenderer.on('maximized', (_e, v) => fn(v)),
+  atlasActiva: () => call('atlas-activa'),
+  atlasOn: fn => ipcRenderer.on('atlas-cmd', (_e, v) => fn(v)),
+  atlasResp: (id, r) => call('atlas-resp', id, r),
+  atlasEvento: ev => ipcRenderer.send('atlas-evento', ev),
 });
