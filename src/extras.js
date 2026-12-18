@@ -83,15 +83,31 @@ module.exports = function extras(ctx) {
   const playingNow = new Set();
   const gameDir = g => path.resolve(g.dir).toLowerCase().replace(/[\\/]+$/, '') + path.sep;
   // Qué juegos están abiertos ahora (mira las carpetas de los programas en ejecución)
+  // Los juegos con antitrampas (Fortnite, Valorant…) esconden de qué carpeta viene su proceso principal.
+  // Para no perderlos: se aprenden los nombres de los programas de cada juego (y el que está detrás de su
+  // lanzador antitrampas, p. ej. X_EAC_EOS.exe → X.exe), y también se cuentan los procesos hijos.
+  const IGN = /crash|report|launcher\.exe$|easyanticheat|battleye|unins|studio|mcp\.exe$|helper\.exe$|updater?\.exe$|bootstrapper\.exe$/i;
+  const learned = new Map();   // id del juego → nombres de programa (en minúscula)
+  const gamePids = new Map();  // id del juego → procesos que son de ese juego
+  const base = n => n.replace(/(_eac_eos|_eac|_be|_eos|_battleye)\.exe$/i, '.exe');
   async function scanRunning() {
     const games = [...getGames().values()].filter(g => g.dir && g.dir.length > 3);
     if (!games.length) return new Set();
-    const out = await ps('Get-CimInstance Win32_Process -Property ExecutablePath | Where-Object ExecutablePath | ForEach-Object { $_.ExecutablePath }');
-    const exes = out.split(/\r?\n/).map(s => s.trim().toLowerCase()).filter(Boolean);
-    const now = new Set();
+    const out = await ps('Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)|$($_.ParentProcessId)|$($_.Name)|$($_.ExecutablePath)" }');
+    const procs = out.split(/\r?\n/).map(l => { const [pid, ppid, name, ...r] = l.trim().split('|'); return { pid: Number(pid), ppid: Number(ppid), name: (name || '').toLowerCase(), exe: r.join('|').trim().toLowerCase() }; }).filter(x => x.pid && x.name);
+    const now = new Set(); gamePids.clear();
     for (const g of games) {
       const dir = gameDir(g);
-      if (exes.some(e => e.startsWith(dir) && !/crash|report|launcher\.exe$|easyanticheat|battleye|unins|studio|mcp\.exe$|helper\.exe$|updater?\.exe$/i.test(e))) now.add(g.id);
+      const mine = procs.filter(x => x.exe && x.exe.startsWith(dir));
+      const names = learned.get(g.id) || new Set();
+      for (const x of mine) { names.add(x.name); names.add(base(x.name)); }
+      if (names.size) learned.set(g.id, names);
+      const pids = new Set(mine.map(x => x.pid));
+      // Procesos escondidos: sin carpeta visible, con un nombre del juego o hijos de uno de sus procesos
+      for (let pass = 0; pass < 3; pass++) for (const x of procs) if (!x.exe && !pids.has(x.pid) && (names.has(x.name) || pids.has(x.ppid))) pids.add(x.pid);
+      const all = procs.filter(x => pids.has(x.pid));
+      if (all.length) gamePids.set(g.id, all.map(x => x.pid));
+      if (all.some(x => !IGN.test(x.exe || x.name))) now.add(g.id);
     }
     playingNow.clear(); now.forEach(id => playingNow.add(id));
     return now;
@@ -100,9 +116,14 @@ module.exports = function extras(ctx) {
   // Cerrar un juego: primero le pide que se cierre como si tocaras la X, y si a los segundos sigue abierto, lo cierra a la fuerza
   ipcMain.handle('game-close', async (_e, id) => {
     const g = getGames().get(id); if (!g || !g.dir || g.dir.length <= 3) return { ok: false };
-    const dir = gameDir(g).replace(/'/g, "''");
-    await ps(`$d='${dir}'; $p=@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($d) }); foreach($x in $p){ try { (Get-Process -Id $x.ProcessId -ErrorAction Stop).CloseMainWindow() | Out-Null } catch {} }; Start-Sleep -Seconds 4; foreach($x in $p){ try { Stop-Process -Id $x.ProcessId -Force -ErrorAction Stop } catch {} }`).catch(() => {});
-    const now = await scanRunning();
+    await scanRunning();
+    const pids = (gamePids.get(id) || []).filter(n => Number.isInteger(n) && n > 4);
+    if (!pids.length) return { ok: true };
+    const list = pids.join(',');
+    await ps(`$p=@(${list}); foreach($x in $p){ try { (Get-Process -Id $x -ErrorAction Stop).CloseMainWindow() | Out-Null } catch {} }; Start-Sleep -Seconds 4; foreach($x in $p){ try { Stop-Process -Id $x -Force -ErrorAction Stop } catch {} }`).catch(() => {});
+    // Por si el juego abrió algo nuevo mientras tanto (o su lanzador lo volvió a abrir), otra pasada a la fuerza
+    let now = await scanRunning();
+    if (now.has(id)) { const again = (gamePids.get(id) || []).filter(n => Number.isInteger(n) && n > 4); if (again.length) await ps(`foreach($x in @(${again.join(',')})){ try { Stop-Process -Id $x -Force -ErrorAction Stop } catch {} }`).catch(() => {}); now = await scanRunning(); }
     return { ok: !now.has(id) };
   });
   async function tick() {

@@ -10,6 +10,17 @@ module.exports = function nexo115(ctx) {
   const cache = new Map(); // archivo -> { mtime, data }
   const prev = new Map();  // clave -> { done, at, speed }
   let last = '[]', timer = 0, active = [];
+  const live = new Map();  // clave -> { mtime, mDone, size0, est }: progreso entre una escritura y otra de Steam
+  // Steam escribe el progreso en su archivo cada tanto (a veces pasa más de un minuto). Mientras tanto,
+  // lo que crece la carpeta steamapps/downloading/<id> dice cuánto bajó en el momento.
+  function dirSize(dir) {
+    let total = 0, n = 0; const stack = [dir];
+    while (stack.length && n < 40000) {
+      const d = stack.pop(); let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+      for (const e of ents) { n++; const p = path.join(d, e.name); if (e.isDirectory()) stack.push(p); else { try { total += fs.statSync(p).size; } catch {} } }
+    }
+    return total;
+  }
 
   const num = (t, k) => Number((t.match(new RegExp('"' + k + '"\\s+"(\\d+)"', 'i')) || [])[1]) || 0;
   const str = (t, k) => (t.match(new RegExp('"' + k + '"\\s+"([^"]*)"', 'i')) || [])[1] || '';
@@ -41,7 +52,20 @@ module.exports = function nexo115(ctx) {
         // Bits de StateFlags: 256 = actualizando, 512 = en pausa,
         // 1024 = empezada: Steam la está bajando ahora
         const state = d.flags & 512 ? 'paused' : d.flags & (256 | 1024) ? (d.dl >= d.dlTotal ? 'installing' : 'downloading') : 'queued';
-        out.push({ key: 'steam-' + d.appId, store: 'steam', appId: d.appId, name: d.name, kind: d.installed ? 'update' : 'install', total, done, state,
+        // Actualización que Steam anotó pero no empezó (sin nada bajado): no es una descarga en curso
+        if (state === 'queued' && d.installed && done === 0) { seenApp.delete(d.appId); continue; }
+        let shown = done;
+        const lk = 'steam-' + d.appId;
+        if (state === 'downloading') {
+          const size = dirSize(path.join(dir, 'downloading', d.appId));
+          let L = live.get(lk);
+          if (!L || L.mtime !== c.mtime) { L = { mtime: c.mtime, mDone: done, size0: size, est: done }; live.set(lk, L); }
+          // Lo bajado viene comprimido y en disco queda descomprimido: se ajusta con la proporción que da Steam
+          const ratio = d.dlTotal && d.stTotal ? Math.min(1, d.dlTotal / d.stTotal) : 1;
+          L.est = Math.max(L.est, Math.min(d.dlTotal - 1, L.mDone + Math.max(0, size - L.size0) * ratio));
+          shown = Math.max(done, Math.round(L.est));
+        } else live.delete(lk);
+        out.push({ key: 'steam-' + d.appId, store: 'steam', appId: d.appId, name: d.name, kind: d.installed ? 'update' : 'install', total, done: shown, state,
           cover: `https://cdn.cloudflare.steamstatic.com/steam/apps/${d.appId}/library_600x900.jpg`,
           coverAlt: `https://cdn.cloudflare.steamstatic.com/steam/apps/${d.appId}/header.jpg` });
       }
