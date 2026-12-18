@@ -59,6 +59,6 @@ module.exports = function puertaAtlas(app, getWin) {
     }
     fin(404, { ok: false });
   });
-  srv.on('error', () => {});
+  srv.on('error', e => { try { fs.appendFileSync(path.join(app.getPath('userData'), 'nexo-arranque.log'), `${new Date().toISOString()} atlas-puerta: ${e && e.message}\n`); } catch {} });
   srv.listen(puerto, '127.0.0.1');
 };

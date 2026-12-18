@@ -229,12 +229,14 @@ ipcMain.handle('update-state', () => ({ ...updateState, current: app.getVersion(
 ipcMain.handle('update-check', () => { if (app.isPackaged) autoUpdater.checkForUpdates().catch(() => sendUpdate({ status: 'error' })); });
 ipcMain.handle('update-install', () => autoUpdater.quitAndInstall(true, true));
 
+// Si un paso del arranque falla, los demás siguen igual, y queda anotado en nexo-arranque.log
+const step = (name, fn) => { try { fn(); } catch (e) { try { fs.appendFileSync(path.join(app.getPath('userData'), 'nexo-arranque.log'), `${new Date().toISOString()} ${app.getVersion()} ${name}: ${(e && e.stack) || e}\n`); } catch {} } };
 app.whenReady().then(() => {
+  step('atlas', () => require('./atlas_puerta')(app, () => win));   // apagada salvo en la PC con Atlas
   createWindow();
-  mo.setupTray();
-  n18.setup(); n111.setup(); if (!shotMode) applyHotkeys();
-  setupUpdater();
-  require('./atlas_puerta')(app, () => win);   // apagada salvo en la PC con Atlas
+  step('tray', () => mo.setupTray());
+  step('n18', () => n18.setup()); step('n111', () => n111.setup()); if (!shotMode) step('hotkeys', () => applyHotkeys());
+  step('updater', () => setupUpdater());
   if (shotMode) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
       const zi = process.argv.indexOf('--size'); if (zi > -1) { const [w, h] = process.argv[zi + 1].split('x').map(Number); win.setContentSize(w, h); await new Promise(r => setTimeout(r, 800)); }

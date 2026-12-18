@@ -3003,7 +3003,81 @@ document.addEventListener('dragover', e => { if (!C.room || st.tab !== 'chat' ||
 document.addEventListener('dragleave', e => { if (e.relatedTarget) return; const m = $('#chMain'); if (m) m.classList.remove('drop'); });
 document.addEventListener('drop', e => { const m = $('#chMain'); if (m) m.classList.remove('drop'); if (!C.room || st.tab !== 'chat' || !e.dataTransfer.files.length) return; e.preventDefault(); addAttach([...e.dataTransfer.files]); });
 
-window.__chat = { gateTh, setStreamVol, startShare, stopShare, streamVolUI, channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
+/* ================= Pestaña Amigos (arriba, junto a Actividad) ================= */
+// Tus amigos a mano: quién está jugando, quién está en una llamada, quién está en línea y quién no
+// Amigos de Steam: Nexo los lee de tu perfil público de Steam (el mismo dato que usa Actividad)
+let steamFr = null, steamAt = 0;
+const loadSteamFr = () => { if (Date.now() - steamAt < 60e3) return; steamAt = Date.now(); api.friends().then(r => { steamFr = r; renderFriendsPage(); }).catch(() => {}); };
+function steamFriendsHTML() {
+  const f = steamFr; if (!f) return '';
+  if (f.status === 'private') return `<section class="fp-sec"><h3>Steam</h3><p class="fp-note">Tu lista de amigos de Steam es privada. Para verla acá, en Steam andá a tu perfil → Editar perfil → Privacidad, y poné "Lista de amigos" en Público.</p></section>`;
+  if (f.status !== 'ok') return '';
+  const card = x => `<div class="fp-card ${x.state === 'offline' ? 'off' : ''} ${x.game ? 'play' : ''}" data-friend="${esc(JSON.stringify({ id: x.id, name: x.name, avatar: x.avatar, profile: x.profile }))}" title="Ver juegos en común">
+      <span class="fp-sav"><img src="${esc(x.avatar)}" alt="" loading="lazy"><i class="${x.state === 'offline' ? '' : 'on'}"></i></span>
+      <div class="fp-who"><b>${esc(x.name)}</b><span class="act ${x.game ? 'game' : ''}">${x.game ? ic.pad + esc(x.game) : x.state === 'offline' ? 'Desconectado' : 'En línea'}</span></div>
+      <div class="fp-act"><button class="ch-icon round" data-ext="${esc(x.profile)}" title="Ver su perfil de Steam">${ic.users}</button></div></div>`;
+  const on = [...f.inGame, ...f.online], off = f.offlineList || [];
+  return `<section class="fp-sec steam"><h3><span class="fp-store">Steam</span> En línea <em>${on.length}</em></h3>
+    ${on.length ? `<div class="fp-grid">${on.map(card).join('')}</div>` : '<p class="fp-note">Ninguno de tus amigos de Steam está conectado ahora.</p>'}
+    ${off.length ? `<details class="fp-more" ${C.fpOffOpen ? 'open' : ''}><summary>Desconectados de Steam <em>${off.length}</em></summary><div class="fp-grid">${off.map(card).join('')}</div></details>` : ''}</section>`;
+}
+const frSort = (a, b) => (prof(a) || {}).name > (prof(b) || {}).name ? 1 : -1;
+function friendsPageHTML() {
+  if (!C.me) return `<div class="pane-head"><div><h2>Amigos</h2><p>Entrá al chat para ver a tus amigos.</p></div></div>
+    <div class="fp-empty">${ic.users}<p>Todavía no entraste al chat de Nexo.</p><button class="btn btn-primary" data-fpgo="chat">Ir al chat</button></div>${(loadSteamFr(), steamFriendsHTML())}`;
+  const fr = C.friends.filter(f => f.accepted).map(f => f.other);
+  const req = C.friends.filter(f => !f.accepted && f.requested_by !== C.me.id).length;
+  const on = id => C.online.has(id) && (prof(id) || {}).status !== 'invisible';
+  const playing = [], call = [], online = [], off = [];
+  for (const id of fr) { const p = prof(id) || {}, o = liveOf(id); if (!on(id)) off.push(id); else if (p.game) playing.push(id); else if (o.voice) call.push(id); else online.push(id); }
+  const card = id => {
+    const p = prof(id) || { id, name: '…' }, o = liveOf(id), live = on(id);
+    const vk = live && o.voice && /^v[sc]:/.test(o.voice) && C.servers.some(x => x.id === srvOfVoice(o.voice)) ? o.voice : null;
+    const st = live ? STATUS[p.status || 'online'] : ['Desconectado', 's-off'];
+    const sub = !live ? `<span class="act">Desconectado</span>` : o.voice && !p.game ? `<span class="act voice">${vIc.vol}${esc(voiceKeyName(o.voice))}</span>` : (activity(p) || `<span class="act">${st[0]}</span>`);
+    return `<div class="fp-card ${live ? '' : 'off'} ${p.game && live ? 'play' : ''}" data-chuser="${id}">
+      ${avatar(p)}
+      <div class="fp-who"><b>${esc(p.name || '…')}</b>${sub}</div>
+      <div class="fp-act">${vk && vk !== V.key ? `<button class="btn btn-primary sm" data-fpjoin="${esc(vk)}" title="Entrar a la llamada">${vIc.vol}Unirme</button>` : ''}<button class="ch-icon round" data-fpmsg="${id}" title="Mandar mensaje">${ic.mail}</button></div></div>`;
+  };
+  const sec = (t, list, cls = '') => list.length ? `<section class="fp-sec ${cls}"><h3>${t} <em>${list.length}</em></h3><div class="fp-grid">${list.sort(frSort).map(card).join('')}</div></section>` : '';
+  const nOn = playing.length + call.length + online.length;
+  const sOn = steamFr && steamFr.status === 'ok' ? steamFr.inGame.length + steamFr.online.length : 0;
+  loadSteamFr();
+  return `<div class="pane-head"><div><h2>Amigos</h2><p>${nOn} en línea en Nexo${steamFr && steamFr.status === 'ok' ? ` · ${sOn} en Steam` : ''}</p></div>
+    <div class="fp-top">${req ? `<button class="btn btn-plain" data-fpgo="pending">Solicitudes <i class="ch-pill">${req}</i></button>` : ''}<button class="btn btn-primary" data-fpgo="add">${ic.users}Agregar amigo</button></div></div>
+    ${fr.length ? sec('Jugando ahora', playing, 'hot') + sec('En una llamada', call) + sec('En línea', online) + sec('Desconectados', off, 'dim')
+      : `<div class="fp-empty">${ic.users}<p>Todavía no tenés amigos en Nexo. Pasales tu código: <button class="ch-code" data-chcopy="${esc(C.me.tag)}">${esc(C.me.tag)}${ic.copy}</button></p></div>`}
+    ${steamFriendsHTML()}`;
+}
+function renderFriendsPage() {
+  const el = document.getElementById('friendsView'); if (!el || el.hidden) return;
+  const html = friendsPageHTML(); if (el._fp === html) return; el._fp = html;
+  if (el.firstElementChild) patch(el, html); else el.innerHTML = html;
+}
+setInterval(() => {
+  renderFriendsPage();
+  // Cuántos amigos hay en línea, en la pestaña de arriba
+  const n = document.getElementById('frCount'); if (!n) return;
+  const k = C.me ? C.friends.filter(f => f.accepted && C.online.has(f.other) && (prof(f.other) || {}).status !== 'invisible').length : 0;
+  n.hidden = !k; if (n.textContent !== String(k)) n.textContent = k;
+}, 1500);
+async function openDMWith(id) {
+  const { data, error } = await sb.rpc('open_dm', { p_other: id }); if (error) return say('No se pudo abrir el chat', I.info);
+  if (!C.dms.some(d => d.id === data)) await loadDms();
+  setTab('chat'); return openRoom({ type: 'dm', id: data });
+}
+document.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('fp-more')) C.fpOffOpen = e.target.open; }, true);
+document.addEventListener('click', e => {
+  if (!e.target.closest('#friendsView')) return;
+  const b = e.target.closest('[data-fpmsg],[data-fpjoin],[data-fpgo]'); if (!b) return;
+  e.stopPropagation();
+  if (b.dataset.fpmsg) return openDMWith(b.dataset.fpmsg);
+  if (b.dataset.fpjoin) { const k = b.dataset.fpjoin; return joinVoice(k, voiceKeyName(k)); }
+  const go = b.dataset.fpgo; setTab('chat');
+  if (go === 'add' || go === 'pending') { C.homeTab = go; openView({ type: 'home' }); if (go === 'add') setTimeout(() => { const i = $('#chAddTag'); if (i) i.focus(); }, 150); }
+}, true);
+window.__chat = { renderFriendsPage, openDMWith, gateTh, setStreamVol, startShare, stopShare, streamVolUI, channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
 window.addEventListener('beforeunload', () => { if (V.key) leaveVoice(true); });
 
 /* ---------- La pestaña ---------- */

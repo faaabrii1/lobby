@@ -762,7 +762,7 @@ $('#qClear').addEventListener('click', () => {
 });
 $('#q').addEventListener('input', syncClear);
 $('#q').addEventListener('input', e => {
-  if (st.tab === 'pc' || st.tab === 'activity') { const v = e.target.value; setTab('lib'); $('#q').value = v; }
+  if (st.tab === 'pc' || st.tab === 'activity' || st.tab === 'friends') { const v = e.target.value; setTab('lib'); $('#q').value = v; }
   if (st.tab === 'store') return searchStore(e.target.value);
   if (st.tab === 'owned') { own.q = e.target.value; return renderOwned(); }
   st.q = e.target.value;
@@ -799,7 +799,7 @@ function setTab(tab) {
   document.body.classList.toggle('off-chat', tab !== 'chat'); requestAnimationFrame(syncTray); // lo abierto del chat (ajustes, llamada) se esconde fuera del chat y vuelve al regresar
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   moveTabInk();
-  for (const [k, v] of Object.entries({ lib: 'libView', owned: 'ownedView', store: 'storeView', activity: 'activityView', pc: 'pcView' })) {
+  for (const [k, v] of Object.entries({ lib: 'libView', owned: 'ownedView', store: 'storeView', activity: 'activityView', friends: 'friendsView', pc: 'pcView' })) {
     const el = $('#' + v); el.hidden = tab !== k;
     if (tab === k) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); clearTimeout(el._enterT); el._enterT = setTimeout(() => el.classList.remove('enter'), 1400); }
   }
@@ -811,6 +811,7 @@ function setTab(tab) {
   if (tab === 'store') loadStore();
   if (tab === 'pc') loadPC();
   if (tab === 'activity') loadActivity();
+  if (tab === 'friends' && window.__chat) window.__chat.renderFriendsPage();
 }
 
 /* ---------- Sin instalar ---------- */
