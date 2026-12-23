@@ -48,28 +48,28 @@ module.exports = function more(ctx) {
 
   /* ================= Discord: "Jugando a ..." ================= */
   const discordId = () => getDb().settings.discordId || DISCORD_CLIENT_ID;
-  let rpc = null, rpcReady = false, rpcGame = null, rpcStart = 0, rpcRetry = 0;
   function frame(op, obj) { const body = Buffer.from(JSON.stringify(obj)); const h = Buffer.alloc(8); h.writeInt32LE(op, 0); h.writeInt32LE(body.length, 4); return Buffer.concat([h, body]); }
-  function rpcConnect(i = 0) {
+  // Una conexión con Discord por juego abierto: cada conexión puede mostrar una sola tarjeta
+  function rpcConnect(slot, i = 0) {
     return new Promise(resolve => {
       if (i > 9) return resolve(false);
       const sock = net.createConnection((process.env.NEXO_DISCORD_PIPE || '\\\\?\\pipe\\discord-ipc-') + i);
       let done = false;
       sock.once('connect', () => {
-        rpc = sock; sock.write(frame(0, { v: 1, client_id: discordId() }));
+        slot.sock = sock; sock.write(frame(0, { v: 1, client_id: discordId() }));
         let buf = Buffer.alloc(0);
         sock.on('data', d => {
           buf = Buffer.concat([buf, d]);
           while (buf.length >= 8) {
             const len = buf.readInt32LE(4); if (buf.length < 8 + len) break;
             const msg = JSON.parse(buf.slice(8, 8 + len).toString() || '{}'); buf = buf.slice(8 + len);
-            if (msg.evt === 'READY' && !done) { done = true; rpcReady = true; resolve(true); }
+            if (msg.evt === 'READY' && !done) { done = true; slot.ready = true; resolve(true); }
           }
         });
-        sock.on('close', () => { rpc = null; rpcReady = false; if (!done) { done = true; resolve(false); } });
-        setTimeout(() => { if (!done) { done = true; resolve(false); } }, 4000);
+        sock.on('close', () => { if (slot.sock === sock) { slot.sock = null; slot.ready = false; slot.sent = ''; } if (!done) { done = true; resolve(false); } });
+        setTimeout(() => { if (!done) { done = true; sock.destroy(); resolve(false); } }, 4000);
       });
-      sock.once('error', () => { if (!done) { done = true; rpcConnect(i + 1).then(resolve); } });
+      sock.once('error', () => { if (!done) { done = true; rpcConnect(slot, i + 1).then(resolve); } });
     });
   }
   // Discord muestra la foto en un cuadrado y recorta lo que sobra. Por eso se busca una imagen cuadrada del juego;
@@ -93,37 +93,48 @@ module.exports = function more(ctx) {
     const sq = await squares(g);
     return sq.length ? sq[0].url : webImg(g.cover) ? fitSquare(g.cover) : NEXO_IMG;
   }
-  // El primer juego abierto que no esté oculto para Discord
-  function visibleGame() {
-    if (getDb().settings.discord === false) return null;
-    for (const id of ctx.playing() || []) { const g = getGames().get(id); if (g && !dcOf(g).hide) return g; }
-    return null;
+  // Los juegos abiertos que no están ocultos para Discord, el último que abriste primero
+  const started = new Map();
+  function visibleGames() {
+    const open = (ctx.playing() || []).filter(id => getGames().has(id));
+    for (const id of [...started.keys()]) if (!open.includes(id)) started.delete(id);
+    for (const id of open) if (!started.has(id)) started.set(id, Date.now());
+    if (getDb().settings.discord === false) return [];
+    return open.map(id => getGames().get(id)).filter(g => !dcOf(g).hide).sort((a, b) => started.get(b.id) - started.get(a.id)).slice(0, MAX_CARDS);
   }
-  let rpcSent = null;
+  const MAX_CARDS = 6, slots = [];
+  let rpcRetry = 0;
   async function pushDiscord() {
     if (!discordId()) return;
-    let g = visibleGame();
-    if (!rpcReady) { rpcSent = null; if (!g || Date.now() < rpcRetry) return; rpcRetry = Date.now() + 60e3; if (!(await rpcConnect())) return; rpcRetry = 0; }
-    let img = null;
-    for (;;) {
-      g = visibleGame(); if (!g) break;
-      img = dcOf(g).img || await autoImg(g);
-      // Mientras se buscaba la foto pudo cambiar algo (por ejemplo, lo ocultaste)
-      const now = visibleGame();
-      if (now && now.id === g.id && (!dcOf(now).img || dcOf(now).img === img)) { g = now; break; }
+    // Primero se buscan las fotos; después se vuelve a mirar qué está abierto y visible, por si justo ocultaste uno
+    const autos = new Map();
+    for (const g of visibleGames()) if (!dcOf(g).img) autos.set(g.id, await autoImg(g));
+    const want = visibleGames().filter(g => dcOf(g).img || autos.has(g.id));
+    // Se borran antes las tarjetas que sobran, para que nada oculto quede a la vista mientras se conecta otra
+    for (let i = want.length; i < slots.length; i++) sendCard(slots[i], null);
+    for (let i = 0; i < want.length; i++) {
+      const slot = slots[i] || (slots[i] = { sock: null, ready: false, sent: '' });
+      if (!slot.ready) {
+        if (Date.now() < rpcRetry) return;
+        if (!(await rpcConnect(slot))) { rpcRetry = Date.now() + 60e3; return; }
+        // Mientras se conectaba pudo cambiar algo: se empieza de nuevo con los datos frescos
+        return pushDiscord();
+      }
+      const g = want[i], name = String(dcOf(g).name || g.name).slice(0, 120).padEnd(2);
+      sendCard(slot, {
+        name, details: 'En Nexo',
+        // Discord deja un solo "Jugando a" por persona y descarta los demás: los otros juegos van como "Compitiendo en"
+        type: i ? 5 : 0,
+        timestamps: { start: Math.floor(started.get(g.id) / 1000) },
+        assets: { large_image: dcOf(g).img || autos.get(g.id), large_text: name },
+        status_display_type: 0,
+      });
     }
-    const id = g ? g.id : null, name = g ? String(dcOf(g).name || g.name).slice(0, 120).padEnd(2) : '';
-    const key = g ? JSON.stringify([id, name, img]) : '';
-    if (key === rpcSent) return;
-    if (id !== rpcGame) rpcStart = Date.now();
-    rpcGame = id;
-    const activity = g ? {
-      name, details: 'En Nexo',
-      timestamps: { start: Math.floor(rpcStart / 1000) },
-      assets: { large_image: img, large_text: name },
-      status_display_type: 0,
-    } : null;
-    try { rpc.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: String(Date.now()) })); rpcSent = key; } catch {}
+  }
+  function sendCard(slot, activity) {
+    const key = activity ? JSON.stringify(activity) : '';
+    if (!slot || !slot.ready || slot.sent === key) return;
+    try { slot.sock.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: String(Date.now()) })); slot.sent = key; } catch {}
   }
   let rpcChain = Promise.resolve();
   const refreshDiscord = () => (rpcChain = rpcChain.then(pushDiscord).catch(() => {}));
@@ -147,7 +158,7 @@ module.exports = function more(ctx) {
     db.overrides[id] = o; save(); refreshDiscord();
     return ctx.state();
   });
-  ipcMain.handle('discord-status', () => ({ configured: !!discordId(), connected: rpcReady, playing: rpcGame }));
+  ipcMain.handle('discord-status', () => ({ configured: !!discordId(), connected: slots.some(x => x.ready), playing: visibleGames().map(g => g.id) }));
 
   /* ================= Novedades de tus juegos (noticias oficiales de Steam) ================= */
   const newsCache = readJSON('news2.json', {});
