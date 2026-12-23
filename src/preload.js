@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('lobby', {
   friends: () => call('friends'),
   trayRefresh: () => call('tray-refresh'),
   discordStatus: () => call('discord-status'),
+  discordGame: id => call('discord-game', id),
+  discordSet: (id, patch) => call('discord-set', id, patch),
   news: id => call('news', id),
   captures: id => call('captures', id),
   openCapture: p => call('open-capture', p),

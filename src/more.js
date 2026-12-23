@@ -53,7 +53,7 @@ module.exports = function more(ctx) {
   function rpcConnect(i = 0) {
     return new Promise(resolve => {
       if (i > 9) return resolve(false);
-      const sock = net.createConnection('\\\\?\\pipe\\discord-ipc-' + i);
+      const sock = net.createConnection((process.env.NEXO_DISCORD_PIPE || '\\\\?\\pipe\\discord-ipc-') + i);
       let done = false;
       sock.once('connect', () => {
         rpc = sock; sock.write(frame(0, { v: 1, client_id: discordId() }));
@@ -72,27 +72,81 @@ module.exports = function more(ctx) {
       sock.once('error', () => { if (!done) { done = true; rpcConnect(i + 1).then(resolve); } });
     });
   }
-  async function setDiscord(g) {
-    if (!discordId() || getDb().settings.discord === false) g = null;
-    const key = g ? g.id : null;
-    if (key === rpcGame && rpcReady) return;
-    if (!rpcReady) { if (!g || Date.now() < rpcRetry) return; rpcRetry = Date.now() + 60e3; if (!(await rpcConnect())) return; }
-    if (key !== rpcGame) rpcStart = Date.now();
-    rpcGame = key;
-    const activity = g ? {
-      details: g.name,
-      state: 'En Nexo',
-      timestamps: { start: Math.floor(rpcStart / 1000) },
-      assets: { large_image: /^https:/.test(g.cover || '') ? g.cover : 'nexo', large_text: g.name, small_image: 'nexo', small_text: 'Nexo' },
-      status_display_type: 2,
-    } : null;
-    try { rpc.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: String(Date.now()) })); } catch {}
+  // Discord muestra la foto en un cuadrado y recorta lo que sobra. Por eso se busca una imagen cuadrada del juego;
+  // si no hay, la portada va entera dentro de un cuadrado (wsrv.nl solo achica imágenes públicas).
+  const NEXO_IMG = 'https://raw.githubusercontent.com/faaabrii1/lobby/HEAD/src/assets/icon.png';
+  const webImg = u => /^https:\/\//.test(u || '');
+  const fitSquare = u => `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=512&h=512&fit=contain&cbg=15151a&output=png`;
+  let sqCache = null;
+  async function squares(g) {
+    if (!sqCache) sqCache = readJSON('discord-art.json', {});
+    const c = sqCache[g.id];
+    if (c && Date.now() - c.at < (c.items.length ? 30 : 2) * 864e5) return c.items;
+    try {
+      const items = await ctx.squareArt(g);
+      sqCache[g.id] = { at: Date.now(), items }; writeJSON('discord-art.json', sqCache);
+      return items;
+    } catch { return c ? c.items : []; }
   }
+  const dcOf = g => (getDb().overrides[g.id] || {}).discord || {};
+  async function autoImg(g) {
+    const sq = await squares(g);
+    return sq.length ? sq[0].url : webImg(g.cover) ? fitSquare(g.cover) : NEXO_IMG;
+  }
+  // El primer juego abierto que no esté oculto para Discord
+  function visibleGame() {
+    if (getDb().settings.discord === false) return null;
+    for (const id of ctx.playing() || []) { const g = getGames().get(id); if (g && !dcOf(g).hide) return g; }
+    return null;
+  }
+  let rpcSent = null;
+  async function pushDiscord() {
+    if (!discordId()) return;
+    let g = visibleGame();
+    if (!rpcReady) { rpcSent = null; if (!g || Date.now() < rpcRetry) return; rpcRetry = Date.now() + 60e3; if (!(await rpcConnect())) return; rpcRetry = 0; }
+    let img = null;
+    for (;;) {
+      g = visibleGame(); if (!g) break;
+      img = dcOf(g).img || await autoImg(g);
+      // Mientras se buscaba la foto pudo cambiar algo (por ejemplo, lo ocultaste)
+      const now = visibleGame();
+      if (now && now.id === g.id && (!dcOf(now).img || dcOf(now).img === img)) { g = now; break; }
+    }
+    const id = g ? g.id : null, name = g ? String(dcOf(g).name || g.name).slice(0, 120).padEnd(2) : '';
+    const key = g ? JSON.stringify([id, name, img]) : '';
+    if (key === rpcSent) return;
+    if (id !== rpcGame) rpcStart = Date.now();
+    rpcGame = id;
+    const activity = g ? {
+      name, details: 'En Nexo',
+      timestamps: { start: Math.floor(rpcStart / 1000) },
+      assets: { large_image: img, large_text: name },
+      status_display_type: 0,
+    } : null;
+    try { rpc.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: String(Date.now()) })); rpcSent = key; } catch {}
+  }
+  let rpcChain = Promise.resolve();
+  const refreshDiscord = () => (rpcChain = rpcChain.then(pushDiscord).catch(() => {}));
   // El juego abierto lo detecta el contador de horas (cada minuto); acá se pregunta cada 20 s
-  setInterval(() => {
-    const id = (ctx.playing() || [])[0];
-    setDiscord(id ? getGames().get(id) : null).catch(() => {});
-  }, 20e3);
+  setInterval(refreshDiscord, 20e3);
+  ipcMain.handle('discord-game', async (_e, id) => {
+    const g = getGames().get(id); if (!g) return null;
+    const list = await squares(g), auto = await autoImg(g);
+    const opts = list.map(x => ({ url: x.url, thumb: x.thumb }));
+    if (webImg(g.cover)) opts.push({ url: fitSquare(g.cover), thumb: fitSquare(g.cover), label: 'Portada entera' });
+    return { ...dcOf(g), auto, opts, on: getDb().settings.discord !== false };
+  });
+  ipcMain.handle('discord-set', (_e, id, patch) => {
+    const db = getDb(), p = patch || {}, d = { ...((db.overrides[id] || {}).discord || {}) };
+    if ('hide' in p) d.hide = !!p.hide;
+    if ('name' in p) d.name = String(p.name || '').trim().slice(0, 120);
+    if ('img' in p) d.img = webImg(p.img) && p.img.length <= 300 ? p.img : '';
+    for (const k of Object.keys(d)) if (!d[k]) delete d[k];
+    const o = { ...(db.overrides[id] || {}) };
+    if (Object.keys(d).length) o.discord = d; else delete o.discord;
+    db.overrides[id] = o; save(); refreshDiscord();
+    return ctx.state();
+  });
   ipcMain.handle('discord-status', () => ({ configured: !!discordId(), connected: rpcReady, playing: rpcGame }));
 
   /* ================= Novedades de tus juegos (noticias oficiales de Steam) ================= */
@@ -305,5 +359,5 @@ module.exports = function more(ctx) {
     shell.openExternal(p.site); return { ok: true, site: true };
   });
 
-  return { setupTray, updateTray, steamToken };
+  return { refreshDiscord, setupTray, updateTray, steamToken };
 };

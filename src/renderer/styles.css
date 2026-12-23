@@ -4012,3 +4012,31 @@ body.light span.nf.nf-chrome { background: linear-gradient(180deg, #4b5563 0%, #
 .fp-more summary::-webkit-details-marker { display: none; }
 .fp-more summary em { font-style: normal; padding: 1px 7px; border-radius: 99px; background: rgba(255,255,255,.07); }
 .fp-more[open] summary { margin-bottom: 12px; }
+
+/* ---------- Discord por juego ---------- */
+.dc-card { display: flex; align-items: center; gap: 14px; padding: 14px; margin-bottom: 6px; border-radius: 14px; background: var(--ink-0); box-shadow: inset 0 0 0 1px var(--line-2); }
+.dc-card > div { min-width: 0; display: grid; gap: 2px; }
+.dc-card small, .dc-card span { color: var(--muted); font-size: 13px; }
+.dc-card b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-card .dc-img { width: 76px; height: 76px; flex: none; border-radius: 10px; overflow: hidden; background: var(--ink-2); display: grid; place-items: center; }
+.dc-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dc-img svg { width: 28px; height: 28px; }
+.dc-edit { transition: opacity .2s; }
+.dc-edit.off { opacity: .4; pointer-events: none; }
+.dc-lab { display: block; font-weight: 600; margin: 14px 0 8px; }
+.dc-pick { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); max-height: 236px; }
+.dc-pick .pick { aspect-ratio: 1; position: relative; }
+.dc-pick .pick.on { box-shadow: 0 0 0 2.5px var(--accent); }
+.dc-pick .pick em { position: absolute; inset: auto 0 0; padding: 14px 6px 6px; font-style: normal; font-size: 11.5px; font-weight: 600; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.85)); }
+.modal:has(.dc-pick) { width: min(680px, calc(100vw - 60px)); }
+.dc-note { margin: 16px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.dc-off { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: var(--ink-2); font-size: 13.5px; }
+.dc-list { max-height: 46vh; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+.dc-item { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.dc-item:first-child { border-top: 0; }
+.dc-item > div { flex: 1; min-width: 0; }
+.dc-item b, .dc-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-item b { font-weight: 600; } .dc-item small { color: var(--muted); }
+.dc-ico { width: 38px; height: 38px; flex: none; border-radius: 9px; overflow: hidden; background: var(--ink-2); }
+.dc-ico img { width: 100%; height: 100%; object-fit: cover; }
+.modal:has(.dc-pick) .actions { position: sticky; bottom: -30px; z-index: 2; margin: 14px -30px -30px; padding: 14px 30px 20px; background: var(--ink-1); border-top: 1px solid var(--line); }

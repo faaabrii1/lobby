@@ -1612,6 +1612,14 @@ async function squareImage(file, size = 256, w, h) {
   c.getContext('2d').drawImage(bmp, (bmp.width - sw) / 2, (bmp.height - sh) / 2, sw, sh, 0, 0, W, H);
   return new Promise(r => c.toBlob(r, 'image/webp', .9));
 }
+// Foto para Discord: entra entera en un cuadrado, con la misma imagen difuminada de fondo
+async function discordImage(file) {
+  const bmp = await createImageBitmap(file), S = 512, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d'), draw = k => { const w = bmp.width * k, h = bmp.height * k; x.drawImage(bmp, (S - w) / 2, (S - h) / 2, w, h); };
+  if (bmp.width !== bmp.height) { x.filter = 'blur(28px) brightness(.55)'; draw(Math.max(S / bmp.width, S / bmp.height) * 1.2); x.filter = 'none'; }
+  draw(Math.min(S / bmp.width, S / bmp.height));
+  return uploadBlob(await new Promise(r => c.toBlob(r, 'image/webp', .92)), 'discord');
+}
 async function uploadBlob(blob, name) {
   const path = `${C.me.id}/${name}-${Date.now()}.webp`;
   const up = await sb.storage.from('chat').upload(path, blob, { contentType: 'image/webp' });
@@ -3077,7 +3085,7 @@ document.addEventListener('click', e => {
   const go = b.dataset.fpgo; setTab('chat');
   if (go === 'add' || go === 'pending') { C.homeTab = go; openView({ type: 'home' }); if (go === 'add') setTimeout(() => { const i = $('#chAddTag'); if (i) i.focus(); }, 150); }
 }, true);
-window.__chat = { renderFriendsPage, openDMWith, gateTh, setStreamVol, startShare, stopShare, streamVolUI, channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
+window.__chat = { renderFriendsPage, pickFile, discordImage, openDMWith, gateTh, setStreamVol, startShare, stopShare, streamVolUI, channelDialog, groupEditDialog, profileCardHTML, THEMES, pushMeta, setUserVol, patch, C, V, VP, P, addAttach, openThread, forwardDialog, inviteGameDialog, gameCardHTML, setPtt, syncPtt, trackMedia, voiceSettings: typeof voiceSettings === "function" ? voiceSettings : null, groupDialog, devMenu, pinsPop, searchMsgs, navGo, renderChDock, renderSide, renderMembers, renderHeader, render, renderMsgs, renderVoiceDock, renderIncoming, renderCallView, joinVoice, leaveVoice, openView, openRoom, login, sb, pickShare, startShare, stopShare, toggleCam, openStage, openCallView, setMute, setDeaf, profileDialog, serverDialog, emojiPicker, mentionAC, mePop, userCard, inviteDialog, pollDialog, schedDialog, voiceSettings, addAttach, send, askConfirm, can, permsIn };
 window.addEventListener('beforeunload', () => { if (V.key) leaveVoice(true); });
 
 /* ---------- La pestaña ---------- */

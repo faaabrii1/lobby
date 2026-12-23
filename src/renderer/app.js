@@ -12,6 +12,7 @@ const I = {
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  discord: '<svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0c-.164-.394-.406-.875-.618-1.25a.077.077 0 0 0-.078-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.028C.533 9.046-.32 13.58.099 18.058a.082.082 0 0 0 .031.056c2.053 1.508 4.041 2.423 5.993 3.03a.078.078 0 0 0 .084-.028c.462-.63.873-1.295 1.226-1.994a.076.076 0 0 0-.042-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .079.009c.12.099.246.198.373.292a.077.077 0 0 1-.007.128 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.04.107c.36.698.772 1.363 1.225 1.993a.076.076 0 0 0 .084.029c1.961-.607 3.95-1.522 6.002-3.03a.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.548-13.66a.061.061 0 0 0-.031-.029zM8.02 15.331c-1.183 0-2.157-1.086-2.157-2.419s.955-2.419 2.157-2.419c1.21 0 2.176 1.095 2.157 2.419 0 1.333-.956 2.419-2.157 2.419zm7.975 0c-1.183 0-2.157-1.086-2.157-2.419s.955-2.419 2.157-2.419c1.21 0 2.176 1.095 2.157 2.419 0 1.333-.946 2.419-2.157 2.419z"/></svg>',
   eyeOff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.4 5.2A9.8 9.8 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-3 3.8M6.3 6.3C3.8 8 2.5 12 2.5 12S6 19 12 19c1.7 0 3.2-.5 4.5-1.2"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
   download: '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
@@ -125,7 +126,7 @@ function renderFeatured() {
           <span>${recency(g) ? 'Última vez: ' + ago(recency(g)).toLowerCase() : 'Nunca jugado'}</span>
         </div>
         <div class="hero-actions">
-          <button class="btn btn-play" data-play="${esc(g.id)}">${I.play}${g.needsUpdate ? 'Actualizar y jugar' : 'Jugar'}</button>
+          <button class="btn btn-play" data-play="${esc(g.id)}">${I.play}${g.needsUpdate ? 'Actualizar y jugar' : playWord(g)}</button>
           <button class="icon-btn ${g.fav ? 'on' : ''}" data-fav="${esc(g.id)}" title="${g.fav ? 'Quitar de favoritos' : 'Agregar a favoritos'}">${I.star}</button>
           <button class="icon-btn" data-open="${esc(g.id)}" title="Ver detalles">${I.info}</button>
         </div>
@@ -195,7 +196,7 @@ function itemHTML(g, i) {
         ${g.needsUpdate ? `<span class="badge-update">${I.download}Actualizar</span>` : ''}${statusBadge(g)}
         ${g.fav ? `<span class="fav">${I.star}</span>` : ''}
       </div>
-      <button class="item-play" data-play="${esc(g.id)}" title="Jugar ${esc(g.name)}">${I.play}<span>Jugar</span></button>
+      <button class="item-play" data-play="${esc(g.id)}" title="${playWord(g)} ${esc(g.name)}">${I.play}<span>${playWord(g)}</span></button>
     </div>
     <div class="item-meta"><div class="plate-name">${esc(g.name)}</div><div class="plate-fact">${storeLogo(g.source)}${esc(fact(g))}</div></div>
   </div>`;
@@ -249,7 +250,7 @@ function detailHeadHTML(g) {
       <div class="d-tags"><span class="store-mark">${storeLogo(g.source)}${s.name}</span>${g.needsUpdate ? `<span class="badge-update">${I.download}Actualización pendiente</span>` : ''}</div>
       ${g.logoImg ? `<img class="d-logo" src="${esc(g.logoImg)}" alt="${esc(g.name)}">` : `<h1 class="d-title">${esc(g.name)}</h1>`}
       <div class="hero-actions">
-        <button class="btn btn-play" data-play="${esc(g.id)}">${I.play}${g.needsUpdate ? 'Actualizar y jugar' : 'Jugar'}</button>
+        <button class="btn btn-play" data-play="${esc(g.id)}">${I.play}${g.needsUpdate ? 'Actualizar y jugar' : playWord(g)}</button>
         <button class="icon-btn ${g.fav ? 'on' : ''}" data-fav="${esc(g.id)}" title="${g.fav ? 'Quitar de favoritos' : 'Agregar a favoritos'}">${I.star}</button>
         <button class="icon-btn" data-more="${esc(g.id)}" title="Más opciones">${I.dots}</button>
       </div>
@@ -363,6 +364,8 @@ function showAllAch() {
 }
 
 /* ---------- Acciones ---------- */
+// Wallpaper Engine se abre, no se juega
+function playWord(g) { return g && g.background ? 'Abrir' : 'Jugar'; }
 async function play(id) {
   const g = byId(id); if (!g) return;
   await api.launch(id);
@@ -407,7 +410,7 @@ function openMenu(id, x, y) {
   const g = byId(id); if (!g) return;
   const m = $('#menu');
   m.innerHTML = `
-    <button data-m="play">${I.play}Jugar</button>
+    <button data-m="play">${I.play}${playWord(g)}</button>
     ${st.detailId !== id ? `<button data-m="open">${I.info}Ver detalles</button>` : ''}
     ${g.update ? `<button data-m="update">${I.download}Ver descargas en ${STORES[g.source].name}</button>` : ''}
     <button data-m="fav">${I.star}${g.fav ? 'Quitar de favoritos' : 'Agregar a favoritos'}</button>
@@ -415,6 +418,7 @@ function openMenu(id, x, y) {
     <button data-m="rename">${I.edit}Cambiar nombre</button>
     <button data-m="art">${I.image}Cambiar imágenes</button>
     <button data-m="cols">${I.folderS}Colecciones…</button>
+    ${g.background ? '' : `<button data-m="discord">${I.discord}Cómo se ve en Discord…</button>`}
     ${g.customCover || g.name !== g.originalName ? `<button data-m="reset">${I.undo}Restaurar nombre e imágenes</button>` : ''}
     ${g.source === 'manual' ? `<button data-m="args">${I.term}Opciones de inicio</button>` : ''}
     ${g.dir ? `<button data-m="folder">${I.folder}Abrir carpeta del juego</button>` : ''}
@@ -436,6 +440,7 @@ function openMenu(id, x, y) {
     else if (a === 'webcover') openCoverPicker(id);
     else if (a === 'art') openArtPicker(id);
     else if (a === 'cols') openColsModal(id);
+    else if (a === 'discord') openDiscordGame(id);
     else if (a === 'uninstall') askUninstall(id);
     else if (a === 'reset') { await api.override(id, { name: null }); await update(await api.resetArt(id)); toast('Nombre e imágenes automáticas'); }
     else if (a === 'args') prompt_('Opciones de inicio', 'Parámetros que se pasan al .exe (por ejemplo: -windowed -novid).', (g.launch && g.launch.args) || '', async v => { await update(await api.setArgs(id, v)); });
@@ -509,6 +514,69 @@ async function openArtPicker(id, kind = 'cover') {
     toast(`Cambiaste la ${k.title}`.replace('la logo', 'el logo'));
   };
 }
+/* ---------- Cómo se ve cada juego en Discord ---------- */
+const DC_NOTE = `Discord también detecta algunos juegos por su cuenta, y eso Nexo no lo puede apagar. Si ocultás uno acá y se sigue viendo, apagalo en Discord: Ajustes → Juegos registrados.`;
+function openDiscordList() {
+  const list = st.games.filter(g => !g.hidden && !g.background).sort((a, b) => a.name.localeCompare(b.name));
+  modal(`<h3>Tus juegos en Discord</h3><p class="lead">Los que apagues no aparecen en tu perfil de Discord cuando los jugás.</p>
+    ${st.settings.discord === false ? `<p class="dc-off">Discord está apagado en los ajustes de Nexo: ahora no se muestra ningún juego.</p>` : ''}
+    <div class="dc-list">${list.map(g => `<div class="dc-item"><span class="dc-ico">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy">` : ''}</span>
+      <div><b>${esc(g.name)}</b>${g.discord && g.discord.name ? `<small>Se ve como “${esc(g.discord.name)}”</small>` : ''}</div>
+      <button class="btn btn-plain" data-dcedit="${esc(g.id)}">Editar</button>
+      <button class="toggle ${g.discord && g.discord.hide ? '' : 'on'}" data-dcshow="${esc(g.id)}" title="Mostrar ${esc(g.name)} en Discord"></button></div>`).join('')}</div>
+    <p class="dc-note">${DC_NOTE}</p>
+    <div class="actions"><button class="btn btn-primary" data-close>Listo</button></div>`, box => {
+    box.querySelector('.dc-list').onclick = async e => {
+      const ed = e.target.closest('[data-dcedit]'); if (ed) return openDiscordGame(ed.dataset.dcedit, openDiscordList);
+      const t = e.target.closest('[data-dcshow]'); if (!t) return;
+      const show = t.classList.toggle('on');
+      await update(await api.discordSet(t.dataset.dcshow, { hide: !show }));
+    };
+  });
+}
+async function openDiscordGame(id, back) {
+  const g = byId(id); if (!g) return;
+  const d = { hide: false, name: '', img: '', ...(g.discord || {}) };
+  let info = null;
+  modal(`<h3>${esc(g.name)} en Discord</h3><p class="lead">Así te van a ver tus amigos de Discord mientras jugás.</p>
+    <div class="dc-card" id="dcCard"></div>
+    <div class="row"><label>Mostrar que lo estoy jugando<small>Si lo apagás, Nexo no le avisa nada a Discord.</small></label><button class="toggle" id="dcShow" title="Mostrar en Discord"></button></div>
+    <div class="dc-edit" id="dcEdit"><label class="dc-lab" for="dcName">Nombre</label><input class="field" id="dcName" maxlength="120" spellcheck="false" placeholder="${esc(g.name)}" value="${esc(d.name)}">
+      <div class="dc-lab">Foto</div><div class="picker dc-pick" id="dcPick"><div class="picker-msg">Buscando fotos cuadradas…</div></div></div>
+    <p class="dc-note">${DC_NOTE}</p>
+    <div class="actions"><button class="btn btn-plain" id="dcUp">${I.folder}Usar una foto de mi PC</button><button class="btn btn-plain" id="dcBack">Cancelar</button><button class="btn btn-primary" id="dcSave">Guardar</button></div>`, box => {
+    const $b = s => box.querySelector(s), card = $b('#dcCard');
+    const done = () => back ? back() : closeModal();
+    const paint = () => {
+      const src = d.img || (info && info.auto) || '';
+      card.classList.toggle('off', d.hide);
+      card.innerHTML = d.hide ? `<span class="dc-img">${I.eyeOff}</span><div><b>No se muestra</b><span>Nadie ve en Discord que lo estás jugando.</span></div>`
+        : `<span class="dc-img">${src ? `<img src="${esc(src)}" alt="">` : ''}</span><div><small>Jugando a</small><b>${esc(d.name || g.name)}</b><span>En Nexo</span></div>`;
+      $b('#dcShow').classList.toggle('on', !d.hide); $b('#dcEdit').classList.toggle('off', d.hide);
+      box.querySelectorAll('.pick').forEach(p => p.classList.toggle('on', p.dataset.url === d.img));
+    };
+    const picks = () => {
+      const opts = [{ url: '', thumb: info.auto, label: 'Automática' }, ...(d.img && !info.opts.some(o => o.url === d.img) ? [{ url: d.img, thumb: d.img, label: 'Tu foto' }] : []), ...info.opts.filter(o => o.url !== info.auto || o.url === d.img)];
+      $b('#dcPick').innerHTML = opts.map(o => `<button class="pick" data-url="${esc(o.url)}"><img src="${esc(o.thumb)}" alt="" loading="lazy">${o.label ? `<em>${o.label}</em>` : ''}</button>`).join('');
+      paint();
+    };
+    paint();
+    api.discordGame(id).then(r => { if (!r || !box.contains(card)) return; info = r; picks(); });
+    $b('#dcShow').onclick = () => { d.hide = !d.hide; paint(); };
+    $b('#dcName').oninput = e => { d.name = e.target.value.trim(); paint(); };
+    $b('#dcPick').onclick = e => { const p = e.target.closest('.pick'); if (p) { d.img = p.dataset.url; paint(); } };
+    $b('#dcUp').onclick = async () => {
+      const X = window.__chat;
+      if (!X || !X.C || !X.C.me) return toast('Para usar una foto tuya, primero entrá al chat de Nexo', I.info);
+      const f = await X.pickFile('image/png,image/jpeg,image/webp'); if (!f) return;
+      const b = $b('#dcUp'); if (b) b.disabled = true;
+      try { d.img = await X.discordImage(f); if (box.contains(card) && info) picks(); } catch { toast('No se pudo subir la foto', I.info); }
+      if (b) b.disabled = false;
+    };
+    $b('#dcBack').onclick = done;
+    $b('#dcSave').onclick = async () => { await update(await api.discordSet(id, { hide: d.hide, name: d.name === g.name ? '' : d.name, img: d.img })); toast(d.hide ? `${g.name} no se ve en Discord` : 'Guardado para Discord'); done(); };
+  });
+}
 function openCoverPicker(id) { return openArtPicker(id, 'cover'); }
 function openKeyHelp(invalid, after) {
   modal(`<h3>Tu clave de SteamGridDB</h3>
@@ -572,6 +640,7 @@ function openSettings(sec) {
     ${tg('notify', 'Avisos', 'Ofertas de tus deseados y juegos gratis nuevos. Llegan mientras Nexo está abierto, aunque esté minimizado.')}
     <div class="row sub-row ${s.notify ? '' : 'dim'}"><label>Ofertas de deseados: avisarme desde<small>Solo te avisa si el descuento llega a este número o si el precio vuelve a bajar.</small></label><div class="seg mini">${[0, 25, 50, 75].map(v => `<button data-salemin="${v}" class="${(s.saleMin || 0) === v ? 'on' : ''}">${v ? '-' + v + '%' : 'Cualquiera'}</button>`).join('')}</div></div>
     <div class="row" id="discordRow" hidden>${'<label>Discord<small>Muestra en tu perfil de Discord a qué estás jugando, también con juegos que Discord no reconoce.</small></label>'}<button class="toggle ${s.discord !== false ? 'on' : ''}" data-tg="discord" title="Discord"></button></div>
+    <div class="row" id="discordGames" hidden><label>Qué juegos se ven en Discord<small>Ocultá los que quieras, o cambiales el nombre y la foto.</small></label><button class="btn btn-plain" id="dcList">Elegir juegos</button></div>
     </section>
     <section class="set-sec" data-sec="accounts" ${setSec === 'accounts' ? '' : 'hidden'}><h3>Cuentas</h3><p class="lead">Conectá tus tiendas para ver todos tus juegos, también los que no instalaste.</p>
     <div class="row"><label>Cuenta de Steam en Nexo<small>Para ver los juegos en común con tus amigos.</small></label><span class="pane-note" id="steamSesTxt">…</span></div>
@@ -609,6 +678,7 @@ function openSettings(sec) {
       else if (t.dataset.tg) { await setSetting({ [t.dataset.tg]: !st.settings[t.dataset.tg] }); t.classList.toggle('on', !!st.settings[t.dataset.tg]); }
       else if (t.dataset.unhide) { await update(await api.override(t.dataset.unhide, { hidden: null })); openSettings(); }
       else if (t.id === 'sRescan') { closeModal(); rescan(); }
+      else if (t.id === 'dcList') openDiscordList();
       else if (t.id === 'sgOpen') openKeyHelp(false);
       else if (t.id === 'bkSave') { const loc = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^nexo-/.test(k)) loc[k] = localStorage.getItem(k); } const f = await api.backupSave(loc); if (f) toast('Copia guardada'); }
       else if (t.id === 'bkLoad') confirm_('¿Restaurar una copia?', 'Vas a reemplazar tus favoritos, portadas, nombres y ajustes actuales por los de la copia.', 'Elegir copia', async () => {
@@ -623,7 +693,7 @@ function openSettings(sec) {
     box.querySelector('#accentPick').onchange = e => setSetting({ accent: e.target.value });
     api.xboxStatus().then(e => { const r = box.querySelector('#xboxRow'); if (!r || (!e.connected && !e.configured)) return; r.hidden = false; r.lastElementChild.outerHTML = e.connected ? `<div class="epic-acc"><span>${esc(e.name || 'Conectada')}</span><button class="btn btn-plain" id="xboxOut">Desconectar</button></div>` : '<button class="btn btn-plain" id="xboxConnect">Conectar</button>'; });
     renderHotkeys(box);
-    api.discordStatus().then(d => { const r = box.querySelector('#discordRow'); if (r && d.configured) r.hidden = false; });
+    api.discordStatus().then(d => { const r = box.querySelector('#discordRow'); if (r && d.configured) { r.hidden = false; box.querySelector('#discordGames').hidden = false; } });
     api.steamSession().then(x => {
       const el = box.querySelector('#steamSesTxt'); if (!el) return;
       el.outerHTML = x.connected ? '<div class="epic-acc"><span>Conectada</span><button class="btn btn-plain" id="steamOut">Cerrar sesión</button></div>' : '<button class="btn btn-plain" id="steamIn">Conectar</button>';
@@ -2193,7 +2263,7 @@ function bigGo(i, instant) {
     t.innerHTML = g.logoImg ? `<img src="${esc(g.logoImg)}" alt="${esc(g.name)}">` : `<h1>${esc(g.name)}</h1>`;
     const lg = t.querySelector('img'); if (lg) lg.onerror = () => { t.innerHTML = `<h1>${esc(g.name)}</h1>`; };
     el.querySelector('#bigMeta').innerHTML = bigMeta(g);
-    el.querySelector('#bigPlay').innerHTML = `${I.play}${g.needsUpdate ? 'Actualizar y jugar' : 'Jugar'}`;
+    el.querySelector('#bigPlay').innerHTML = `${I.play}${g.needsUpdate ? 'Actualizar y jugar' : playWord(g)}`;
     el.querySelector('#bigFav').classList.toggle('on', !!g.fav);
     const info = el.querySelector('.big-info'); info.classList.remove('swap'); void info.offsetWidth; info.classList.add('swap');
   }

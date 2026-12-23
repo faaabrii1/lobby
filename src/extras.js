@@ -91,7 +91,7 @@ module.exports = function extras(ctx) {
   const gamePids = new Map();  // id del juego → procesos que son de ese juego
   const base = n => n.replace(/(_eac_eos|_eac|_be|_eos|_battleye)\.exe$/i, '.exe');
   async function scanRunning() {
-    const games = [...getGames().values()].filter(g => g.dir && g.dir.length > 3);
+    const games = [...getGames().values()].filter(g => g.dir && g.dir.length > 3 && !g.background);
     if (!games.length) return new Set();
     const out = await ps('Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)|$($_.ParentProcessId)|$($_.Name)|$($_.ExecutablePath)" }');
     const procs = out.split(/\r?\n/).map(l => { const [pid, ppid, name, ...r] = l.trim().split('|'); return { pid: Number(pid), ppid: Number(ppid), name: (name || '').toLowerCase(), exe: r.join('|').trim().toLowerCase() }; }).filter(x => x.pid && x.name);
@@ -115,7 +115,7 @@ module.exports = function extras(ctx) {
   ipcMain.handle('running-now', async () => [...await scanRunning()]);
   // Cerrar un juego: primero le pide que se cierre como si tocaras la X, y si a los segundos sigue abierto, lo cierra a la fuerza
   ipcMain.handle('game-close', async (_e, id) => {
-    const g = getGames().get(id); if (!g || !g.dir || g.dir.length <= 3) return { ok: false };
+    const g = getGames().get(id); if (!g || !g.dir || g.dir.length <= 3 || g.background) return { ok: false };
     await scanRunning();
     const pids = (gamePids.get(id) || []).filter(n => Number.isInteger(n) && n > 4);
     if (!pids.length) return { ok: true };

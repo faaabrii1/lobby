@@ -110,14 +110,18 @@ async function exeIcon(p) {
   try { return p && fs.existsSync(p) ? (await app.getFileIcon(p, { size: 'large' })).toDataURL() : null; } catch { return null; }
 }
 
+// Programas que quedan andando de fondo (Wallpaper Engine): no cuentan como "jugando" y Nexo no los cierra
+const isBackground = dir => /[\\/]wallpaper_engine([\\/]|$)/i.test(dir || '');
+// Los que se agregaron con el nombre de la carpeta (wallpaper_engine) se muestran con su nombre de verdad
+const niceName = (n, exe) => isBackground(exe) && /^(wallpaper_engine|wallpaper(32|64)?|launcher)$/i.test(n) ? 'Wallpaper Engine' : n;
 async function build() {
   const list = [
     ...detected,
-    ...db.manual.map(m => ({ ...m, source: 'manual', launch: { type: 'exe', path: m.exe, args: m.args || '' }, dir: path.dirname(m.exe) })),
+    ...db.manual.map(m => ({ ...m, name: niceName(m.name, m.exe), source: 'manual', launch: { type: 'exe', path: m.exe, args: m.args || '' }, dir: path.dirname(m.exe) })),
   ];
   const out = await Promise.all(list.map(async g => {
     const o = db.overrides[g.id] || {};
-    const res = { ...g, originalName: g.name };
+    const res = { ...g, originalName: g.name, background: isBackground(g.dir) };
     if (!res.cover) Object.assign(res, (await findCover(g.name)) || {});
     const sid = /steam\/apps\/(\d+)\//.exec(res.cover || '');
     if (sid && !res.logoImg) res.logoImg = `https://cdn.cloudflare.steamstatic.com/steam/apps/${sid[1]}/logo.png`;
@@ -144,7 +148,7 @@ async function build() {
     if (o.logoUrl) { res.logoImg = o.logoUrl; res.customCover = true; }
     if (o.logoFile && fs.existsSync(o.logoFile)) { res.logoImg = pathToFileURL(o.logoFile).href; res.customCover = true; }
     if (o.logoNone) { res.logoImg = null; res.customCover = true; }
-    res.hidden = !!o.hidden; res.fav = !!o.fav;
+    res.hidden = !!o.hidden; res.fav = !!o.fav; res.discord = o.discord || {};
     res.cols = o.cols || []; res.status = o.status || ''; res.rating = o.rating || 0; res.notes = o.notes || '';
     res.lastPlayed = db.lastPlayed[g.id] || 0; res.playCount = db.playCount[g.id] || 0;
     return res;
@@ -291,7 +295,7 @@ ipcMain.handle('override', (_e, id, patch) => {
   save();
   return state();
 });
-ipcMain.handle('settings', (_e, patch) => { db.settings = { ...db.settings, ...patch }; save(); return db.settings; });
+ipcMain.handle('settings', (_e, patch) => { db.settings = { ...db.settings, ...patch }; save(); if (patch && 'discord' in patch) mo.refreshDiscord(); return db.settings; });
 // Apps que corren dentro de Overwolf (CurseForge y otras): sus accesos directos abren Overwolf con "-launchapp <id>"
 function overwolfApps() {
   const dirs = [path.join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs/Overwolf'), app.getPath('desktop')];
@@ -331,7 +335,7 @@ ipcMain.handle('add-manual', async () => {
     if (found.length === 1) ({ exe, args, iconFile, name: lnkName } = found[0]);
   }
   const base = path.basename(exe).replace(/\.[^.]+$/, '');
-  const name = lnkName || (/^(game|launcher|start|play|bin|win64)$/i.test(base) ? path.basename(path.dirname(exe)) : base.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2'));
+  const name = lnkName || (/^(game|launcher|start|play|bin|win64)$/i.test(base) ? path.basename(path.dirname(exe)).replace(/_+/g, ' ') : base.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2'));
   const id = 'manual-' + Date.now().toString(36);
   db.manual.push({ id, name, exe, ...(args ? { args } : {}), ...(iconFile ? { iconFile } : {}) });
   save();
@@ -820,7 +824,8 @@ const ex = require('./extras')({ ipcMain, shell, Notification, readJSON, writeJS
   arsRate: () => arsRate().catch(() => null), getJSON, epicFree: () => epicFree() });
 // Ícono del reloj, Discord, novedades, capturas y juegos en común
 var mo = require('./more')({ app, ipcMain, shell, getWin: () => win, getGames: () => games, getDb: () => db, save, steamInfo, getJSON, toSpanish,
-  launchById, overwolfApps, readJSON, writeJSON, iconPath: path.join(__dirname, 'assets', 'icon.png'), shotMode, playing: () => ex.playing() });
+  launchById, overwolfApps, readJSON, writeJSON, iconPath: path.join(__dirname, 'assets', 'icon.png'), shotMode, playing: () => ex.playing(), state: () => state(),
+  squareArt: async g => { const gid = await sgdbGameId(g); return gid ? (await sgdb(`/grids/game/${gid}?dimensions=512x512,1024x1024&types=static`) || []).slice(0, 24).map(x => ({ url: x.url, thumb: x.thumb || x.url })) : []; } });
 require('./nexo112')({ ipcMain, getJSON, readJSON, writeJSON });
 // Emojis propios: si el usuario pone PNG en <datos>/emoji con estos nombres, el Replay usa esos
 const EMOJI_KEYS = { clapper: '🎬', soccer: '⚽', note: '🎵', tv: '📺', plane: '✈️', sleep: '😴', trophy: '🏆', heart: '💛', fire: '🔥', boom: '💥', brain: '🧠', dagger: '🗡️', brick: '🧱', compass: '🧭', game: '🎮', crown: '👑' };
